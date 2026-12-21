@@ -176,8 +176,15 @@ export function SettingsForm({
       setFormError("STT and LLM model names cannot be empty.");
       return;
     }
-    if (!draft.hotkey.trim()) {
-      setFormError("Hotkey cannot be empty.");
+    if (!draft.hotkey.trim() || !draft.edit_mode_hotkey.trim()) {
+      setFormError("Dictation and Edit Mode hotkeys cannot be empty.");
+      return;
+    }
+    if (
+      draft.hotkey.trim().toLowerCase() ===
+      draft.edit_mode_hotkey.trim().toLowerCase()
+    ) {
+      setFormError("Dictation hotkey and Edit Mode hotkey must be different.");
       return;
     }
     if (maxSecondsInvalid) {
@@ -192,6 +199,7 @@ export function SettingsForm({
       llm_base_url: draft.llm_base_url.trim(),
       llm_model: draft.llm_model.trim(),
       hotkey: draft.hotkey.trim(),
+      edit_mode_hotkey: draft.edit_mode_hotkey.trim(),
       cleanup_prompt: draft.cleanup_prompt.trim(),
     });
   }
@@ -372,10 +380,10 @@ export function SettingsForm({
       <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-4">
         <h2 className="text-sm font-semibold text-zinc-100">General Settings</h2>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div className="space-y-1">
             <label htmlFor="hotkey" className="text-xs font-medium text-zinc-300">
-              Global Hotkey
+              Dictation Hotkey
             </label>
             <input
               id="hotkey"
@@ -387,7 +395,31 @@ export function SettingsForm({
               className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
             />
             <p className="text-[11px] text-zinc-500">
-              Saved to config.json; applies after restart.
+              Updates live on save (no restart).
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="edit-hotkey"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Edit Mode Hotkey
+            </label>
+            <input
+              id="edit-hotkey"
+              type="text"
+              value={draft.edit_mode_hotkey}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  edit_mode_hotkey: e.target.value,
+                }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+            />
+            <p className="text-[11px] text-zinc-500">
+              Captures selection via Ctrl+C.
             </p>
           </div>
 
@@ -396,7 +428,7 @@ export function SettingsForm({
               htmlFor="max-seconds"
               className="text-xs font-medium text-zinc-300"
             >
-              Max Record Duration (seconds)
+              Max Record (sec)
             </label>
             <input
               id="max-seconds"

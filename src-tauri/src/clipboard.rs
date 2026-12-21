@@ -5,6 +5,7 @@ use std::thread;
 use std::time::Duration;
 
 const PASTE_SETTLE_DELAY: Duration = Duration::from_millis(150);
+const COPY_SETTLE_DELAY: Duration = Duration::from_millis(120);
 
 struct ClipboardRestoreGuard {
     clipboard: Clipboard,
@@ -49,6 +50,36 @@ pub fn snapshot_clipboard_text() -> Option<String> {
     clipboard.get_text().ok()
 }
 
+/// Captures currently selected text by snapshotting the clipboard, simulating `Ctrl+C`,
+/// waiting briefly (~120ms), reading the copied text, and restoring the original clipboard
+/// snapshot even on error paths.
+pub fn capture_selected_text_and_restore() -> Result<Option<String>> {
+    let mut clipboard = Clipboard::new().context("Failed to open system clipboard")?;
+    let snapshot = clipboard.get_text().ok();
+    let mut guard = ClipboardRestoreGuard::new(clipboard, snapshot);
+
+    // Clear clipboard before Ctrl+C so stale text is not mistaken for a selection.
+    let _ = guard.clipboard.clear();
+
+    let copy_result = simulate_ctrl_key('c');
+    thread::sleep(COPY_SETTLE_DELAY);
+
+    let captured = if copy_result.is_ok() {
+        guard
+            .clipboard
+            .get_text()
+            .ok()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+    } else {
+        None
+    };
+
+    guard.restore_now();
+    copy_result?;
+    Ok(captured)
+}
+
 /// Safely snapshots the current clipboard text, writes `text`, simulates `Ctrl+V`,
 /// waits briefly (~150ms), and restores the original clipboard snapshot even on errors.
 pub fn paste_and_restore(text: &str) -> Result<()> {
@@ -61,7 +92,7 @@ pub fn paste_and_restore(text: &str) -> Result<()> {
         .set_text(text.to_string())
         .context("Failed to write text to clipboard")?;
 
-    let paste_result = simulate_ctrl_v();
+    let paste_result = simulate_ctrl_key('v');
 
     // Allow the target window time to read the clipboard before restoring.
     thread::sleep(PASTE_SETTLE_DELAY);
@@ -70,7 +101,7 @@ pub fn paste_and_restore(text: &str) -> Result<()> {
     paste_result
 }
 
-fn simulate_ctrl_v() -> Result<()> {
+fn simulate_ctrl_key(ch: char) -> Result<()> {
     let mut enigo =
         Enigo::new(&Settings::default()).context("Failed to initialize keyboard simulator")?;
 
@@ -79,10 +110,10 @@ fn simulate_ctrl_v() -> Result<()> {
         .context("Failed to press Control key")?;
 
     let click_result = enigo
-        .key(Key::Unicode('v'), Direction::Click)
-        .context("Failed to send 'v' key click");
+        .key(Key::Unicode(ch), Direction::Click)
+        .with_context(|| format!("Failed to send '{ch}' key click"));
 
-    // Always release Control even if sending 'v' failed.
+    // Always release Control even if sending the character failed.
     let release_result = enigo
         .key(Key::Control, Direction::Release)
         .context("Failed to release Control key");

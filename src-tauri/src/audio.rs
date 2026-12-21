@@ -1,0 +1,336 @@
+use anyhow::{bail, Context, Result};
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{SampleFormat, StreamConfig};
+use hound::{SampleFormat as HoundSampleFormat, WavSpec, WavWriter};
+use std::io::Cursor;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+pub const TARGET_SAMPLE_RATE: u32 = 16_000;
+pub const TARGET_CHANNELS: u16 = 1;
+pub const TARGET_BITS_PER_SAMPLE: u16 = 16;
+
+/// Active in-memory recording session.
+///
+/// The `cpal::Stream` lives on a dedicated background thread so `AudioRecorder`
+/// remains `Send + Sync + 'static` for Tauri managed state.
+/// Zero temporary files are ever written to disk.
+pub struct AudioRecorder {
+    stop_flag: Arc<AtomicBool>,
+    handle: Option<JoinHandle<Result<Vec<u8>>>>,
+}
+
+impl AudioRecorder {
+    /// Starts capturing microphone audio into memory up to `max_record_seconds`.
+    pub fn start(max_record_seconds: u64) -> Result<Self> {
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_clone = Arc::clone(&stop_flag);
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<()>>();
+
+        let handle = thread::Builder::new()
+            .name("flowing-pen-audio".to_string())
+            .spawn(move || capture_loop(max_record_seconds, stop_clone, ready_tx))
+            .context("Failed to spawn audio capture thread")?;
+
+        // Wait until the input stream is initialized (or reports an error).
+        match ready_rx.recv() {
+            Ok(Ok(())) => Ok(Self {
+                stop_flag,
+                handle: Some(handle),
+            }),
+            Ok(Err(err)) => {
+                let _ = handle.join();
+                Err(err)
+            }
+            Err(_) => {
+                let _ = handle.join();
+                bail!("Audio capture thread exited unexpectedly during startup")
+            }
+        }
+    }
+
+    /// Stops recording and returns the encoded in-memory 16 kHz mono PCM WAV bytes.
+    pub fn stop(mut self) -> Result<Vec<u8>> {
+        self.stop_flag.store(true, Ordering::SeqCst);
+        let handle = self.handle.take().context("Recorder handle missing")?;
+        handle
+            .join()
+            .map_err(|_| anyhow::anyhow!("Audio capture thread panicked"))?
+    }
+
+    /// Cancels recording and discards any buffered audio samples in memory.
+    pub fn cancel(mut self) {
+        self.stop_flag.store(true, Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for AudioRecorder {
+    fn drop(&mut self) {
+        self.stop_flag.store(true, Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn capture_loop(
+    max_record_seconds: u64,
+    stop_flag: Arc<AtomicBool>,
+    ready_tx: std::sync::mpsc::Sender<Result<()>>,
+) -> Result<Vec<u8>> {
+    let host = cpal::default_host();
+    let device = match host.default_input_device() {
+        Some(d) => d,
+        None => {
+            let err = anyhow::anyhow!("No default microphone input device found");
+            let _ = ready_tx.send(Err(anyhow::anyhow!("{err}")));
+            return Err(err);
+        }
+    };
+
+    let supported_config = match device.default_input_config() {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            let wrapped = anyhow::anyhow!(err).context("Failed to get default input config");
+            let _ = ready_tx.send(Err(anyhow::anyhow!("{wrapped}")));
+            return Err(wrapped);
+        }
+    };
+
+    let sample_format = supported_config.sample_format();
+    let stream_config: StreamConfig = supported_config.into();
+    let input_channels = stream_config.channels as usize;
+    let input_sample_rate = stream_config.sample_rate.0;
+
+    let max_input_frames = input_sample_rate as usize * max_record_seconds.max(1) as usize;
+    let max_input_samples = max_input_frames.saturating_mul(input_channels.max(1));
+    let buffer: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
+    let buffer_cb = Arc::clone(&buffer);
+    let stop_cb = Arc::clone(&stop_flag);
+
+    let err_fn = |err| {
+        #[cfg(debug_assertions)]
+        eprintln!("Audio input stream error: {err}");
+        #[cfg(not(debug_assertions))]
+        let _ = err;
+    };
+
+    let stream = match sample_format {
+        SampleFormat::F32 => device.build_input_stream(
+            &stream_config,
+            move |data: &[f32], _| {
+                push_samples(&buffer_cb, &stop_cb, max_input_samples, data.iter().copied());
+            },
+            err_fn,
+            None,
+        ),
+        SampleFormat::I16 => device.build_input_stream(
+            &stream_config,
+            move |data: &[i16], _| {
+                push_samples(
+                    &buffer_cb,
+                    &stop_cb,
+                    max_input_samples,
+                    data.iter().map(|&s| s as f32 / i16::MAX as f32),
+                );
+            },
+            err_fn,
+            None,
+        ),
+        SampleFormat::U16 => device.build_input_stream(
+            &stream_config,
+            move |data: &[u16], _| {
+                push_samples(
+                    &buffer_cb,
+                    &stop_cb,
+                    max_input_samples,
+                    data.iter()
+                        .map(|&s| (s as f32 - u16::MAX as f32 / 2.0) / (u16::MAX as f32 / 2.0)),
+                );
+            },
+            err_fn,
+            None,
+        ),
+        other => {
+            let err = anyhow::anyhow!("Unsupported audio sample format: {other:?}");
+            let _ = ready_tx.send(Err(anyhow::anyhow!("{err}")));
+            return Err(err);
+        }
+    };
+
+    let stream = match stream {
+        Ok(s) => s,
+        Err(err) => {
+            let wrapped = anyhow::anyhow!(err).context("Failed to build audio input stream");
+            let _ = ready_tx.send(Err(anyhow::anyhow!("{wrapped}")));
+            return Err(wrapped);
+        }
+    };
+
+    if let Err(err) = stream.play() {
+        let wrapped = anyhow::anyhow!(err).context("Failed to start audio input stream");
+        let _ = ready_tx.send(Err(anyhow::anyhow!("{wrapped}")));
+        return Err(wrapped);
+    }
+
+    let _ = ready_tx.send(Ok(()));
+
+    while !stop_flag.load(Ordering::SeqCst) {
+        thread::sleep(Duration::from_millis(25));
+    }
+
+    drop(stream);
+
+    let captured = {
+        let mut guard = buffer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut *guard)
+    };
+
+    let mono_16k = resample_to_mono_16k(&captured, input_channels, input_sample_rate);
+    let max_output_samples = TARGET_SAMPLE_RATE as usize * max_record_seconds.max(1) as usize;
+    let capped = if mono_16k.len() > max_output_samples {
+        &mono_16k[..max_output_samples]
+    } else {
+        &mono_16k[..]
+    };
+
+    encode_wav_pcm16_mono(capped, TARGET_SAMPLE_RATE)
+}
+
+fn push_samples(
+    buffer: &Arc<Mutex<Vec<f32>>>,
+    stop_flag: &Arc<AtomicBool>,
+    max_input_samples: usize,
+    samples: impl Iterator<Item = f32>,
+) {
+    if stop_flag.load(Ordering::Relaxed) {
+        return;
+    }
+    let mut guard = match buffer.lock() {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    if guard.len() >= max_input_samples {
+        stop_flag.store(true, Ordering::SeqCst);
+        return;
+    }
+    let remaining = max_input_samples - guard.len();
+    guard.extend(samples.take(remaining));
+    if guard.len() >= max_input_samples {
+        stop_flag.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Converts interleaved f32 samples into mono 16 kHz i16 PCM using linear interpolation.
+pub fn resample_to_mono_16k(interleaved: &[f32], channels: usize, input_rate: u32) -> Vec<i16> {
+    if interleaved.is_empty() || channels == 0 || input_rate == 0 {
+        return Vec::new();
+    }
+
+    let frame_count = interleaved.len() / channels;
+    if frame_count == 0 {
+        return Vec::new();
+    }
+
+    let mut mono = Vec::with_capacity(frame_count);
+    for frame in 0..frame_count {
+        let base = frame * channels;
+        let mut sum = 0.0f32;
+        for ch in 0..channels {
+            sum += interleaved[base + ch];
+        }
+        mono.push((sum / channels as f32).clamp(-1.0, 1.0));
+    }
+
+    if input_rate == TARGET_SAMPLE_RATE {
+        return mono
+            .into_iter()
+            .map(|s| (s * i16::MAX as f32) as i16)
+            .collect();
+    }
+
+    let ratio = input_rate as f64 / TARGET_SAMPLE_RATE as f64;
+    let out_len = ((mono.len() as f64) / ratio).round().max(1.0) as usize;
+    let mut out = Vec::with_capacity(out_len);
+
+    for i in 0..out_len {
+        let src_pos = i as f64 * ratio;
+        let idx = src_pos.floor() as usize;
+        if idx >= mono.len() - 1 {
+            out.push((mono[mono.len() - 1] * i16::MAX as f32) as i16);
+        } else {
+            let frac = (src_pos - idx as f64) as f32;
+            let sample = mono[idx] * (1.0 - frac) + mono[idx + 1] * frac;
+            out.push((sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16);
+        }
+    }
+
+    out
+}
+
+/// Encodes mono 16-bit PCM samples into an in-memory WAV buffer (`Cursor<Vec<u8>>`).
+/// Writes zero temporary files to disk.
+pub fn encode_wav_pcm16_mono(samples: &[i16], sample_rate: u32) -> Result<Vec<u8>> {
+    let spec = WavSpec {
+        channels: TARGET_CHANNELS,
+        sample_rate,
+        bits_per_sample: TARGET_BITS_PER_SAMPLE,
+        sample_format: HoundSampleFormat::Int,
+    };
+
+    let mut cursor = Cursor::new(Vec::<u8>::new());
+    {
+        let mut writer =
+            WavWriter::new(&mut cursor, spec).context("Failed to create in-memory WAV writer")?;
+        for &sample in samples {
+            writer
+                .write_sample(sample)
+                .context("Failed to write PCM sample to in-memory WAV")?;
+        }
+        writer
+            .finalize()
+            .context("Failed to finalize in-memory WAV header")?;
+    }
+
+    Ok(cursor.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encode_wav_produces_valid_header_and_bytes() {
+        let samples: Vec<i16> = (0..1600).map(|i| ((i % 200) as i16 - 100) * 100).collect();
+        let wav_bytes = encode_wav_pcm16_mono(&samples, TARGET_SAMPLE_RATE)
+            .expect("WAV encoding should succeed");
+
+        assert!(wav_bytes.len() > 44);
+        assert_eq!(&wav_bytes[0..4], b"RIFF");
+        assert_eq!(&wav_bytes[8..12], b"WAVE");
+
+        let reader =
+            hound::WavReader::new(Cursor::new(wav_bytes)).expect("hound should parse encoded WAV");
+        let spec = reader.spec();
+        assert_eq!(spec.channels, 1);
+        assert_eq!(spec.sample_rate, 16_000);
+        assert_eq!(spec.bits_per_sample, 16);
+        assert_eq!(reader.len(), 1600);
+    }
+
+    #[test]
+    fn resample_downmixes_stereo_48k_to_mono_16k() {
+        // 480 stereo frames (10 ms at 48 kHz) -> ~160 mono frames at 16 kHz.
+        let interleaved: Vec<f32> = vec![0.5; 480 * 2];
+        let out = resample_to_mono_16k(&interleaved, 2, 48_000);
+        assert_eq!(out.len(), 160);
+        assert!(out[0] > 15_000 && out[0] < 17_000);
+    }
+}

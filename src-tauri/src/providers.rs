@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 pub const DEFAULT_TIMEOUT_SECS: u64 = 20;
+pub const DEFAULT_LLM_TIMEOUT_SECS: u64 = 60;
+pub const DEFAULT_STT_LANGUAGE: &str = "en";
 
 const EDIT_MODE_SYSTEM_PROMPT: &str = "You are a precise text-editing assistant. \
 Apply the instruction inside <instruction> to the text inside <selected_text>. \
@@ -87,6 +89,18 @@ pub fn build_cleanup_prompts(
     (system, user)
 }
 
+fn classify_reqwest_error(err: &reqwest::Error) -> &'static str {
+    if err.is_timeout() {
+        "timeout"
+    } else if err.is_connect() {
+        "connect"
+    } else if err.is_request() {
+        "request"
+    } else {
+        "network"
+    }
+}
+
 fn sanitize_error_body(body: &str, api_key: Option<&str>) -> String {
     let mut cleaned = body.trim().replace(['\r', '\n'], " ");
     if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
@@ -128,7 +142,8 @@ pub async fn transcribe_audio_with_timeout(
 
     let mut form = Form::new()
         .part("file", file_part)
-        .text("model", config.stt_model.clone());
+        .text("model", config.stt_model.clone())
+        .text("language", DEFAULT_STT_LANGUAGE);
 
     if !config.custom_vocabulary.is_empty() {
         form = form.text("prompt", config.custom_vocabulary.join(", "));
@@ -139,10 +154,10 @@ pub async fn transcribe_audio_with_timeout(
         req = req.bearer_auth(key);
     }
 
-    let response = req
-        .send()
-        .await
-        .context("STT request failed")?;
+    let response = req.send().await.map_err(|err| {
+        let kind = classify_reqwest_error(&err);
+        anyhow::anyhow!("STT request failed ({kind}, timeout={timeout_secs}s)")
+    })?;
 
     let status = response.status();
     if !status.is_success() {
@@ -169,8 +184,14 @@ pub async fn cleanup_transcript(
     config: &AppConfig,
     api_key: Option<&str>,
 ) -> Result<String> {
-    cleanup_transcript_with_timeout(raw_text, selected_text, config, api_key, DEFAULT_TIMEOUT_SECS)
-        .await
+    cleanup_transcript_with_timeout(
+        raw_text,
+        selected_text,
+        config,
+        api_key,
+        DEFAULT_LLM_TIMEOUT_SECS,
+    )
+    .await
 }
 
 pub async fn cleanup_transcript_with_timeout(
@@ -208,10 +229,13 @@ pub async fn cleanup_transcript_with_timeout(
         req = req.bearer_auth(key);
     }
 
-    let response = req
-        .send()
-        .await
-        .context("LLM cleanup request failed")?;
+    let response = req.send().await.map_err(|err| {
+        let kind = classify_reqwest_error(&err);
+        anyhow::anyhow!(
+            "LLM cleanup request failed ({kind}, timeout={timeout_secs}s, model={})",
+            config.llm_model
+        )
+    })?;
 
     let status = response.status();
     if !status.is_success() {
@@ -270,5 +294,12 @@ mod tests {
         assert!(system.contains(cfg.cleanup_prompt.trim()));
         assert!(system.contains("Flowing Pen"));
         assert_eq!(user, "um hello world");
+    }
+
+    #[test]
+    fn provider_defaults_force_english_and_60s_llm_timeout() {
+        assert_eq!(DEFAULT_STT_LANGUAGE, "en");
+        assert_eq!(DEFAULT_LLM_TIMEOUT_SECS, 60);
+        assert_eq!(DEFAULT_TIMEOUT_SECS, 20);
     }
 }

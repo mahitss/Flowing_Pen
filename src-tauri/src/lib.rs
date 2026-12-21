@@ -185,10 +185,11 @@ async fn stop_and_process_internal(
 fn handle_hotkey_toggle(app: AppHandle) {
     let current = {
         let app_state = app.state::<AppState>();
-        match app_state.pipeline_state.lock() {
-            Ok(guard) => *guard,
+        let guard = match app_state.pipeline_state.lock() {
+            Ok(guard) => guard,
             Err(_) => return,
-        }
+        };
+        *guard
     };
 
     match current {

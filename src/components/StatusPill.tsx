@@ -2,18 +2,22 @@ import { useEffect, useState } from "react";
 import {
   getPipelineState,
   isTauriRuntime,
+  onPipelineError,
   onPipelineStateChanged,
   type PipelineState,
 } from "../lib/tauri";
 
 export function StatusPill() {
   const [state, setState] = useState<PipelineState>("Idle");
+  const [errorText, setErrorText] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
 
     let disposed = false;
-    let unlisten: (() => void) | null = null;
+    let unlistenState: (() => void) | null = null;
+    let unlistenError: (() => void) | null = null;
+    let errorTimer: number | null = null;
 
     async function init() {
       try {
@@ -24,14 +28,34 @@ export function StatusPill() {
       }
 
       try {
-        const fn = await onPipelineStateChanged((next) => {
-          if (!disposed) setState(next);
+        const sFn = await onPipelineStateChanged((next) => {
+          if (disposed) return;
+          setState(next);
+          if (next === "Recording" || next === "Processing") {
+            setErrorText(null);
+            if (errorTimer !== null) {
+              window.clearTimeout(errorTimer);
+              errorTimer = null;
+            }
+          }
+        });
+        const eFn = await onPipelineError((message) => {
+          if (disposed) return;
+          setErrorText(message);
+          if (errorTimer !== null) {
+            window.clearTimeout(errorTimer);
+          }
+          errorTimer = window.setTimeout(() => {
+            if (!disposed) setErrorText(null);
+          }, 4000);
         });
         if (disposed) {
-          fn();
+          sFn();
+          eFn();
           return;
         }
-        unlisten = fn;
+        unlistenState = sFn;
+        unlistenError = eFn;
       } catch {
         // Event listener setup failed.
       }
@@ -41,12 +65,27 @@ export function StatusPill() {
 
     return () => {
       disposed = true;
-      unlisten?.();
+      if (errorTimer !== null) window.clearTimeout(errorTimer);
+      unlistenState?.();
+      unlistenError?.();
     };
   }, []);
 
-  if (state === "Idle") {
+  if (state === "Idle" && !errorText) {
     return null;
+  }
+
+  if (errorText) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-transparent p-1">
+        <div
+          role="alert"
+          className="max-w-full truncate rounded-full border border-rose-500/60 bg-rose-950/95 px-3.5 py-2 text-[11px] font-medium text-rose-100 shadow-lg backdrop-blur-md"
+        >
+          {errorText}
+        </div>
+      </div>
+    );
   }
 
   const isRecording = state === "Recording";

@@ -9,7 +9,10 @@ use audio::AudioRecorder;
 use config::AppConfig;
 use secrets::ApiKeySlot;
 use serde::{Deserialize, Serialize};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::sync::{mpsc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
@@ -20,6 +23,7 @@ pub const PIPELINE_ERROR_EVENT: &str = "pipeline-error";
 const TRAY_OPEN_ID: &str = "open";
 const TRAY_TOGGLE_ID: &str = "toggle";
 const TRAY_QUIT_ID: &str = "quit";
+const MAX_DIAGNOSTIC_LOG_BYTES: u64 = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum PipelineState {
@@ -46,6 +50,54 @@ impl AppState {
     }
 }
 
+/// Appends a non-secret diagnostic line to `%APPDATA%\FlowingPen\diagnostics.log`.
+/// Never pass API keys, raw audio bytes, or user transcripts to this function.
+fn log_diagnostic(message: &str) {
+    let Ok(cfg_path) = config::config_path() else {
+        return;
+    };
+    let Some(dir) = cfg_path.parent() else {
+        return;
+    };
+    let log_path = dir.join("diagnostics.log");
+    let _ = fs::create_dir_all(dir);
+
+    if let Ok(meta) = fs::metadata(&log_path) {
+        if meta.len() > MAX_DIAGNOSTIC_LOG_BYTES {
+            let _ = fs::write(&log_path, "");
+        }
+    }
+
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&log_path) {
+        let _ = writeln!(file, "[{ts}] {message}");
+    }
+}
+
+fn emit_pipeline_error(app: &AppHandle, message: String) {
+    log_diagnostic(&format!("ERROR: {message}"));
+    let _ = app.emit(PIPELINE_ERROR_EVENT, message);
+
+    // Briefly show the floating pill so errors are visible even when `main` is hidden in tray.
+    if let Some(pill) = app.get_webview_window("pill") {
+        position_pill_bottom_center(app);
+        let _ = pill.show();
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+            if current_pipeline_state(&app_clone) == Some(PipelineState::Idle) {
+                if let Some(p) = app_clone.get_webview_window("pill") {
+                    let _ = p.hide();
+                }
+            }
+        });
+    }
+}
+
 fn position_pill_bottom_center(app: &AppHandle) {
     let Some(pill) = app.get_webview_window("pill") else {
         return;
@@ -54,8 +106,8 @@ fn position_pill_bottom_center(app: &AppHandle) {
         let screen_size = monitor.size();
         let screen_pos = monitor.position();
         let pill_size = pill.outer_size().unwrap_or(tauri::PhysicalSize {
-            width: 220,
-            height: 52,
+            width: 280,
+            height: 56,
         });
         let x = screen_pos.x + ((screen_size.width as i32 - pill_size.width as i32) / 2);
         let y = screen_pos.y + screen_size.height as i32 - pill_size.height as i32 - 72;
@@ -185,6 +237,7 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
         *sel_guard = selected_text;
     }
 
+    log_diagnostic("Recording started");
     set_pipeline_state(app, PipelineState::Recording);
     Ok(())
 }
@@ -234,15 +287,38 @@ async fn stop_and_process_internal(
     set_pipeline_state(&app, PipelineState::Processing);
 
     let result = async {
-        let wav_bytes = tauri::async_runtime::spawn_blocking(move || recorder.stop())
+        let capture = tauri::async_runtime::spawn_blocking(move || recorder.stop())
             .await
             .map_err(|e| format!("Audio stop task failed: {e}"))?
             .map_err(|e| e.to_string())?;
 
+        log_diagnostic(&format!(
+            "Audio captured: device='{}' rate={}Hz ch={} fmt={} samples={} peak={:.4} rms={:.4} wav_bytes={}",
+            capture.device_name,
+            capture.input_sample_rate,
+            capture.input_channels,
+            capture.sample_format,
+            capture.captured_samples,
+            capture.peak,
+            capture.rms,
+            capture.wav_bytes.len()
+        ));
+
         let stt_key = secrets::get_api_key(ApiKeySlot::Stt).map_err(|e| e.to_string())?;
-        let raw_transcript = providers::transcribe_audio(wav_bytes, &cfg, stt_key.as_deref())
-            .await
-            .map_err(|e| e.to_string())?;
+        let raw_transcript =
+            providers::transcribe_audio(capture.wav_bytes, &cfg, stt_key.as_deref())
+                .await
+                .map_err(|e| e.to_string())?;
+
+        log_diagnostic(&format!(
+            "STT succeeded: model='{}' chars={}",
+            cfg.stt_model,
+            raw_transcript.chars().count()
+        ));
+
+        if raw_transcript.trim().is_empty() {
+            return Err("No speech detected in recording.".to_string());
+        }
 
         let llm_key = secrets::get_api_key(ApiKeySlot::Llm).map_err(|e| e.to_string())?;
         let final_text = providers::cleanup_transcript(
@@ -254,6 +330,12 @@ async fn stop_and_process_internal(
         .await
         .map_err(|e| e.to_string())?;
 
+        log_diagnostic(&format!(
+            "LLM succeeded: model='{}' chars={}",
+            cfg.llm_model,
+            final_text.chars().count()
+        ));
+
         let text_for_paste = final_text.clone();
         if !text_for_paste.is_empty() {
             tauri::async_runtime::spawn_blocking(move || {
@@ -262,6 +344,7 @@ async fn stop_and_process_internal(
             .await
             .map_err(|e| format!("Clipboard task failed: {e}"))?
             .map_err(|e| e.to_string())?;
+            log_diagnostic("Clipboard paste & restore succeeded");
         }
 
         Ok::<String, String>(final_text)
@@ -269,6 +352,9 @@ async fn stop_and_process_internal(
     .await;
 
     set_pipeline_state(&app, PipelineState::Idle);
+    if let Err(ref err) = result {
+        log_diagnostic(&format!("Pipeline failed: {err}"));
+    }
     result
 }
 
@@ -286,14 +372,14 @@ fn handle_hotkey_toggle(app: AppHandle) {
     match current {
         PipelineState::Idle => {
             if let Err(err) = start_recording_internal(&app, None) {
-                let _ = app.emit(PIPELINE_ERROR_EVENT, err);
+                emit_pipeline_error(&app, err);
             }
         }
         PipelineState::Recording => {
             let app_clone = app.clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(err) = stop_and_process_internal(app_clone.clone(), None).await {
-                    let _ = app_clone.emit(PIPELINE_ERROR_EVENT, err);
+                    emit_pipeline_error(&app_clone, err);
                 }
             });
         }
@@ -320,18 +406,18 @@ fn handle_edit_mode_toggle(app: AppHandle) {
                 match captured {
                     Ok(Some(selected)) => {
                         if let Err(err) = start_recording_internal(&app_clone, Some(selected)) {
-                            let _ = app_clone.emit(PIPELINE_ERROR_EVENT, err);
+                            emit_pipeline_error(&app_clone, err);
                         }
                     }
                     Ok(None) => {
-                        let _ = app_clone.emit(
-                            PIPELINE_ERROR_EVENT,
+                        emit_pipeline_error(
+                            &app_clone,
                             "No text selected. Highlight text before pressing the Edit Mode shortcut."
                                 .to_string(),
                         );
                     }
                     Err(err) => {
-                        let _ = app_clone.emit(PIPELINE_ERROR_EVENT, err);
+                        emit_pipeline_error(&app_clone, err);
                     }
                 }
             });
@@ -340,7 +426,7 @@ fn handle_edit_mode_toggle(app: AppHandle) {
             let app_clone = app.clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(err) = stop_and_process_internal(app_clone.clone(), None).await {
-                    let _ = app_clone.emit(PIPELINE_ERROR_EVENT, err);
+                    emit_pipeline_error(&app_clone, err);
                 }
             });
         }
@@ -410,11 +496,7 @@ pub fn run() {
                 move || handle_hotkey_toggle(dictate_handle.clone()),
                 move || handle_edit_mode_toggle(edit_handle.clone()),
             ) {
-                #[cfg(debug_assertions)]
-                eprintln!(
-                    "Failed to register hotkeys ('{initial_hotkey}', '{initial_edit_hotkey}'): {err}"
-                );
-                let _ = app.handle().emit(PIPELINE_ERROR_EVENT, err.to_string());
+                emit_pipeline_error(app.handle(), err.to_string());
             }
             Ok(())
         })

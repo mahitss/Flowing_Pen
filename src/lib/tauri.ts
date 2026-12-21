@@ -1,0 +1,138 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+export type PipelineState = "Idle" | "Recording" | "Processing";
+export type ApiKeySlot = "stt_api_key" | "llm_api_key";
+
+export interface AppConfig {
+  stt_base_url: string;
+  stt_model: string;
+  llm_base_url: string;
+  llm_model: string;
+  hotkey: string;
+  custom_vocabulary: string[];
+  cleanup_prompt: string;
+  max_record_seconds: number;
+}
+
+export const PIPELINE_STATE_EVENT = "pipeline-state-changed";
+export const PIPELINE_ERROR_EVENT = "pipeline-error";
+
+export const GROQ_PRESET = {
+  stt_base_url: "https://api.groq.com/openai/v1",
+  stt_model: "whisper-large-v3-turbo",
+  llm_base_url: "https://api.groq.com/openai/v1",
+  llm_model: "llama-3.1-8b-instant",
+} as const;
+
+export const OLLAMA_PRESET = {
+  base_url: "http://localhost:11434/v1",
+  llm_model: "llama3.2",
+} as const;
+
+export const DEFAULT_CONFIG: AppConfig = {
+  stt_base_url: GROQ_PRESET.stt_base_url,
+  stt_model: GROQ_PRESET.stt_model,
+  llm_base_url: GROQ_PRESET.llm_base_url,
+  llm_model: GROQ_PRESET.llm_model,
+  hotkey: "Ctrl+Shift+Space",
+  custom_vocabulary: [],
+  cleanup_prompt:
+    "Clean up the transcribed speech. Remove filler words (um, uh, like, you know), fix grammar, spelling, and punctuation, and preserve the speaker's original meaning and tone. Return only the cleaned text with no extra commentary.",
+  max_record_seconds: 120,
+};
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+/**
+ * Mirrors Rust `config::validate_endpoint_url`:
+ * - `https://` allowed for any host
+ * - `http://` allowed ONLY for loopback (`localhost`, `127.0.0.1`, `::1`)
+ */
+export function validateEndpointUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return "Endpoint URL is required.";
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return "Enter a valid URL (e.g., https://api.groq.com/openai/v1).";
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const isLoopback = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+
+  if (parsed.protocol === "https:") {
+    return null;
+  }
+  if (parsed.protocol === "http:" && isLoopback) {
+    return null;
+  }
+  if (parsed.protocol === "http:") {
+    return "Plain http:// is only allowed for loopback hosts (localhost, 127.0.0.1, ::1). Use https:// for remote endpoints.";
+  }
+  return `Unsupported scheme "${parsed.protocol}". Use https:// (or http:// for loopback).`;
+}
+
+export function formatIpcError(err: unknown): string {
+  if (err instanceof Error) {
+    return err.message;
+  }
+  if (typeof err === "string") {
+    return err;
+  }
+  return "Unexpected IPC error.";
+}
+
+export async function getConfig(): Promise<AppConfig> {
+  return invoke<AppConfig>("get_config");
+}
+
+export async function updateConfig(newConfig: AppConfig): Promise<AppConfig> {
+  return invoke<AppConfig>("update_config", { newConfig });
+}
+
+export async function saveApiKey(slot: ApiKeySlot, key: string): Promise<void> {
+  return invoke<void>("save_api_key", { slot, key });
+}
+
+export async function deleteApiKey(slot: ApiKeySlot): Promise<void> {
+  return invoke<void>("delete_api_key", { slot });
+}
+
+export async function hasApiKey(slot: ApiKeySlot): Promise<boolean> {
+  return invoke<boolean>("has_api_key", { slot });
+}
+
+export async function getPipelineState(): Promise<PipelineState> {
+  return invoke<PipelineState>("get_pipeline_state");
+}
+
+export async function startRecording(): Promise<void> {
+  return invoke<void>("start_recording");
+}
+
+export async function stopAndProcess(selectedText?: string | null): Promise<string> {
+  return invoke<string>("stop_and_process", { selectedText: selectedText ?? null });
+}
+
+export async function onPipelineStateChanged(
+  handler: (state: PipelineState) => void,
+): Promise<UnlistenFn> {
+  return listen<PipelineState>(PIPELINE_STATE_EVENT, (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function onPipelineError(
+  handler: (message: string) => void,
+): Promise<UnlistenFn> {
+  return listen<string>(PIPELINE_ERROR_EVENT, (event) => {
+    handler(event.payload);
+  });
+}

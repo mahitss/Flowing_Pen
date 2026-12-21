@@ -1,0 +1,511 @@
+import { useRef, useState, type FormEvent } from "react";
+import {
+  GROQ_PRESET,
+  OLLAMA_PRESET,
+  validateEndpointUrl,
+  type ApiKeySlot,
+  type AppConfig,
+} from "../lib/tauri";
+
+interface SettingsFormProps {
+  config: AppConfig;
+  keyStatus: Record<ApiKeySlot, boolean | null>;
+  tauriAvailable: boolean;
+  savingConfig: boolean;
+  keyBusy: Record<ApiKeySlot, boolean>;
+  onSaveConfig: (next: AppConfig) => Promise<void>;
+  onSaveKey: (slot: ApiKeySlot, key: string) => Promise<boolean>;
+  onDeleteKey: (slot: ApiKeySlot) => Promise<void>;
+}
+
+interface KeyControlProps {
+  label: string;
+  slot: ApiKeySlot;
+  configured: boolean | null;
+  busy: boolean;
+  disabled: boolean;
+  onSaveKey: (slot: ApiKeySlot, key: string) => Promise<boolean>;
+  onDeleteKey: (slot: ApiKeySlot) => Promise<void>;
+}
+
+function ApiKeyRow({
+  label,
+  slot,
+  configured,
+  busy,
+  disabled,
+  onSaveKey,
+  onDeleteKey,
+}: KeyControlProps) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  async function handleSave() {
+    setLocalError(null);
+    const raw = inputRef.current?.value.trim() ?? "";
+    if (!raw) {
+      setLocalError("Enter an API key before saving.");
+      return;
+    }
+
+    const ok = await onSaveKey(slot, raw);
+    // Clear the DOM input value immediately so raw keys never linger in memory or UI.
+    if (inputRef.current) {
+      inputRef.current.value = "";
+    }
+    if (!ok) {
+      setLocalError("Failed to save API key to Windows Credential Manager.");
+    }
+  }
+
+  return (
+    <div className="space-y-1.5 border-t border-zinc-800/80 pt-3">
+      <div className="flex items-center justify-between gap-2">
+        <label
+          htmlFor={`key-${slot}`}
+          className="text-xs font-medium text-zinc-300"
+        >
+          {label}
+        </label>
+        <span
+          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+            configured === true
+              ? "border-emerald-500/40 bg-emerald-950/60 text-emerald-300"
+              : configured === false
+                ? "border-zinc-700 bg-zinc-950 text-zinc-400"
+                : "border-zinc-800 bg-zinc-950 text-zinc-500"
+          }`}
+        >
+          {configured === true
+            ? "Configured"
+            : configured === false
+              ? "Not set"
+              : "Unknown"}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          id={`key-${slot}`}
+          ref={inputRef}
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          disabled={disabled || busy}
+          placeholder="Stored in Windows Credential Manager"
+          className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-50"
+        />
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={disabled || busy}
+          className="rounded-lg border border-zinc-600 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          Save
+        </button>
+        <button
+          type="button"
+          onClick={() => void onDeleteKey(slot)}
+          disabled={disabled || busy || configured === false}
+          className="rounded-lg border border-rose-500/40 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-950/60 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          Delete
+        </button>
+      </div>
+
+      {localError && <p className="text-[11px] text-rose-300">{localError}</p>}
+    </div>
+  );
+}
+
+export function SettingsForm({
+  config,
+  keyStatus,
+  tauriAvailable,
+  savingConfig,
+  keyBusy,
+  onSaveConfig,
+  onSaveKey,
+  onDeleteKey,
+}: SettingsFormProps) {
+  const [draft, setDraft] = useState<AppConfig>(config);
+  const [vocabInput, setVocabInput] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const sttUrlError = validateEndpointUrl(draft.stt_base_url);
+  const llmUrlError = validateEndpointUrl(draft.llm_base_url);
+  const maxSecondsInvalid =
+    !Number.isFinite(draft.max_record_seconds) ||
+    draft.max_record_seconds < 1 ||
+    draft.max_record_seconds > 600;
+
+  function addVocabTerm() {
+    const term = vocabInput.trim();
+    if (!term) return;
+    if (draft.custom_vocabulary.some((t) => t.toLowerCase() === term.toLowerCase())) {
+      setVocabInput("");
+      return;
+    }
+    setDraft((prev) => ({
+      ...prev,
+      custom_vocabulary: [...prev.custom_vocabulary, term],
+    }));
+    setVocabInput("");
+  }
+
+  function removeVocabTerm(term: string) {
+    setDraft((prev) => ({
+      ...prev,
+      custom_vocabulary: prev.custom_vocabulary.filter((t) => t !== term),
+    }));
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setFormError(null);
+
+    if (sttUrlError) {
+      setFormError(`STT URL: ${sttUrlError}`);
+      return;
+    }
+    if (llmUrlError) {
+      setFormError(`LLM URL: ${llmUrlError}`);
+      return;
+    }
+    if (!draft.stt_model.trim() || !draft.llm_model.trim()) {
+      setFormError("STT and LLM model names cannot be empty.");
+      return;
+    }
+    if (!draft.hotkey.trim()) {
+      setFormError("Hotkey cannot be empty.");
+      return;
+    }
+    if (maxSecondsInvalid) {
+      setFormError("Max record duration must be between 1 and 600 seconds.");
+      return;
+    }
+
+    await onSaveConfig({
+      ...draft,
+      stt_base_url: draft.stt_base_url.trim(),
+      stt_model: draft.stt_model.trim(),
+      llm_base_url: draft.llm_base_url.trim(),
+      llm_model: draft.llm_model.trim(),
+      hotkey: draft.hotkey.trim(),
+      cleanup_prompt: draft.cleanup_prompt.trim(),
+    });
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-100">
+              Speech-to-Text (STT)
+            </h2>
+            <p className="text-xs text-zinc-400">
+              OpenAI-compatible `/audio/transcriptions` endpoint.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                setDraft((prev) => ({
+                  ...prev,
+                  stt_base_url: GROQ_PRESET.stt_base_url,
+                  stt_model: GROQ_PRESET.stt_model,
+                }))
+              }
+              className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-500 hover:text-white"
+            >
+              Groq
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setDraft((prev) => ({
+                  ...prev,
+                  stt_base_url: OLLAMA_PRESET.base_url,
+                }))
+              }
+              className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-500 hover:text-white"
+            >
+              Local Ollama URL
+            </button>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label htmlFor="stt-url" className="text-xs font-medium text-zinc-300">
+              Base URL
+            </label>
+            <input
+              id="stt-url"
+              type="text"
+              value={draft.stt_base_url}
+              onChange={(e) =>
+                setDraft((prev) => ({ ...prev, stt_base_url: e.target.value }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+            />
+            {sttUrlError && (
+              <p className="text-[11px] text-amber-300">{sttUrlError}</p>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="stt-model" className="text-xs font-medium text-zinc-300">
+              Model
+            </label>
+            <input
+              id="stt-model"
+              type="text"
+              value={draft.stt_model}
+              onChange={(e) =>
+                setDraft((prev) => ({ ...prev, stt_model: e.target.value }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <ApiKeyRow
+          label="STT API Key"
+          slot="stt_api_key"
+          configured={keyStatus.stt_api_key}
+          busy={keyBusy.stt_api_key}
+          disabled={!tauriAvailable}
+          onSaveKey={onSaveKey}
+          onDeleteKey={onDeleteKey}
+        />
+      </section>
+
+      <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-100">
+              LLM Cleanup &amp; Edit Mode
+            </h2>
+            <p className="text-xs text-zinc-400">
+              OpenAI-compatible `/chat/completions` endpoint.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                setDraft((prev) => ({
+                  ...prev,
+                  llm_base_url: GROQ_PRESET.llm_base_url,
+                  llm_model: GROQ_PRESET.llm_model,
+                }))
+              }
+              className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-500 hover:text-white"
+            >
+              Groq
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setDraft((prev) => ({
+                  ...prev,
+                  llm_base_url: OLLAMA_PRESET.base_url,
+                  llm_model: OLLAMA_PRESET.llm_model,
+                }))
+              }
+              className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-500 hover:text-white"
+            >
+              Local Ollama
+            </button>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label htmlFor="llm-url" className="text-xs font-medium text-zinc-300">
+              Base URL
+            </label>
+            <input
+              id="llm-url"
+              type="text"
+              value={draft.llm_base_url}
+              onChange={(e) =>
+                setDraft((prev) => ({ ...prev, llm_base_url: e.target.value }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+            />
+            {llmUrlError && (
+              <p className="text-[11px] text-amber-300">{llmUrlError}</p>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="llm-model" className="text-xs font-medium text-zinc-300">
+              Model
+            </label>
+            <input
+              id="llm-model"
+              type="text"
+              value={draft.llm_model}
+              onChange={(e) =>
+                setDraft((prev) => ({ ...prev, llm_model: e.target.value }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <ApiKeyRow
+          label="LLM API Key"
+          slot="llm_api_key"
+          configured={keyStatus.llm_api_key}
+          busy={keyBusy.llm_api_key}
+          disabled={!tauriAvailable}
+          onSaveKey={onSaveKey}
+          onDeleteKey={onDeleteKey}
+        />
+      </section>
+
+      <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-4">
+        <h2 className="text-sm font-semibold text-zinc-100">General Settings</h2>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label htmlFor="hotkey" className="text-xs font-medium text-zinc-300">
+              Global Hotkey
+            </label>
+            <input
+              id="hotkey"
+              type="text"
+              value={draft.hotkey}
+              onChange={(e) =>
+                setDraft((prev) => ({ ...prev, hotkey: e.target.value }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+            />
+            <p className="text-[11px] text-zinc-500">
+              Saved to config.json; applies after restart.
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="max-seconds"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Max Record Duration (seconds)
+            </label>
+            <input
+              id="max-seconds"
+              type="number"
+              min={1}
+              max={600}
+              value={draft.max_record_seconds}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  max_record_seconds: Number(e.target.value),
+                }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+            />
+            {maxSecondsInvalid && (
+              <p className="text-[11px] text-amber-300">
+                Enter a value between 1 and 600.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <label htmlFor="vocab-input" className="text-xs font-medium text-zinc-300">
+            Custom Vocabulary
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="vocab-input"
+              type="text"
+              value={vocabInput}
+              onChange={(e) => setVocabInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addVocabTerm();
+                }
+              }}
+              placeholder="Add word or phrase (e.g., Flowing Pen, Tauri)"
+              className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={addVocabTerm}
+              className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
+            >
+              Add
+            </button>
+          </div>
+
+          {draft.custom_vocabulary.length > 0 ? (
+            <ul className="flex flex-wrap gap-1.5 pt-1">
+              {draft.custom_vocabulary.map((term) => (
+                <li
+                  key={term}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-950 px-2.5 py-0.5 text-xs text-zinc-200"
+                >
+                  <span>{term}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeVocabTerm(term)}
+                    aria-label={`Remove ${term}`}
+                    className="text-zinc-400 hover:text-rose-300"
+                  >
+                    &times;
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[11px] text-zinc-500">No custom terms added.</p>
+          )}
+        </div>
+
+        <div className="space-y-1">
+          <label
+            htmlFor="cleanup-prompt"
+            className="text-xs font-medium text-zinc-300"
+          >
+            Cleanup Prompt
+          </label>
+          <textarea
+            id="cleanup-prompt"
+            rows={4}
+            value={draft.cleanup_prompt}
+            onChange={(e) =>
+              setDraft((prev) => ({ ...prev, cleanup_prompt: e.target.value }))
+            }
+            className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs leading-5 text-zinc-100 focus:border-zinc-400 focus:outline-none"
+          />
+        </div>
+      </section>
+
+      {formError && (
+        <p className="rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
+          {formError}
+        </p>
+      )}
+
+      <div className="flex items-center justify-end gap-3">
+        <button
+          type="submit"
+          disabled={!tauriAvailable || savingConfig}
+          className="rounded-lg border border-zinc-200 bg-zinc-100 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          {savingConfig ? "Saving..." : "Save Settings"}
+        </button>
+      </div>
+    </form>
+  );
+}

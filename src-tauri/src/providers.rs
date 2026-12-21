@@ -87,6 +87,18 @@ pub fn build_cleanup_prompts(
     (system, user)
 }
 
+fn sanitize_error_body(body: &str, api_key: Option<&str>) -> String {
+    let mut cleaned = body.trim().replace(['\r', '\n'], " ");
+    if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
+        cleaned = cleaned.replace(key, "[REDACTED]");
+    }
+    if cleaned.len() > 280 {
+        cleaned.truncate(280);
+        cleaned.push_str("...");
+    }
+    cleaned
+}
+
 /// Sends in-memory WAV bytes to an OpenAI-compatible `/audio/transcriptions` endpoint.
 pub async fn transcribe_audio(
     wav_bytes: Vec<u8>,
@@ -134,7 +146,12 @@ pub async fn transcribe_audio_with_timeout(
 
     let status = response.status();
     if !status.is_success() {
-        bail!("STT endpoint returned HTTP {status}");
+        let body = response.text().await.unwrap_or_default();
+        let detail = sanitize_error_body(&body, api_key);
+        if detail.is_empty() {
+            bail!("STT endpoint returned HTTP {status}");
+        }
+        bail!("STT endpoint returned HTTP {status}: {detail}");
     }
 
     let parsed: TranscriptionResponse = response
@@ -198,7 +215,15 @@ pub async fn cleanup_transcript_with_timeout(
 
     let status = response.status();
     if !status.is_success() {
-        bail!("LLM endpoint returned HTTP {status}");
+        let body = response.text().await.unwrap_or_default();
+        let detail = sanitize_error_body(&body, api_key);
+        if detail.is_empty() {
+            bail!("LLM endpoint returned HTTP {status} (model: {})", config.llm_model);
+        }
+        bail!(
+            "LLM endpoint returned HTTP {status} (model: {}): {detail}",
+            config.llm_model
+        );
     }
 
     let parsed: ChatCompletionResponse = response

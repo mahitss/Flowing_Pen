@@ -12,6 +12,37 @@ pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 pub const TARGET_CHANNELS: u16 = 1;
 pub const TARGET_BITS_PER_SAMPLE: u16 = 16;
 
+/// Non-secret metadata returned alongside the in-memory WAV bytes for diagnostics.
+#[derive(Debug, Clone)]
+pub struct AudioCaptureResult {
+    pub wav_bytes: Vec<u8>,
+    pub device_name: String,
+    pub input_sample_rate: u32,
+    pub input_channels: usize,
+    pub sample_format: String,
+    pub captured_samples: usize,
+    pub peak: f32,
+    pub rms: f32,
+}
+
+/// Computes `(peak, rms)` amplitude over normalized `f32` audio samples.
+pub fn compute_amplitude_stats(samples: &[f32]) -> (f32, f32) {
+    if samples.is_empty() {
+        return (0.0, 0.0);
+    }
+    let mut peak = 0.0f32;
+    let mut sum_sq = 0.0f64;
+    for &s in samples {
+        let abs = s.abs();
+        if abs > peak {
+            peak = abs;
+        }
+        sum_sq += (s as f64) * (s as f64);
+    }
+    let rms = (sum_sq / samples.len() as f64).sqrt() as f32;
+    (peak, rms)
+}
+
 /// Active in-memory recording session.
 ///
 /// The `cpal::Stream` lives on a dedicated background thread so `AudioRecorder`
@@ -19,7 +50,7 @@ pub const TARGET_BITS_PER_SAMPLE: u16 = 16;
 /// Zero temporary files are ever written to disk.
 pub struct AudioRecorder {
     stop_flag: Arc<AtomicBool>,
-    handle: Option<JoinHandle<Result<Vec<u8>>>>,
+    handle: Option<JoinHandle<Result<AudioCaptureResult>>>,
 }
 
 impl AudioRecorder {
@@ -51,8 +82,9 @@ impl AudioRecorder {
         }
     }
 
-    /// Stops recording and returns the encoded in-memory 16 kHz mono PCM WAV bytes.
-    pub fn stop(mut self) -> Result<Vec<u8>> {
+    /// Stops recording and returns the encoded in-memory 16 kHz mono PCM WAV bytes
+    /// plus non-secret capture statistics.
+    pub fn stop(mut self) -> Result<AudioCaptureResult> {
         self.stop_flag.store(true, Ordering::SeqCst);
         let handle = self.handle.take().context("Recorder handle missing")?;
         handle
@@ -82,7 +114,7 @@ fn capture_loop(
     max_record_seconds: u64,
     stop_flag: Arc<AtomicBool>,
     ready_tx: std::sync::mpsc::Sender<Result<()>>,
-) -> Result<Vec<u8>> {
+) -> Result<AudioCaptureResult> {
     let host = cpal::default_host();
     let device = match host.default_input_device() {
         Some(d) => d,
@@ -92,6 +124,8 @@ fn capture_loop(
             return Err(err);
         }
     };
+
+    let device_name = device.name().unwrap_or_else(|_| "unknown".to_string());
 
     let supported_config = match device.default_input_config() {
         Ok(cfg) => cfg,
@@ -103,6 +137,7 @@ fn capture_loop(
     };
 
     let sample_format = supported_config.sample_format();
+    let sample_format_str = format!("{sample_format:?}");
     let stream_config: StreamConfig = supported_config.into();
     let input_channels = stream_config.channels as usize;
     let input_sample_rate = stream_config.sample_rate.0;
@@ -193,7 +228,18 @@ fn capture_loop(
         std::mem::take(&mut *guard)
     };
 
+    if captured.is_empty() {
+        bail!("No audio samples were captured from microphone '{device_name}'");
+    }
+
+    let (peak, rms) = compute_amplitude_stats(&captured);
+    let captured_samples = captured.len();
+
     let mono_16k = resample_to_mono_16k(&captured, input_channels, input_sample_rate);
+    if mono_16k.is_empty() {
+        bail!("Resampled audio buffer is empty for microphone '{device_name}'");
+    }
+
     let max_output_samples = TARGET_SAMPLE_RATE as usize * max_record_seconds.max(1) as usize;
     let capped = if mono_16k.len() > max_output_samples {
         &mono_16k[..max_output_samples]
@@ -201,7 +247,17 @@ fn capture_loop(
         &mono_16k[..]
     };
 
-    encode_wav_pcm16_mono(capped, TARGET_SAMPLE_RATE)
+    let wav_bytes = encode_wav_pcm16_mono(capped, TARGET_SAMPLE_RATE)?;
+    Ok(AudioCaptureResult {
+        wav_bytes,
+        device_name,
+        input_sample_rate,
+        input_channels,
+        sample_format: sample_format_str,
+        captured_samples,
+        peak,
+        rms,
+    })
 }
 
 fn push_samples(
@@ -332,5 +388,14 @@ mod tests {
         let out = resample_to_mono_16k(&interleaved, 2, 48_000);
         assert_eq!(out.len(), 160);
         assert!(out[0] > 15_000 && out[0] < 17_000);
+    }
+
+    #[test]
+    fn compute_amplitude_stats_handles_silence_and_signal() {
+        assert_eq!(compute_amplitude_stats(&[]), (0.0, 0.0));
+        assert_eq!(compute_amplitude_stats(&[0.0, 0.0, 0.0]), (0.0, 0.0));
+        let (peak, rms) = compute_amplitude_stats(&[0.5, -0.5, 0.5, -0.5]);
+        assert!((peak - 0.5).abs() < 1e-6);
+        assert!((rms - 0.5).abs() < 1e-6);
     }
 }

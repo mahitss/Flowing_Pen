@@ -1,0 +1,203 @@
+use anyhow::{bail, Context, Result};
+use directories::BaseDirs;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use url::{Host, Url};
+
+pub const DEFAULT_STT_BASE_URL: &str = "https://api.groq.com/openai/v1";
+pub const DEFAULT_STT_MODEL: &str = "whisper-large-v3-turbo";
+pub const DEFAULT_LLM_BASE_URL: &str = "https://api.groq.com/openai/v1";
+pub const DEFAULT_LLM_MODEL: &str = "llama-3.1-8b-instant";
+pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+Space";
+pub const DEFAULT_MAX_RECORD_SECONDS: u64 = 120;
+pub const MAX_ALLOWED_RECORD_SECONDS: u64 = 600;
+pub const DEFAULT_CLEANUP_PROMPT: &str =
+    "Clean up the transcribed speech. Remove filler words (um, uh, like, you know), fix grammar, spelling, and punctuation, and preserve the speaker's original meaning and tone. Return only the cleaned text with no extra commentary.";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AppConfig {
+    pub stt_base_url: String,
+    pub stt_model: String,
+    pub llm_base_url: String,
+    pub llm_model: String,
+    pub hotkey: String,
+    pub custom_vocabulary: Vec<String>,
+    pub cleanup_prompt: String,
+    pub max_record_seconds: u64,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            stt_base_url: DEFAULT_STT_BASE_URL.to_string(),
+            stt_model: DEFAULT_STT_MODEL.to_string(),
+            llm_base_url: DEFAULT_LLM_BASE_URL.to_string(),
+            llm_model: DEFAULT_LLM_MODEL.to_string(),
+            hotkey: DEFAULT_HOTKEY.to_string(),
+            custom_vocabulary: Vec::new(),
+            cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
+            max_record_seconds: DEFAULT_MAX_RECORD_SECONDS,
+        }
+    }
+}
+
+impl AppConfig {
+    /// Validate all user-configurable fields before saving or making network requests.
+    pub fn validate(&self) -> Result<()> {
+        validate_endpoint_url(&self.stt_base_url)
+            .with_context(|| format!("Invalid stt_base_url: {}", self.stt_base_url))?;
+        validate_endpoint_url(&self.llm_base_url)
+            .with_context(|| format!("Invalid llm_base_url: {}", self.llm_base_url))?;
+
+        if self.stt_model.trim().is_empty() {
+            bail!("stt_model cannot be empty");
+        }
+        if self.llm_model.trim().is_empty() {
+            bail!("llm_model cannot be empty");
+        }
+        if self.hotkey.trim().is_empty() {
+            bail!("hotkey cannot be empty");
+        }
+        if self.max_record_seconds == 0 || self.max_record_seconds > MAX_ALLOWED_RECORD_SECONDS {
+            bail!(
+                "max_record_seconds must be between 1 and {}",
+                MAX_ALLOWED_RECORD_SECONDS
+            );
+        }
+
+        Ok(())
+    }
+}
+
+/// Validates an API endpoint base URL.
+///
+/// Security policy:
+/// - `https://` is accepted for any host with a valid host component.
+/// - `http://` is accepted **only** for loopback hosts (`localhost`, `127.0.0.1`, `::1`).
+/// - All other schemes and remote `http://` URLs are rejected.
+pub fn validate_endpoint_url(raw: &str) -> Result<Url> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        bail!("Endpoint URL cannot be empty");
+    }
+
+    let parsed = Url::parse(trimmed).context("Failed to parse endpoint URL")?;
+
+    let is_loopback = match parsed.host() {
+        Some(Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => bail!("Endpoint URL must include a host"),
+    };
+
+    match parsed.scheme() {
+        "https" => Ok(parsed),
+        "http" if is_loopback => Ok(parsed),
+        "http" => bail!("Plain http:// is only allowed for loopback hosts (localhost, 127.0.0.1, ::1)"),
+        other => bail!("Unsupported URL scheme '{other}'; use https:// (or http:// for loopback)"),
+    }
+}
+
+/// Returns `%APPDATA%\FlowingPen\config.json` on Windows (and platform config dir elsewhere).
+pub fn config_path() -> Result<PathBuf> {
+    let base_dirs = BaseDirs::new().context("Unable to resolve platform config directory")?;
+    Ok(base_dirs.config_dir().join("FlowingPen").join("config.json"))
+}
+
+/// Loads `config.json` from disk, auto-creating it with safe defaults if it does not exist.
+pub fn load_or_create_config() -> Result<AppConfig> {
+    let path = config_path()?;
+    load_or_create_config_at(&path)
+}
+
+/// Loads `config.json` from an explicit path, auto-creating it with defaults if missing.
+pub fn load_or_create_config_at(path: &Path) -> Result<AppConfig> {
+    if !path.exists() {
+        let default_cfg = AppConfig::default();
+        save_config_at(path, &default_cfg)?;
+        return Ok(default_cfg);
+    }
+
+    let contents = fs::read_to_string(path)
+        .with_context(|| format!("Failed to read config file at {}", path.display()))?;
+    let cfg: AppConfig = serde_json::from_str(&contents)
+        .with_context(|| format!("Failed to parse config file at {}", path.display()))?;
+    cfg.validate()?;
+    Ok(cfg)
+}
+
+/// Validates and persists `config.json` to the default config path.
+pub fn save_config(cfg: &AppConfig) -> Result<()> {
+    let path = config_path()?;
+    save_config_at(&path, cfg)
+}
+
+/// Validates and persists `config.json` to an explicit path.
+pub fn save_config_at(path: &Path, cfg: &AppConfig) -> Result<()> {
+    cfg.validate()?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create config directory {}", parent.display()))?;
+    }
+    let json = serde_json::to_string_pretty(cfg).context("Failed to serialize config JSON")?;
+    fs::write(path, json)
+        .with_context(|| format!("Failed to write config file at {}", path.display()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn url_validation_accepts_https() {
+        assert!(validate_endpoint_url("https://api.groq.com/openai/v1").is_ok());
+        assert!(validate_endpoint_url("https://api.openai.com/v1").is_ok());
+    }
+
+    #[test]
+    fn url_validation_rejects_remote_http_and_bad_schemes() {
+        assert!(validate_endpoint_url("http://api.groq.com/openai/v1").is_err());
+        assert!(validate_endpoint_url("http://example.com/v1").is_err());
+        assert!(validate_endpoint_url("ftp://localhost/v1").is_err());
+        assert!(validate_endpoint_url("file:///etc/passwd").is_err());
+        assert!(validate_endpoint_url("").is_err());
+    }
+
+    #[test]
+    fn url_validation_accepts_loopback_http() {
+        assert!(validate_endpoint_url("http://localhost:11434/v1").is_ok());
+        assert!(validate_endpoint_url("http://127.0.0.1:11434/v1").is_ok());
+        assert!(validate_endpoint_url("http://[::1]:11434/v1").is_ok());
+    }
+
+    #[test]
+    fn config_default_round_trip() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("flowing_pen_cfg_test_{unique}"));
+        let path = dir.join("config.json");
+
+        let created = load_or_create_config_at(&path).expect("should auto-create default config");
+        assert_eq!(created, AppConfig::default());
+        assert!(path.exists());
+
+        let loaded = load_or_create_config_at(&path).expect("should load existing config");
+        assert_eq!(loaded, created);
+
+        let mut updated = loaded.clone();
+        updated.llm_base_url = "http://localhost:11434/v1".to_string();
+        updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
+        save_config_at(&path, &updated).expect("should save updated config");
+
+        let reloaded = load_or_create_config_at(&path).expect("should reload updated config");
+        assert_eq!(reloaded, updated);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

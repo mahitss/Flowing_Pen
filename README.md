@@ -4,10 +4,13 @@ Windows-native, private, subscription-free voice dictation and voice-driven text
 
 ## Current Status
 
-- **Milestone:** M001 — Foundation & Architecture Baseline (`M001.2` scaffold)
-- **Version:** `0.1.0` (Foundation Shell)
-- **Implemented:** Minimal Tauri v2 desktop shell (React + TypeScript + Vite + Tailwind CSS) with least-privilege baseline capability (`core:default`).
-- **Not yet implemented:** Audio capture, speech-to-text, LLM editing, global hotkeys, clipboard injection, and credential storage (planned for M002+).
+- **Milestone:** M002 — Core Dictation Engine (`M002.1` backend)
+- **Version:** `0.1.0`
+- **Implemented:**
+  - Tauri v2 desktop shell (React + TypeScript + Vite + Tailwind CSS) with least-privilege baseline capability (`core:default`).
+  - Core Rust backend (`src-tauri/src/`): `config.rs`, `secrets.rs`, `audio.rs`, `providers.rs`, `clipboard.rs`, `hotkey.rs`, and Tauri IPC wiring in `lib.rs`.
+  - See [docs/architecture.md](docs/architecture.md) for module responsibilities, IPC commands, and events.
+- **Not yet implemented:** Full Settings UI and floating Status Pill (planned for M003).
 
 ## Approved Stack (₹0 / Local & BYOK)
 

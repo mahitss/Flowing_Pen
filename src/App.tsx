@@ -1,19 +1,228 @@
+import { useCallback, useEffect, useState } from "react";
+import { SettingsForm } from "./components/SettingsForm";
+import { StatusBar } from "./components/StatusBar";
+import {
+  DEFAULT_CONFIG,
+  deleteApiKey,
+  formatIpcError,
+  getConfig,
+  getPipelineState,
+  hasApiKey,
+  isTauriRuntime,
+  onPipelineError,
+  onPipelineStateChanged,
+  saveApiKey,
+  startRecording,
+  stopAndProcess,
+  updateConfig,
+  type ApiKeySlot,
+  type AppConfig,
+  type PipelineState,
+} from "./lib/tauri";
+
 export default function App() {
+  const tauriAvailable = isTauriRuntime();
+
+  const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
+  const [configVersion, setConfigVersion] = useState(0);
+  const [pipelineState, setPipelineState] = useState<PipelineState>("Idle");
+  const [keyStatus, setKeyStatus] = useState<Record<ApiKeySlot, boolean | null>>({
+    stt_api_key: null,
+    llm_api_key: null,
+  });
+  const [error, setError] = useState<string | null>(null);
+  const [lastNotice, setLastNotice] = useState<string | null>(null);
+  const [busyControl, setBusyControl] = useState(false);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [keyBusy, setKeyBusy] = useState<Record<ApiKeySlot, boolean>>({
+    stt_api_key: false,
+    llm_api_key: false,
+  });
+
+  const refreshKeyStatus = useCallback(async (slot: ApiKeySlot) => {
+    const present = await hasApiKey(slot);
+    setKeyStatus((prev) => ({ ...prev, [slot]: present }));
+  }, []);
+
+  useEffect(() => {
+    if (!tauriAvailable) {
+      return;
+    }
+
+    let disposed = false;
+    let unlistenState: (() => void) | null = null;
+    let unlistenError: (() => void) | null = null;
+
+    async function bootstrap() {
+      try {
+        const [loadedConfig, state, sttHas, llmHas] = await Promise.all([
+          getConfig(),
+          getPipelineState(),
+          hasApiKey("stt_api_key"),
+          hasApiKey("llm_api_key"),
+        ]);
+        if (disposed) return;
+        setConfig(loadedConfig);
+        setConfigVersion((v) => v + 1);
+        setPipelineState(state);
+        setKeyStatus({
+          stt_api_key: sttHas,
+          llm_api_key: llmHas,
+        });
+      } catch (err) {
+        if (!disposed) {
+          setError(`Failed to load backend state: ${formatIpcError(err)}`);
+        }
+      }
+
+      try {
+        const [sFn, eFn] = await Promise.all([
+          onPipelineStateChanged((next) => {
+            if (!disposed) setPipelineState(next);
+          }),
+          onPipelineError((message) => {
+            if (!disposed) setError(message);
+          }),
+        ]);
+        if (disposed) {
+          sFn();
+          eFn();
+          return;
+        }
+        unlistenState = sFn;
+        unlistenError = eFn;
+      } catch (err) {
+        if (!disposed) {
+          setError(`Failed to subscribe to pipeline events: ${formatIpcError(err)}`);
+        }
+      }
+    }
+
+    void bootstrap();
+
+    return () => {
+      disposed = true;
+      unlistenState?.();
+      unlistenError?.();
+    };
+  }, [tauriAvailable]);
+
+  async function handleStart() {
+    setError(null);
+    setLastNotice(null);
+    setBusyControl(true);
+    try {
+      await startRecording();
+    } catch (err) {
+      setError(formatIpcError(err));
+    } finally {
+      setBusyControl(false);
+    }
+  }
+
+  async function handleStopAndProcess() {
+    setError(null);
+    setLastNotice(null);
+    setBusyControl(true);
+    try {
+      await stopAndProcess(null);
+      setLastNotice("Dictation processed and pasted.");
+    } catch (err) {
+      setError(formatIpcError(err));
+    } finally {
+      setBusyControl(false);
+    }
+  }
+
+  async function handleSaveConfig(next: AppConfig) {
+    setError(null);
+    setLastNotice(null);
+    setSavingConfig(true);
+    try {
+      const saved = await updateConfig(next);
+      setConfig(saved);
+      setConfigVersion((v) => v + 1);
+      setLastNotice("Settings saved to config.json.");
+    } catch (err) {
+      setError(`Failed to save settings: ${formatIpcError(err)}`);
+    } finally {
+      setSavingConfig(false);
+    }
+  }
+
+  async function handleSaveKey(slot: ApiKeySlot, key: string): Promise<boolean> {
+    setError(null);
+    setLastNotice(null);
+    setKeyBusy((prev) => ({ ...prev, [slot]: true }));
+    try {
+      await saveApiKey(slot, key);
+      await refreshKeyStatus(slot);
+      setLastNotice(`Updated ${slot} in Windows Credential Manager.`);
+      return true;
+    } catch (err) {
+      setError(`Failed to save ${slot}: ${formatIpcError(err)}`);
+      return false;
+    } finally {
+      setKeyBusy((prev) => ({ ...prev, [slot]: false }));
+    }
+  }
+
+  async function handleDeleteKey(slot: ApiKeySlot) {
+    setError(null);
+    setLastNotice(null);
+    setKeyBusy((prev) => ({ ...prev, [slot]: true }));
+    try {
+      await deleteApiKey(slot);
+      await refreshKeyStatus(slot);
+      setLastNotice(`Deleted ${slot} from Windows Credential Manager.`);
+    } catch (err) {
+      setError(`Failed to delete ${slot}: ${formatIpcError(err)}`);
+    } finally {
+      setKeyBusy((prev) => ({ ...prev, [slot]: false }));
+    }
+  }
+
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
-      <section className="w-full max-w-xl rounded-xl border border-slate-800 bg-slate-900/70 p-8 shadow-sm">
-        <p className="text-xs font-medium tracking-wider text-slate-400 uppercase">
-          Milestone M001.2 &middot; Foundation Baseline
-        </p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-50">
-          Flowing Pen &mdash; v0.1.0 Foundation Shell
-        </h1>
-        <p className="mt-3 text-sm leading-6 text-slate-300">
-          Minimal Tauri v2 desktop shell (Rust + React + TypeScript + Vite +
-          Tailwind CSS). Voice capture, transcription, global hotkeys, and
-          clipboard integration are not yet implemented.
-        </p>
-      </section>
+    <main className="min-h-screen bg-zinc-950 px-4 py-6 text-zinc-100 sm:px-6">
+      <div className="mx-auto w-full max-w-3xl space-y-5">
+        <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-zinc-800 pb-3">
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight text-zinc-50">
+              Flowing Pen
+            </h1>
+            <p className="text-xs text-zinc-400">
+              Private voice dictation &amp; edit engine &middot; v0.1.0
+            </p>
+          </div>
+          <span className="font-mono text-[11px] text-zinc-500">
+            M003.1 &middot; Local / BYOK
+          </span>
+        </header>
+
+        <StatusBar
+          pipelineState={pipelineState}
+          hotkey={config.hotkey}
+          busy={busyControl}
+          error={error}
+          lastNotice={lastNotice}
+          tauriAvailable={tauriAvailable}
+          onStart={() => void handleStart()}
+          onStopAndProcess={() => void handleStopAndProcess()}
+          onDismissError={() => setError(null)}
+        />
+
+        <SettingsForm
+          key={configVersion}
+          config={config}
+          keyStatus={keyStatus}
+          tauriAvailable={tauriAvailable}
+          savingConfig={savingConfig}
+          keyBusy={keyBusy}
+          onSaveConfig={handleSaveConfig}
+          onSaveKey={handleSaveKey}
+          onDeleteKey={handleDeleteKey}
+        />
+      </div>
     </main>
   );
 }

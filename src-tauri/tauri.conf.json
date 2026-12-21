@@ -12,10 +12,26 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Flowing Pen",
         "width": 960,
         "height": 640,
         "resizable": true
+      },
+      {
+        "label": "pill",
+        "title": "Flowing Pen Status",
+        "url": "pill.html",
+        "width": 220,
+        "height": 52,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "resizable": false,
+        "visible": false,
+        "shadow": false
       }
     ],
     "security": {
@@ -23,10 +39,11 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
     "targets": "all",
     "icon": [
-      "icons/icon.ico"
+      "icons/icon.ico",
+      "icons/icon.png"
     ]
   }
 }

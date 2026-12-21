@@ -10,6 +10,7 @@ pub const DEFAULT_STT_MODEL: &str = "whisper-large-v3-turbo";
 pub const DEFAULT_LLM_BASE_URL: &str = "https://api.groq.com/openai/v1";
 pub const DEFAULT_LLM_MODEL: &str = "llama-3.1-8b-instant";
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+Space";
+pub const DEFAULT_EDIT_MODE_HOTKEY: &str = "Ctrl+Shift+E";
 pub const DEFAULT_MAX_RECORD_SECONDS: u64 = 120;
 pub const MAX_ALLOWED_RECORD_SECONDS: u64 = 600;
 pub const DEFAULT_CLEANUP_PROMPT: &str =
@@ -23,6 +24,7 @@ pub struct AppConfig {
     pub llm_base_url: String,
     pub llm_model: String,
     pub hotkey: String,
+    pub edit_mode_hotkey: String,
     pub custom_vocabulary: Vec<String>,
     pub cleanup_prompt: String,
     pub max_record_seconds: u64,
@@ -36,6 +38,7 @@ impl Default for AppConfig {
             llm_base_url: DEFAULT_LLM_BASE_URL.to_string(),
             llm_model: DEFAULT_LLM_MODEL.to_string(),
             hotkey: DEFAULT_HOTKEY.to_string(),
+            edit_mode_hotkey: DEFAULT_EDIT_MODE_HOTKEY.to_string(),
             custom_vocabulary: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
             max_record_seconds: DEFAULT_MAX_RECORD_SECONDS,
@@ -59,6 +62,16 @@ impl AppConfig {
         }
         if self.hotkey.trim().is_empty() {
             bail!("hotkey cannot be empty");
+        }
+        if self.edit_mode_hotkey.trim().is_empty() {
+            bail!("edit_mode_hotkey cannot be empty");
+        }
+        if self
+            .hotkey
+            .trim()
+            .eq_ignore_ascii_case(self.edit_mode_hotkey.trim())
+        {
+            bail!("hotkey and edit_mode_hotkey must be different shortcuts");
         }
         if self.max_record_seconds == 0 || self.max_record_seconds > MAX_ALLOWED_RECORD_SECONDS {
             bail!(
@@ -185,6 +198,7 @@ mod tests {
 
         let created = load_or_create_config_at(&path).expect("should auto-create default config");
         assert_eq!(created, AppConfig::default());
+        assert_eq!(created.edit_mode_hotkey, DEFAULT_EDIT_MODE_HOTKEY);
         assert!(path.exists());
 
         let loaded = load_or_create_config_at(&path).expect("should load existing config");
@@ -192,11 +206,22 @@ mod tests {
 
         let mut updated = loaded.clone();
         updated.llm_base_url = "http://localhost:11434/v1".to_string();
+        updated.edit_mode_hotkey = "Ctrl+Alt+E".to_string();
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
         save_config_at(&path, &updated).expect("should save updated config");
 
         let reloaded = load_or_create_config_at(&path).expect("should reload updated config");
         assert_eq!(reloaded, updated);
+
+        // Backwards compatibility: older config.json without edit_mode_hotkey loads default.
+        fs::write(&path, r#"{"hotkey":"Ctrl+Shift+Space"}"#).expect("write legacy config");
+        let legacy = load_or_create_config_at(&path).expect("should load legacy config");
+        assert_eq!(legacy.edit_mode_hotkey, DEFAULT_EDIT_MODE_HOTKEY);
+
+        // Reject duplicate dictate and edit_mode hotkeys.
+        let mut duplicate = AppConfig::default();
+        duplicate.edit_mode_hotkey = duplicate.hotkey.clone();
+        assert!(duplicate.validate().is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

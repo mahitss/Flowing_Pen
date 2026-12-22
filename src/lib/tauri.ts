@@ -18,6 +18,11 @@ export interface AppConfig {
 
 export const PIPELINE_STATE_EVENT = "pipeline-state-changed";
 export const PIPELINE_ERROR_EVENT = "pipeline-error";
+export const AUDIO_LEVEL_EVENT = "audio-level";
+
+export interface AudioLevelPayload {
+  level: number;
+}
 
 export const GROQ_PRESET = {
   stt_base_url: "https://api.groq.com/openai/v1",
@@ -136,5 +141,15 @@ export async function onPipelineError(
 ): Promise<UnlistenFn> {
   return listen<string>(PIPELINE_ERROR_EVENT, (event) => {
     handler(event.payload);
+  });
+}
+
+export async function onAudioLevel(
+  handler: (level: number) => void,
+): Promise<UnlistenFn> {
+  return listen<AudioLevelPayload>(AUDIO_LEVEL_EVENT, (event) => {
+    const raw = event.payload?.level;
+    const clamped = Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0;
+    handler(clamped);
   });
 }

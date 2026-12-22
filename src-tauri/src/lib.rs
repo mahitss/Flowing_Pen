@@ -1,3 +1,4 @@
+pub mod app_context;
 pub mod audio;
 pub mod clipboard;
 pub mod config;
@@ -5,6 +6,7 @@ pub mod hotkey;
 pub mod providers;
 pub mod secrets;
 
+use app_context::{classify_process_name, detect_foreground_process};
 use audio::AudioRecorder;
 use config::AppConfig;
 use secrets::ApiKeySlot;
@@ -19,6 +21,12 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
 
 pub const PIPELINE_STATE_EVENT: &str = "pipeline-state-changed";
 pub const PIPELINE_ERROR_EVENT: &str = "pipeline-error";
+pub const AUDIO_LEVEL_EVENT: &str = "audio-level";
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct AudioLevelPayload {
+    pub level: f32,
+}
 
 const TRAY_OPEN_ID: &str = "open";
 const TRAY_TOGGLE_ID: &str = "toggle";
@@ -37,6 +45,7 @@ pub struct AppState {
     pub pipeline_state: Mutex<PipelineState>,
     pub recorder: Mutex<Option<AudioRecorder>>,
     pub pending_selected_text: Mutex<Option<String>>,
+    pub pending_app_name: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -46,6 +55,7 @@ impl AppState {
             pipeline_state: Mutex::new(PipelineState::Idle),
             recorder: Mutex::new(None),
             pending_selected_text: Mutex::new(None),
+            pending_app_name: Mutex::new(None),
         }
     }
 }
@@ -221,7 +231,12 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
             .map_err(|_| "Config state lock poisoned".to_string())?
     };
 
-    let recorder = AudioRecorder::start(max_record_seconds).map_err(|e| e.to_string())?;
+    let app_name = detect_foreground_process().filter(|n| !n.eq_ignore_ascii_case("flowing-pen.exe"));
+    let app_for_levels = app.clone();
+    let recorder = AudioRecorder::start_with_level_callback(max_record_seconds, move |level| {
+        let _ = app_for_levels.emit(AUDIO_LEVEL_EVENT, AudioLevelPayload { level });
+    })
+    .map_err(|e| e.to_string())?;
     {
         let mut rec_guard = app_state
             .recorder
@@ -235,6 +250,13 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
             .lock()
             .map_err(|_| "Selection state lock poisoned".to_string())?;
         *sel_guard = selected_text;
+    }
+    {
+        let mut app_guard = app_state
+            .pending_app_name
+            .lock()
+            .map_err(|_| "App context lock poisoned".to_string())?;
+        *app_guard = app_name;
     }
 
     log_diagnostic("Recording started");
@@ -251,7 +273,7 @@ async fn stop_and_process_internal(
     app: AppHandle,
     explicit_selected_text: Option<String>,
 ) -> Result<String, String> {
-    let (recorder, cfg, pending_selected) = {
+    let (recorder, cfg, pending_selected, pending_app) = {
         let app_state = app.state::<AppState>();
         let current = *app_state
             .pipeline_state
@@ -280,10 +302,20 @@ async fn stop_and_process_internal(
             .map_err(|_| "Selection state lock poisoned".to_string())?
             .take();
 
-        (rec, cfg, pending)
+        let pending_app = app_state
+            .pending_app_name
+            .lock()
+            .map_err(|_| "App context lock poisoned".to_string())?
+            .take();
+
+        (rec, cfg, pending, pending_app)
     };
 
     let selected_text = explicit_selected_text.or(pending_selected);
+    let current_app = detect_foreground_process()
+        .filter(|n| !n.eq_ignore_ascii_case("flowing-pen.exe"))
+        .or(pending_app);
+    let app_category = current_app.as_deref().map(classify_process_name);
     set_pipeline_state(&app, PipelineState::Processing);
 
     let result = async {
@@ -321,9 +353,10 @@ async fn stop_and_process_internal(
         }
 
         let llm_key = secrets::get_api_key(ApiKeySlot::Llm).map_err(|e| e.to_string())?;
-        let final_text = providers::cleanup_transcript(
+        let final_text = providers::cleanup_transcript_with_context(
             &raw_transcript,
             selected_text.as_deref(),
+            app_category,
             &cfg,
             llm_key.as_deref(),
         )
@@ -331,9 +364,13 @@ async fn stop_and_process_internal(
         .map_err(|e| e.to_string())?;
 
         log_diagnostic(&format!(
-            "LLM succeeded: model='{}' chars={}",
+            "LLM succeeded: model='{}' chars={} app='{}' category='{}'",
             cfg.llm_model,
-            final_text.chars().count()
+            final_text.chars().count(),
+            current_app.as_deref().unwrap_or("unknown"),
+            app_category
+                .map(|c| c.as_str())
+                .unwrap_or("general")
         ));
 
         let text_for_paste = final_text.clone();

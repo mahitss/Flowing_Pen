@@ -1,3 +1,4 @@
+use crate::app_context::{formatting_hint_for_category, AppCategory};
 use crate::config::{validate_endpoint_url, AppConfig};
 use anyhow::{bail, Context, Result};
 use reqwest::multipart::{Form, Part};
@@ -66,6 +67,15 @@ pub fn build_cleanup_prompts(
     selected_text: Option<&str>,
     config: &AppConfig,
 ) -> (String, String) {
+    build_cleanup_prompts_with_context(raw_text, selected_text, None, config)
+}
+
+pub fn build_cleanup_prompts_with_context(
+    raw_text: &str,
+    selected_text: Option<&str>,
+    app_category: Option<AppCategory>,
+    config: &AppConfig,
+) -> (String, String) {
     let vocab_note = if config.custom_vocabulary.is_empty() {
         String::new()
     } else {
@@ -84,7 +94,12 @@ pub fn build_cleanup_prompts(
         return (system, user);
     }
 
-    let system = format!("{}{vocab_note}", config.cleanup_prompt.trim());
+    let app_note = app_category
+        .and_then(formatting_hint_for_category)
+        .map(|hint| format!("\n{hint}"))
+        .unwrap_or_default();
+
+    let system = format!("{}{vocab_note}{app_note}", config.cleanup_prompt.trim());
     let user = raw_text.trim().to_string();
     (system, user)
 }
@@ -184,9 +199,20 @@ pub async fn cleanup_transcript(
     config: &AppConfig,
     api_key: Option<&str>,
 ) -> Result<String> {
+    cleanup_transcript_with_context(raw_text, selected_text, None, config, api_key).await
+}
+
+pub async fn cleanup_transcript_with_context(
+    raw_text: &str,
+    selected_text: Option<&str>,
+    app_category: Option<AppCategory>,
+    config: &AppConfig,
+    api_key: Option<&str>,
+) -> Result<String> {
     cleanup_transcript_with_timeout(
         raw_text,
         selected_text,
+        app_category,
         config,
         api_key,
         DEFAULT_LLM_TIMEOUT_SECS,
@@ -197,6 +223,7 @@ pub async fn cleanup_transcript(
 pub async fn cleanup_transcript_with_timeout(
     raw_text: &str,
     selected_text: Option<&str>,
+    app_category: Option<AppCategory>,
     config: &AppConfig,
     api_key: Option<&str>,
     timeout_secs: u64,
@@ -207,7 +234,8 @@ pub async fn cleanup_transcript_with_timeout(
 
     let endpoint = join_endpoint(&config.llm_base_url, "chat/completions")?;
     let client = build_client(timeout_secs)?;
-    let (system_prompt, user_message) = build_cleanup_prompts(raw_text, selected_text, config);
+    let (system_prompt, user_message) =
+        build_cleanup_prompts_with_context(raw_text, selected_text, app_category, config);
 
     let payload = ChatCompletionRequest {
         model: config.llm_model.clone(),
@@ -301,5 +329,21 @@ mod tests {
         assert_eq!(DEFAULT_STT_LANGUAGE, "en");
         assert_eq!(DEFAULT_LLM_TIMEOUT_SECS, 60);
         assert_eq!(DEFAULT_TIMEOUT_SECS, 20);
+    }
+
+    #[test]
+    fn app_context_hint_applies_to_dictation_only_not_edit_mode() {
+        let cfg = AppConfig::default();
+        let (code_sys, _) =
+            build_cleanup_prompts_with_context("git status", None, Some(AppCategory::CodeTerminal), &cfg);
+        assert!(code_sys.contains("Preserve technical casing"));
+
+        let (edit_sys, _) = build_cleanup_prompts_with_context(
+            "Make it formal",
+            Some("hey there"),
+            Some(AppCategory::CodeTerminal),
+            &cfg,
+        );
+        assert!(!edit_sys.contains("Preserve technical casing"));
     }
 }

@@ -1,0 +1,168 @@
+/// High-level application category used to inject concise formatting hints
+/// into the LLM cleanup prompt during dictation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppCategory {
+    CodeTerminal,
+    Chat,
+    EmailPro,
+    General,
+}
+
+impl AppCategory {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::CodeTerminal => "code_terminal",
+            Self::Chat => "chat",
+            Self::EmailPro => "email_pro",
+            Self::General => "general",
+        }
+    }
+}
+
+/// Maps a foreground executable basename (e.g., `Code.exe`, `Discord.exe`) to an `AppCategory`.
+/// Matching is case-insensitive and never inspects window titles.
+pub fn classify_process_name(process_name: &str) -> AppCategory {
+    let normalized = process_name
+        .trim()
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    match normalized.as_str() {
+        "code.exe"
+        | "cursor.exe"
+        | "windowsterminal.exe"
+        | "powershell.exe"
+        | "pwsh.exe"
+        | "cmd.exe"
+        | "wt.exe"
+        | "alacritty.exe"
+        | "wezterm-gui.exe" => AppCategory::CodeTerminal,
+        "discord.exe"
+        | "slack.exe"
+        | "whatsapp.exe"
+        | "telegram.exe"
+        | "teams.exe"
+        | "ms-teams.exe" => AppCategory::Chat,
+        "outlook.exe" | "olk.exe" | "thunderbird.exe" => AppCategory::EmailPro,
+        _ => AppCategory::General,
+    }
+}
+
+/// Returns a concise, single-line formatting hint for the given category,
+/// or `None` for general/unknown apps so default behavior is unchanged.
+pub fn formatting_hint_for_category(category: AppCategory) -> Option<&'static str> {
+    match category {
+        AppCategory::CodeTerminal => Some(
+            "Target app context: code editor or terminal. Preserve technical casing, identifiers, flags, and acronyms; avoid unnecessary trailing periods on short commands.",
+        ),
+        AppCategory::Chat => Some(
+            "Target app context: chat messaging app. Keep tone conversational with concise punctuation.",
+        ),
+        AppCategory::EmailPro => Some(
+            "Target app context: email client. Use clean, polished sentences and natural paragraph formatting.",
+        ),
+        AppCategory::General => None,
+    }
+}
+
+/// Detects the foreground window's executable basename (e.g., `Code.exe`) on Windows.
+/// Does NOT read or return window titles.
+#[cfg(windows)]
+pub fn detect_foreground_process() -> Option<String> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use std::path::Path;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 {
+            return None;
+        }
+
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+
+        let mut buf = vec![0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(handle);
+
+        if ok == 0 || len == 0 {
+            return None;
+        }
+
+        let full_path = OsString::from_wide(&buf[..len as usize]);
+        Path::new(&full_path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(|s| s.to_string())
+    }
+}
+
+#[cfg(not(windows))]
+pub fn detect_foreground_process() -> Option<String> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_process_name_maps_known_and_unknown_apps() {
+        assert_eq!(classify_process_name("Code.exe"), AppCategory::CodeTerminal);
+        assert_eq!(
+            classify_process_name(r"C:\Program Files\Cursor\Cursor.exe"),
+            AppCategory::CodeTerminal
+        );
+        assert_eq!(
+            classify_process_name("WindowsTerminal.exe"),
+            AppCategory::CodeTerminal
+        );
+        assert_eq!(classify_process_name("powershell.exe"), AppCategory::CodeTerminal);
+        assert_eq!(classify_process_name("cmd.exe"), AppCategory::CodeTerminal);
+
+        assert_eq!(classify_process_name("Discord.exe"), AppCategory::Chat);
+        assert_eq!(classify_process_name("Slack.exe"), AppCategory::Chat);
+        assert_eq!(classify_process_name("WhatsApp.exe"), AppCategory::Chat);
+        assert_eq!(classify_process_name("Telegram.exe"), AppCategory::Chat);
+
+        assert_eq!(classify_process_name("OUTLOOK.EXE"), AppCategory::EmailPro);
+        assert_eq!(classify_process_name("olk.exe"), AppCategory::EmailPro);
+        assert_eq!(classify_process_name("thunderbird.exe"), AppCategory::EmailPro);
+
+        assert_eq!(classify_process_name("notepad.exe"), AppCategory::General);
+        assert_eq!(classify_process_name(""), AppCategory::General);
+    }
+
+    #[test]
+    fn formatting_hint_matches_category() {
+        assert!(formatting_hint_for_category(AppCategory::CodeTerminal)
+            .unwrap()
+            .contains("Preserve technical casing"));
+        assert!(formatting_hint_for_category(AppCategory::Chat)
+            .unwrap()
+            .contains("conversational"));
+        assert!(formatting_hint_for_category(AppCategory::EmailPro)
+            .unwrap()
+            .contains("polished sentences"));
+        assert!(formatting_hint_for_category(AppCategory::General).is_none());
+    }
+}

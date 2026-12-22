@@ -3,7 +3,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, StreamConfig};
 use hound::{SampleFormat as HoundSampleFormat, WavSpec, WavWriter};
 use std::io::Cursor;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -11,6 +11,11 @@ use std::time::Duration;
 pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 pub const TARGET_CHANNELS: u16 = 1;
 pub const TARGET_BITS_PER_SAMPLE: u16 = 16;
+
+/// Interval between emitted live RMS level updates (~25 Hz).
+const LEVEL_EMIT_INTERVAL: Duration = Duration::from_millis(40);
+/// Typical speech RMS ceiling used to normalize levels into `0.0..=1.0`.
+const RMS_FULL_SCALE: f32 = 0.25;
 
 /// Non-secret metadata returned alongside the in-memory WAV bytes for diagnostics.
 #[derive(Debug, Clone)]
@@ -43,6 +48,14 @@ pub fn compute_amplitude_stats(samples: &[f32]) -> (f32, f32) {
     (peak, rms)
 }
 
+/// Normalizes a raw RMS amplitude into a UI-friendly `0.0..=1.0` meter value.
+pub fn normalize_rms_level(rms: f32) -> f32 {
+    if !rms.is_finite() || rms <= 0.0 {
+        return 0.0;
+    }
+    (rms / RMS_FULL_SCALE).sqrt().clamp(0.0, 1.0)
+}
+
 /// Active in-memory recording session.
 ///
 /// The `cpal::Stream` lives on a dedicated background thread so `AudioRecorder`
@@ -56,13 +69,22 @@ pub struct AudioRecorder {
 impl AudioRecorder {
     /// Starts capturing microphone audio into memory up to `max_record_seconds`.
     pub fn start(max_record_seconds: u64) -> Result<Self> {
+        Self::start_with_level_callback(max_record_seconds, |_| {})
+    }
+
+    /// Starts capturing microphone audio into memory and invokes `on_level` at ~25 Hz
+    /// with a normalized RMS level clamped to `0.0..=1.0`. Never passes raw audio bytes.
+    pub fn start_with_level_callback<F>(max_record_seconds: u64, on_level: F) -> Result<Self>
+    where
+        F: Fn(f32) + Send + 'static,
+    {
         let stop_flag = Arc::new(AtomicBool::new(false));
         let stop_clone = Arc::clone(&stop_flag);
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<()>>();
 
         let handle = thread::Builder::new()
             .name("flowing-pen-audio".to_string())
-            .spawn(move || capture_loop(max_record_seconds, stop_clone, ready_tx))
+            .spawn(move || capture_loop(max_record_seconds, stop_clone, ready_tx, on_level))
             .context("Failed to spawn audio capture thread")?;
 
         // Wait until the input stream is initialized (or reports an error).
@@ -110,11 +132,15 @@ impl Drop for AudioRecorder {
     }
 }
 
-fn capture_loop(
+fn capture_loop<F>(
     max_record_seconds: u64,
     stop_flag: Arc<AtomicBool>,
     ready_tx: std::sync::mpsc::Sender<Result<()>>,
-) -> Result<AudioCaptureResult> {
+    on_level: F,
+) -> Result<AudioCaptureResult>
+where
+    F: Fn(f32) + Send + 'static,
+{
     let host = cpal::default_host();
     let device = match host.default_input_device() {
         Some(d) => d,
@@ -147,6 +173,8 @@ fn capture_loop(
     let buffer: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
     let buffer_cb = Arc::clone(&buffer);
     let stop_cb = Arc::clone(&stop_flag);
+    let latest_level_bits = Arc::new(AtomicU32::new(0.0f32.to_bits()));
+    let latest_level_cb = Arc::clone(&latest_level_bits);
 
     let err_fn = |err| {
         #[cfg(debug_assertions)]
@@ -159,6 +187,8 @@ fn capture_loop(
         SampleFormat::F32 => device.build_input_stream(
             &stream_config,
             move |data: &[f32], _| {
+                let (_, rms) = compute_amplitude_stats(data);
+                latest_level_cb.store(normalize_rms_level(rms).to_bits(), Ordering::Relaxed);
                 push_samples(&buffer_cb, &stop_cb, max_input_samples, data.iter().copied());
             },
             err_fn,
@@ -167,12 +197,11 @@ fn capture_loop(
         SampleFormat::I16 => device.build_input_stream(
             &stream_config,
             move |data: &[i16], _| {
-                push_samples(
-                    &buffer_cb,
-                    &stop_cb,
-                    max_input_samples,
-                    data.iter().map(|&s| s as f32 / i16::MAX as f32),
-                );
+                let normalized: Vec<f32> =
+                    data.iter().map(|&s| s as f32 / i16::MAX as f32).collect();
+                let (_, rms) = compute_amplitude_stats(&normalized);
+                latest_level_cb.store(normalize_rms_level(rms).to_bits(), Ordering::Relaxed);
+                push_samples(&buffer_cb, &stop_cb, max_input_samples, normalized.into_iter());
             },
             err_fn,
             None,
@@ -180,13 +209,13 @@ fn capture_loop(
         SampleFormat::U16 => device.build_input_stream(
             &stream_config,
             move |data: &[u16], _| {
-                push_samples(
-                    &buffer_cb,
-                    &stop_cb,
-                    max_input_samples,
-                    data.iter()
-                        .map(|&s| (s as f32 - u16::MAX as f32 / 2.0) / (u16::MAX as f32 / 2.0)),
-                );
+                let normalized: Vec<f32> = data
+                    .iter()
+                    .map(|&s| (s as f32 - u16::MAX as f32 / 2.0) / (u16::MAX as f32 / 2.0))
+                    .collect();
+                let (_, rms) = compute_amplitude_stats(&normalized);
+                latest_level_cb.store(normalize_rms_level(rms).to_bits(), Ordering::Relaxed);
+                push_samples(&buffer_cb, &stop_cb, max_input_samples, normalized.into_iter());
             },
             err_fn,
             None,
@@ -216,9 +245,15 @@ fn capture_loop(
     let _ = ready_tx.send(Ok(()));
 
     while !stop_flag.load(Ordering::SeqCst) {
-        thread::sleep(Duration::from_millis(25));
+        thread::sleep(LEVEL_EMIT_INTERVAL);
+        if stop_flag.load(Ordering::Relaxed) {
+            break;
+        }
+        let level = f32::from_bits(latest_level_bits.load(Ordering::Relaxed));
+        on_level(level.clamp(0.0, 1.0));
     }
 
+    on_level(0.0);
     drop(stream);
 
     let captured = {
@@ -397,5 +432,16 @@ mod tests {
         let (peak, rms) = compute_amplitude_stats(&[0.5, -0.5, 0.5, -0.5]);
         assert!((peak - 0.5).abs() < 1e-6);
         assert!((rms - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn normalize_rms_level_clamps_to_unit_range() {
+        assert_eq!(normalize_rms_level(0.0), 0.0);
+        assert_eq!(normalize_rms_level(-0.1), 0.0);
+        assert_eq!(normalize_rms_level(f32::NAN), 0.0);
+        assert_eq!(normalize_rms_level(f32::INFINITY), 0.0);
+        assert!((normalize_rms_level(0.0625) - 0.5).abs() < 1e-5);
+        assert_eq!(normalize_rms_level(0.25), 1.0);
+        assert_eq!(normalize_rms_level(2.0), 1.0);
     }
 }

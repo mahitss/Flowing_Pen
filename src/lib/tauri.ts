@@ -4,6 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 export type PipelineState = "Idle" | "Recording" | "Processing";
 export type ApiKeySlot = "stt_api_key" | "llm_api_key";
 export type SttLanguage = "en" | "auto" | "hi";
+export type RecordingMode = "toggle" | "hold";
 export type AppContextCategory = "CodeTerminal" | "Chat" | "EmailPro" | "General";
 
 export interface DiagnosticsSummary {
@@ -26,6 +27,7 @@ export interface AppConfig {
   hotkey: string;
   edit_mode_hotkey: string;
   stt_language: SttLanguage;
+  recording_mode: RecordingMode;
   fast_path_short_phrases: boolean;
   input_device_name: string | null;
   custom_vocabulary: string[];
@@ -36,6 +38,7 @@ export interface AppConfig {
 
 export const PIPELINE_STATE_EVENT = "pipeline-state-changed";
 export const PIPELINE_ERROR_EVENT = "pipeline-error";
+export const PIPELINE_WARNING_EVENT = "pipeline-warning";
 export const PIPELINE_CONTEXT_EVENT = "pipeline-context";
 export const PIPELINE_SUCCESS_EVENT = "pipeline-success";
 export const AUDIO_LEVEL_EVENT = "audio-level";
@@ -65,6 +68,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   hotkey: "Ctrl+Shift+Space",
   edit_mode_hotkey: "Ctrl+Shift+E",
   stt_language: "en",
+  recording_mode: "toggle",
   fast_path_short_phrases: true,
   input_device_name: null,
   custom_vocabulary: [],
@@ -197,6 +201,14 @@ export async function onPipelineError(
   handler: (message: string) => void,
 ): Promise<UnlistenFn> {
   return listen<string>(PIPELINE_ERROR_EVENT, (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function onPipelineWarning(
+  handler: (message: string) => void,
+): Promise<UnlistenFn> {
+  return listen<string>(PIPELINE_WARNING_EVENT, (event) => {
     handler(event.payload);
   });
 }

@@ -101,7 +101,15 @@ pub fn build_cleanup_prompts_with_context(
     };
 
     if let Some(selected) = selected_text.map(str::trim).filter(|s| !s.is_empty()) {
-        let system = format!("{EDIT_MODE_SYSTEM_PROMPT}{vocab_note}");
+        let app_note = app_category
+            .and_then(formatting_hint_for_category)
+            .map(|hint| {
+                format!(
+                    "\nSoft context (follow only when consistent with <instruction>; never override the user's explicit instruction): {hint}"
+                )
+            })
+            .unwrap_or_default();
+        let system = format!("{EDIT_MODE_SYSTEM_PROMPT}{vocab_note}{app_note}");
         let user = format!(
             "<selected_text>\n{selected}\n</selected_text>\n\n<instruction>\n{}\n</instruction>",
             raw_text.trim()
@@ -439,11 +447,12 @@ mod tests {
     }
 
     #[test]
-    fn app_context_hint_applies_to_dictation_only_not_edit_mode() {
+    fn app_context_hint_applies_softly_in_edit_mode_without_dictation_rules() {
         let cfg = AppConfig::default();
         let (code_sys, _) =
             build_cleanup_prompts_with_context("git status", None, Some(AppCategory::CodeTerminal), &cfg);
         assert!(code_sys.contains("Preserve technical casing"));
+        assert!(code_sys.contains("inline self-corrections"));
 
         let (edit_sys, _) = build_cleanup_prompts_with_context(
             "Make it formal",
@@ -451,7 +460,11 @@ mod tests {
             Some(AppCategory::CodeTerminal),
             &cfg,
         );
-        assert!(!edit_sys.contains("Preserve technical casing"));
+        assert!(edit_sys.contains("Soft context"));
+        assert!(edit_sys.contains("never override the user's explicit instruction"));
+        assert!(edit_sys.contains("Preserve technical casing"));
+        assert!(!edit_sys.contains("inline self-corrections"));
+        assert!(!edit_sys.contains("filler words"));
     }
 
     #[test]

@@ -12,6 +12,7 @@ pub const DEFAULT_LLM_MODEL: &str = "llama-3.1-8b-instant";
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+Space";
 pub const DEFAULT_EDIT_MODE_HOTKEY: &str = "Ctrl+Shift+E";
 pub const DEFAULT_STT_LANGUAGE: &str = "en";
+pub const DEFAULT_RECORDING_MODE: &str = "toggle";
 pub const DEFAULT_MAX_RECORD_SECONDS: u64 = 120;
 
 fn default_true() -> bool {
@@ -20,6 +21,10 @@ fn default_true() -> bool {
 
 fn default_stt_language() -> String {
     DEFAULT_STT_LANGUAGE.to_string()
+}
+
+fn default_recording_mode() -> String {
+    DEFAULT_RECORDING_MODE.to_string()
 }
 pub const MAX_ALLOWED_RECORD_SECONDS: u64 = 600;
 pub const DEFAULT_CLEANUP_PROMPT: &str =
@@ -42,6 +47,8 @@ pub struct AppConfig {
     pub edit_mode_hotkey: String,
     #[serde(default = "default_stt_language")]
     pub stt_language: String,
+    #[serde(default = "default_recording_mode")]
+    pub recording_mode: String,
     #[serde(default = "default_true")]
     pub fast_path_short_phrases: bool,
     #[serde(default)]
@@ -62,6 +69,7 @@ impl Default for AppConfig {
             hotkey: DEFAULT_HOTKEY.to_string(),
             edit_mode_hotkey: DEFAULT_EDIT_MODE_HOTKEY.to_string(),
             stt_language: default_stt_language(),
+            recording_mode: default_recording_mode(),
             fast_path_short_phrases: true,
             input_device_name: None,
             custom_vocabulary: Vec::new(),
@@ -106,6 +114,15 @@ impl AppConfig {
             bail!(
                 "Invalid stt_language '{}'; expected 'en', 'auto', or 'hi'",
                 self.stt_language
+            );
+        }
+        if !matches!(
+            self.recording_mode.trim().to_ascii_lowercase().as_str(),
+            "toggle" | "hold"
+        ) {
+            bail!(
+                "Invalid recording_mode '{}'; expected 'toggle' or 'hold'",
+                self.recording_mode
             );
         }
         if self.max_record_seconds == 0 || self.max_record_seconds > MAX_ALLOWED_RECORD_SECONDS {
@@ -235,6 +252,7 @@ mod tests {
         assert_eq!(created, AppConfig::default());
         assert_eq!(created.edit_mode_hotkey, DEFAULT_EDIT_MODE_HOTKEY);
         assert_eq!(created.stt_language, DEFAULT_STT_LANGUAGE);
+        assert_eq!(created.recording_mode, DEFAULT_RECORDING_MODE);
         assert!(created.fast_path_short_phrases);
         assert_eq!(created.input_device_name, None);
         assert!(path.exists());
@@ -246,6 +264,7 @@ mod tests {
         updated.llm_base_url = "http://localhost:11434/v1".to_string();
         updated.edit_mode_hotkey = "Ctrl+Alt+E".to_string();
         updated.stt_language = "auto".to_string();
+        updated.recording_mode = "hold".to_string();
         updated.fast_path_short_phrases = false;
         updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
@@ -257,6 +276,7 @@ mod tests {
 
         let reloaded = load_or_create_config_at(&path).expect("should reload updated config");
         assert_eq!(reloaded, updated);
+        assert_eq!(reloaded.recording_mode, "hold");
         assert!(!reloaded.fast_path_short_phrases);
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
 
@@ -272,10 +292,16 @@ mod tests {
         let legacy = load_or_create_config_at(&path).expect("should load legacy config");
         assert_eq!(legacy.edit_mode_hotkey, DEFAULT_EDIT_MODE_HOTKEY);
         assert_eq!(legacy.stt_language, DEFAULT_STT_LANGUAGE);
+        assert_eq!(legacy.recording_mode, DEFAULT_RECORDING_MODE);
         assert!(legacy.fast_path_short_phrases);
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());
+
+        // Reject invalid recording_mode.
+        let mut bad_mode = AppConfig::default();
+        bad_mode.recording_mode = "invalid".to_string();
+        assert!(bad_mode.validate().is_err());
 
         // Reject duplicate dictate and edit_mode hotkeys.
         let mut duplicate = AppConfig::default();

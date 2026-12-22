@@ -450,6 +450,34 @@ fn set_cancel_hotkey_enabled(app: &AppHandle, enabled: bool) {
     });
 }
 
+fn maybe_play_cue(app: &AppHandle, cue: audio::AudioCue) {
+    let enabled = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .map(|c| c.sound_cues_enabled)
+        .unwrap_or(false);
+    if enabled {
+        audio::play_audio_cue(cue);
+    }
+}
+
+#[tauri::command]
+fn export_non_secret_config(state: State<'_, AppState>) -> Result<String, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map(|guard| guard.clone())
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    config::serialize_non_secret_config(&cfg).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn import_non_secret_config(app: AppHandle, json: String) -> Result<AppConfig, String> {
+    let parsed = config::parse_and_validate_backup_json(&json).map_err(|e| e.to_string())?;
+    update_config(app, parsed).await
+}
+
 #[tauri::command]
 fn list_input_devices() -> Vec<String> {
     audio::list_input_devices()
@@ -516,6 +544,7 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
     }
 
     log_diagnostic("Recording started");
+    maybe_play_cue(app, audio::AudioCue::Start);
     set_cancel_hotkey_enabled(app, true);
     set_pipeline_state(app, PipelineState::Recording);
     Ok(())
@@ -551,6 +580,7 @@ fn cancel_recording_via_esc(app: &AppHandle) {
     let _ = app.emit(AUDIO_LEVEL_EVENT, AudioLevelPayload { level: 0.0 });
     sync_pill_visibility(app, PipelineState::Idle);
     let _ = app.emit(PIPELINE_STATE_EVENT, PipelineState::Idle);
+    maybe_play_cue(app, audio::AudioCue::Cancel);
     log_diagnostic("recording_cancelled_via_esc");
 
     if let Some(rec) = recorder {
@@ -614,6 +644,7 @@ async fn stop_and_process_internal(
         .filter(|n| !n.eq_ignore_ascii_case("flowing-pen.exe"))
         .or(pending_app);
     let app_category = current_app.as_deref().map(classify_process_name);
+    maybe_play_cue(&app, audio::AudioCue::Stop);
     set_pipeline_state(&app, PipelineState::Processing);
 
     let result = async {
@@ -738,6 +769,7 @@ async fn stop_and_process_internal(
             .map_err(|e| format!("Clipboard task failed: {e}"))?
             .map_err(|e| e.to_string())?;
             log_diagnostic("Clipboard paste & restore succeeded");
+            maybe_play_cue(&app, audio::AudioCue::Success);
             let _ = app.emit(PIPELINE_SUCCESS_EVENT, ());
             if let Some(pill) = app.get_webview_window("pill") {
                 position_pill_bottom_center(&app);
@@ -1046,6 +1078,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_config,
             update_config,
+            export_non_secret_config,
+            import_non_secret_config,
             secrets::save_api_key,
             secrets::delete_api_key,
             secrets::has_api_key,

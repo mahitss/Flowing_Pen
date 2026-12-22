@@ -51,6 +51,8 @@ pub struct AppConfig {
     pub recording_mode: String,
     #[serde(default = "default_true")]
     pub fast_path_short_phrases: bool,
+    #[serde(default = "default_true")]
+    pub sound_cues_enabled: bool,
     #[serde(default)]
     pub input_device_name: Option<String>,
     pub custom_vocabulary: Vec<String>,
@@ -71,6 +73,7 @@ impl Default for AppConfig {
             stt_language: default_stt_language(),
             recording_mode: default_recording_mode(),
             fast_path_short_phrases: true,
+            sound_cues_enabled: true,
             input_device_name: None,
             custom_vocabulary: Vec::new(),
             voice_snippets: Vec::new(),
@@ -199,6 +202,62 @@ pub fn save_config(cfg: &AppConfig) -> Result<()> {
     save_config_at(&path, cfg)
 }
 
+const FORBIDDEN_SECRET_SUBSTRINGS: &[&str] = &[
+    "api_key",
+    "apikey",
+    "secret",
+    "password",
+    "token",
+    "bearer",
+    "authorization",
+];
+
+/// Recursively inspects JSON object keys for secret-like field names (case-insensitive).
+pub fn contains_secret_key_names(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(map) => map.iter().any(|(key, val)| {
+            let lowered = key.to_ascii_lowercase();
+            let forbidden = FORBIDDEN_SECRET_SUBSTRINGS
+                .iter()
+                .any(|needle| lowered.contains(needle));
+            forbidden || contains_secret_key_names(val)
+        }),
+        serde_json::Value::Array(items) => items.iter().any(contains_secret_key_names),
+        _ => false,
+    }
+}
+
+/// Serializes `AppConfig` to pretty-printed JSON and guarantees zero secret key names exist.
+pub fn serialize_non_secret_config(cfg: &AppConfig) -> Result<String> {
+    cfg.validate()?;
+    let value = serde_json::to_value(cfg).context("Failed to convert config to JSON value")?;
+    if contains_secret_key_names(&value) {
+        bail!("Refusing to export config containing secret-like field names");
+    }
+    serde_json::to_string_pretty(&value).context("Failed to serialize config backup JSON")
+}
+
+/// Parses and validates an imported non-secret config backup JSON string.
+/// Rejects malformed JSON, non-object roots, and any secret-like key names.
+pub fn parse_and_validate_backup_json(json: &str) -> Result<AppConfig> {
+    let trimmed = json.trim();
+    if trimmed.is_empty() {
+        bail!("Backup JSON is empty");
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(trimmed).context("Invalid JSON in config backup")?;
+    if !value.is_object() {
+        bail!("Config backup must be a JSON object");
+    }
+    if contains_secret_key_names(&value) {
+        bail!("Config backup rejected: secret or API key fields are not allowed");
+    }
+    let cfg: AppConfig =
+        serde_json::from_value(value).context("Backup JSON does not match AppConfig schema")?;
+    cfg.validate()?;
+    Ok(cfg)
+}
+
 /// Validates and persists `config.json` to an explicit path.
 pub fn save_config_at(path: &Path, cfg: &AppConfig) -> Result<()> {
     cfg.validate()?;
@@ -254,6 +313,7 @@ mod tests {
         assert_eq!(created.stt_language, DEFAULT_STT_LANGUAGE);
         assert_eq!(created.recording_mode, DEFAULT_RECORDING_MODE);
         assert!(created.fast_path_short_phrases);
+        assert!(created.sound_cues_enabled);
         assert_eq!(created.input_device_name, None);
         assert!(path.exists());
 
@@ -266,6 +326,7 @@ mod tests {
         updated.stt_language = "auto".to_string();
         updated.recording_mode = "hold".to_string();
         updated.fast_path_short_phrases = false;
+        updated.sound_cues_enabled = false;
         updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
         updated.voice_snippets = vec![Snippet {
@@ -278,6 +339,7 @@ mod tests {
         assert_eq!(reloaded, updated);
         assert_eq!(reloaded.recording_mode, "hold");
         assert!(!reloaded.fast_path_short_phrases);
+        assert!(!reloaded.sound_cues_enabled);
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
 
         updated.stt_language = "hi".to_string();
@@ -294,6 +356,7 @@ mod tests {
         assert_eq!(legacy.stt_language, DEFAULT_STT_LANGUAGE);
         assert_eq!(legacy.recording_mode, DEFAULT_RECORDING_MODE);
         assert!(legacy.fast_path_short_phrases);
+        assert!(legacy.sound_cues_enabled);
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());
@@ -309,5 +372,29 @@ mod tests {
         assert!(duplicate.validate().is_err());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn non_secret_backup_export_and_import_validate_safely() {
+        let mut cfg = AppConfig::default();
+        cfg.custom_vocabulary = vec!["Flowing Pen".to_string()];
+        cfg.sound_cues_enabled = false;
+
+        let exported = serialize_non_secret_config(&cfg).expect("export should succeed");
+        let lower = exported.to_ascii_lowercase();
+        assert!(!lower.contains("api_key"));
+        assert!(!lower.contains("secret"));
+        assert!(!lower.contains("token"));
+
+        let imported = parse_and_validate_backup_json(&exported).expect("import should succeed");
+        assert_eq!(imported, cfg);
+
+        // Reject malformed JSON, arrays, and secret-bearing payloads.
+        assert!(parse_and_validate_backup_json("").is_err());
+        assert!(parse_and_validate_backup_json("not json").is_err());
+        assert!(parse_and_validate_backup_json("[]").is_err());
+        assert!(parse_and_validate_backup_json(r#"{"stt_api_key":"gsk_123"}"#).is_err());
+        assert!(parse_and_validate_backup_json(r#"{"nested":{"api_key":"abc"}}"#).is_err());
+        assert!(parse_and_validate_backup_json(r#"{"token":"xyz"}"#).is_err());
     }
 }

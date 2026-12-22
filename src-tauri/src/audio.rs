@@ -19,6 +19,136 @@ const RMS_FULL_SCALE: f32 = 0.25;
 /// Conservative peak-RMS threshold below which a recording is treated as silent / no mic input.
 pub const SILENCE_RMS_THRESHOLD: f32 = 0.005;
 
+/// Short, synthesized in-memory feedback tones for recording state transitions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioCue {
+    Start,
+    Stop,
+    Cancel,
+    Success,
+}
+
+/// Generates mono `f32` PCM samples in `[-1.0, 1.0]` with smooth fade-in/out envelopes.
+pub fn generate_cue_samples(cue: AudioCue, sample_rate: u32) -> Vec<f32> {
+    if sample_rate == 0 {
+        return Vec::new();
+    }
+    let (start_hz, end_hz, duration_ms, peak_gain) = match cue {
+        AudioCue::Start => (520.0f32, 780.0f32, 70u32, 0.14f32),
+        AudioCue::Stop => (420.0f32, 320.0f32, 45u32, 0.12f32),
+        AudioCue::Cancel => (480.0f32, 240.0f32, 80u32, 0.11f32),
+        AudioCue::Success => (880.0f32, 980.0f32, 55u32, 0.10f32),
+    };
+
+    let count = ((sample_rate as u64 * duration_ms as u64) / 1000).max(1) as usize;
+    let fade_samples = (count / 6).max(1);
+    let mut phase = 0.0f32;
+    let mut out = Vec::with_capacity(count);
+
+    for i in 0..count {
+        let t = i as f32 / count.max(1) as f32;
+        let freq = start_hz + (end_hz - start_hz) * t;
+        phase += 2.0 * std::f32::consts::PI * freq / sample_rate as f32;
+
+        let fade_in = (i as f32 / fade_samples as f32).min(1.0);
+        let fade_out = ((count.saturating_sub(i)) as f32 / fade_samples as f32).min(1.0);
+        let env = fade_in.min(fade_out);
+
+        let sample = (phase.sin() * peak_gain * env).clamp(-1.0, 1.0);
+        out.push(sample);
+    }
+
+    out
+}
+
+/// Plays a short synthesized cue asynchronously without blocking the caller.
+/// Silently ignores missing output devices or playback errors.
+pub fn play_audio_cue(cue: AudioCue) {
+    let _ = thread::Builder::new()
+        .name("flowing-pen-cue".to_string())
+        .spawn(move || {
+            let host = cpal::default_host();
+            let Some(device) = host.default_output_device() else {
+                return;
+            };
+            let Ok(supported) = device.default_output_config() else {
+                return;
+            };
+            let format = supported.sample_format();
+            let stream_config: StreamConfig = supported.into();
+            let channels = stream_config.channels as usize;
+            let sample_rate = stream_config.sample_rate.0;
+            let samples = Arc::new(generate_cue_samples(cue, sample_rate));
+            if samples.is_empty() || channels == 0 {
+                return;
+            }
+            let duration_ms = ((samples.len() as u64 * 1000) / sample_rate.max(1) as u64) + 35;
+            let pos = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let err_fn = |_| {};
+
+            let stream = match format {
+                SampleFormat::F32 => {
+                    let s = Arc::clone(&samples);
+                    let p = Arc::clone(&pos);
+                    device.build_output_stream(
+                        &stream_config,
+                        move |out: &mut [f32], _| {
+                            for frame in out.chunks_mut(channels) {
+                                let idx = p.fetch_add(1, Ordering::Relaxed);
+                                let val = s.get(idx).copied().unwrap_or(0.0);
+                                frame.fill(val);
+                            }
+                        },
+                        err_fn,
+                        None,
+                    )
+                }
+                SampleFormat::I16 => {
+                    let s = Arc::clone(&samples);
+                    let p = Arc::clone(&pos);
+                    device.build_output_stream(
+                        &stream_config,
+                        move |out: &mut [i16], _| {
+                            for frame in out.chunks_mut(channels) {
+                                let idx = p.fetch_add(1, Ordering::Relaxed);
+                                let val =
+                                    (s.get(idx).copied().unwrap_or(0.0) * i16::MAX as f32) as i16;
+                                frame.fill(val);
+                            }
+                        },
+                        err_fn,
+                        None,
+                    )
+                }
+                SampleFormat::U16 => {
+                    let s = Arc::clone(&samples);
+                    let p = Arc::clone(&pos);
+                    device.build_output_stream(
+                        &stream_config,
+                        move |out: &mut [u16], _| {
+                            for frame in out.chunks_mut(channels) {
+                                let idx = p.fetch_add(1, Ordering::Relaxed);
+                                let f = s.get(idx).copied().unwrap_or(0.0);
+                                let val = ((f * 0.5 + 0.5) * u16::MAX as f32) as u16;
+                                frame.fill(val);
+                            }
+                        },
+                        err_fn,
+                        None,
+                    )
+                }
+                _ => return,
+            };
+
+            if let Ok(stream) = stream {
+                if stream.play().is_ok() {
+                    thread::sleep(Duration::from_millis(duration_ms));
+                }
+                drop(stream);
+            }
+        });
+}
+
 /// Non-secret metadata returned alongside the in-memory WAV bytes for diagnostics.
 #[derive(Debug, Clone)]
 pub struct AudioCaptureResult {
@@ -599,5 +729,22 @@ mod tests {
         assert!(!is_silent_recording(SILENCE_RMS_THRESHOLD));
         assert!(!is_silent_recording(0.02));
         assert!(!is_silent_recording(0.15));
+    }
+
+    #[test]
+    fn generate_cue_samples_produces_bounded_non_empty_pcm() {
+        for cue in [
+            AudioCue::Start,
+            AudioCue::Stop,
+            AudioCue::Cancel,
+            AudioCue::Success,
+        ] {
+            let samples = generate_cue_samples(cue, 48_000);
+            assert!(!samples.is_empty());
+            assert!(samples.iter().all(|s| s.is_finite() && (-1.0..=1.0).contains(s)));
+            // Envelope starts near zero to prevent clicks.
+            assert!(samples[0].abs() < 1e-4);
+        }
+        assert!(generate_cue_samples(AudioCue::Start, 0).is_empty());
     }
 }

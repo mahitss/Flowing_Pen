@@ -145,6 +145,7 @@ export function SettingsForm({
     stt_language: config.stt_language ?? "en",
     recording_mode: config.recording_mode ?? "toggle",
     fast_path_short_phrases: config.fast_path_short_phrases ?? true,
+    sound_cues_enabled: config.sound_cues_enabled ?? true,
     input_device_name: config.input_device_name ?? null,
     voice_snippets: config.voice_snippets ?? [],
   });
@@ -661,13 +662,36 @@ export function SettingsForm({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                Sound Cues
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Subtle chimes on start, stop, cancel, and paste.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Sound Cues"
+              checked={draft.sound_cues_enabled}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  sound_cues_enabled: e.target.checked,
+                }))
+              }
+              className="h-4 w-4 accent-emerald-500"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2">
             <div>
               <p className="text-xs font-medium text-zinc-200">
                 Launch on Windows Startup
               </p>
               <p className="text-[11px] text-zinc-500">
-                Adds or removes Startup folder shortcut.
+                Boots silently into the system tray.
               </p>
             </div>
             <input

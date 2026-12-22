@@ -29,6 +29,7 @@ export interface AppConfig {
   stt_language: SttLanguage;
   recording_mode: RecordingMode;
   fast_path_short_phrases: boolean;
+  sound_cues_enabled: boolean;
   input_device_name: string | null;
   custom_vocabulary: string[];
   voice_snippets: VoiceSnippet[];
@@ -70,6 +71,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   stt_language: "en",
   recording_mode: "toggle",
   fast_path_short_phrases: true,
+  sound_cues_enabled: true,
   input_device_name: null,
   custom_vocabulary: [],
   voice_snippets: [],
@@ -131,6 +133,14 @@ export async function getConfig(): Promise<AppConfig> {
 
 export async function updateConfig(newConfig: AppConfig): Promise<AppConfig> {
   return invoke<AppConfig>("update_config", { newConfig });
+}
+
+export async function exportNonSecretConfig(): Promise<string> {
+  return invoke<string>("export_non_secret_config");
+}
+
+export async function importNonSecretConfig(json: string): Promise<AppConfig> {
+  return invoke<AppConfig>("import_non_secret_config", { json });
 }
 
 export async function saveApiKey(slot: ApiKeySlot, key: string): Promise<void> {

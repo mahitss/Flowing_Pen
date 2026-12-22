@@ -13,6 +13,7 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, "index.html"),
         pill: resolve(import.meta.dirname, "pill.html"),
+        dock: resolve(import.meta.dirname, "dock.html"),
       },
     },
   },

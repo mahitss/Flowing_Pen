@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   GROQ_PRESET,
+  LOCAL_WHISPER_PRESET,
   OLLAMA_PRESET,
   listInputDevices,
   onAudioLevel,
+  setDockPillVisible,
   validateEndpointUrl,
   type ApiKeySlot,
   type AppConfig,
+  type AppRule,
   type RecordingMode,
   type SttLanguage,
 } from "../lib/tauri";
@@ -146,14 +149,21 @@ export function SettingsForm({
     recording_mode: config.recording_mode ?? "toggle",
     fast_path_short_phrases: config.fast_path_short_phrases ?? true,
     sound_cues_enabled: config.sound_cues_enabled ?? true,
+    dock_pill_enabled: config.dock_pill_enabled ?? false,
     input_device_name: config.input_device_name ?? null,
     voice_snippets: config.voice_snippets ?? [],
+    app_rules: config.app_rules ?? [],
   });
   const [inputDevices, setInputDevices] = useState<string[]>([]);
   const [micLevel, setMicLevel] = useState(0);
   const [vocabInput, setVocabInput] = useState("");
   const [snippetTrigger, setSnippetTrigger] = useState("");
   const [snippetReplacement, setSnippetReplacement] = useState("");
+  const [ruleExe, setRuleExe] = useState("");
+  const [ruleNoPeriod, setRuleNoPeriod] = useState(false);
+  const [ruleLowercase, setRuleLowercase] = useState(false);
+  const [ruleSkipLlm, setRuleSkipLlm] = useState(false);
+  const [ruleStyleHint, setRuleStyleHint] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -248,6 +258,51 @@ export function SettingsForm({
     }));
   }
 
+  function addAppRule() {
+    const exe_name = ruleExe.trim();
+    if (!exe_name) return;
+    const newRule: AppRule = {
+      exe_name,
+      no_trailing_period: ruleNoPeriod,
+      force_lowercase: ruleLowercase,
+      skip_llm_cleanup: ruleSkipLlm,
+      style_hint: ruleStyleHint.trim() ? ruleStyleHint.trim() : null,
+    };
+    setDraft((prev) => ({
+      ...prev,
+      app_rules: [
+        ...prev.app_rules.filter(
+          (r) => r.exe_name.toLowerCase() !== exe_name.toLowerCase(),
+        ),
+        newRule,
+      ],
+    }));
+    setRuleExe("");
+    setRuleNoPeriod(false);
+    setRuleLowercase(false);
+    setRuleSkipLlm(false);
+    setRuleStyleHint("");
+  }
+
+  function toggleAppRuleFlag(
+    exe_name: string,
+    field: "no_trailing_period" | "force_lowercase" | "skip_llm_cleanup",
+  ) {
+    setDraft((prev) => ({
+      ...prev,
+      app_rules: prev.app_rules.map((r) =>
+        r.exe_name === exe_name ? { ...r, [field]: !r[field] } : r,
+      ),
+    }));
+  }
+
+  function removeAppRule(exe_name: string) {
+    setDraft((prev) => ({
+      ...prev,
+      app_rules: prev.app_rules.filter((r) => r.exe_name !== exe_name),
+    }));
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setFormError(null);
@@ -326,6 +381,19 @@ export function SettingsForm({
               className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-500 hover:text-white"
             >
               Groq
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setDraft((prev) => ({
+                  ...prev,
+                  stt_base_url: LOCAL_WHISPER_PRESET.stt_base_url,
+                  stt_model: LOCAL_WHISPER_PRESET.stt_model,
+                }))
+              }
+              className="rounded-md border border-emerald-700/60 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-emerald-300 hover:border-emerald-500 hover:text-emerald-200"
+            >
+              Use Local Whisper (Offline)
             </button>
             <button
               type="button"
@@ -688,6 +756,33 @@ export function SettingsForm({
           <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2">
             <div>
               <p className="text-xs font-medium text-zinc-200">
+                Floating Edge Dock Pill
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Tiny bottom-center click trigger for mouse dictation.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Floating Edge Dock Pill"
+              checked={draft.dock_pill_enabled}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setDraft((prev) => ({
+                  ...prev,
+                  dock_pill_enabled: checked,
+                }));
+                if (tauriAvailable) {
+                  void setDockPillVisible(checked);
+                }
+              }}
+              className="h-4 w-4 accent-emerald-500"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
                 Launch on Windows Startup
               </p>
               <p className="text-[11px] text-zinc-500">
@@ -867,6 +962,134 @@ export function SettingsForm({
             </ul>
           ) : (
             <p className="text-[11px] text-zinc-500">No voice snippets configured.</p>
+          )}
+        </div>
+
+        <div className="space-y-2 border-t border-zinc-800/80 pt-3">
+          <div>
+            <h3 className="text-xs font-medium text-zinc-300">Per-App Formatting Rules</h3>
+            <p className="text-[11px] text-zinc-500">
+              Match by foreground executable (e.g., <code className="font-mono">Code.exe</code>,{" "}
+              <code className="font-mono">Discord.exe</code>). Saved in non-secret backups.
+            </p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+            <input
+              type="text"
+              value={ruleExe}
+              onChange={(e) => setRuleExe(e.target.value)}
+              placeholder="Executable (e.g., Code.exe)"
+              className="min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            <input
+              type="text"
+              value={ruleStyleHint}
+              onChange={(e) => setRuleStyleHint(e.target.value)}
+              placeholder="Optional style hint"
+              className="min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={addAppRule}
+              className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
+            >
+              Add Rule
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-4 text-[11px] text-zinc-300">
+            <label className="inline-flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={ruleNoPeriod}
+                onChange={(e) => setRuleNoPeriod(e.target.checked)}
+                className="accent-emerald-500"
+              />
+              No trailing period
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={ruleLowercase}
+                onChange={(e) => setRuleLowercase(e.target.checked)}
+                className="accent-emerald-500"
+              />
+              Force lowercase
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={ruleSkipLlm}
+                onChange={(e) => setRuleSkipLlm(e.target.checked)}
+                className="accent-emerald-500"
+              />
+              Skip LLM cleanup
+            </label>
+          </div>
+
+          {draft.app_rules.length > 0 ? (
+            <ul className="space-y-1.5 pt-1">
+              {draft.app_rules.map((rule) => (
+                <li
+                  key={rule.exe_name}
+                  className="space-y-1.5 rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-xs text-zinc-200"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-medium text-zinc-100">
+                      {rule.exe_name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeAppRule(rule.exe_name)}
+                      className="text-zinc-400 hover:text-rose-300"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-3 text-[11px] text-zinc-400">
+                    <label className="inline-flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={rule.no_trailing_period}
+                        onChange={() =>
+                          toggleAppRuleFlag(rule.exe_name, "no_trailing_period")
+                        }
+                        className="accent-emerald-500"
+                      />
+                      No trailing period
+                    </label>
+                    <label className="inline-flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={rule.force_lowercase}
+                        onChange={() =>
+                          toggleAppRuleFlag(rule.exe_name, "force_lowercase")
+                        }
+                        className="accent-emerald-500"
+                      />
+                      Lowercase
+                    </label>
+                    <label className="inline-flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={rule.skip_llm_cleanup}
+                        onChange={() =>
+                          toggleAppRuleFlag(rule.exe_name, "skip_llm_cleanup")
+                        }
+                        className="accent-emerald-500"
+                      />
+                      Skip LLM
+                    </label>
+                  </div>
+                  {rule.style_hint && (
+                    <p className="text-[11px] text-zinc-500">
+                      Hint: {rule.style_hint}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[11px] text-zinc-500">No per-app rules configured.</p>
           )}
         </div>
       </section>

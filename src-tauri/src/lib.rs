@@ -220,6 +220,35 @@ fn position_pill_bottom_center(app: &AppHandle) {
     }
 }
 
+fn position_dock_bottom_center(app: &AppHandle) {
+    let Some(dock) = app.get_webview_window("dock") else {
+        return;
+    };
+    if let Ok(Some(monitor)) = dock.primary_monitor() {
+        let screen_size = monitor.size();
+        let screen_pos = monitor.position();
+        let dock_size = dock.outer_size().unwrap_or(tauri::PhysicalSize {
+            width: 56,
+            height: 22,
+        });
+        let x = screen_pos.x + ((screen_size.width as i32 - dock_size.width as i32) / 2);
+        let y = screen_pos.y + screen_size.height as i32 - dock_size.height as i32 - 12;
+        let _ = dock.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+fn sync_dock_visibility(app: &AppHandle, enabled: bool) {
+    let Some(dock) = app.get_webview_window("dock") else {
+        return;
+    };
+    if enabled {
+        position_dock_bottom_center(app);
+        let _ = dock.show();
+    } else {
+        let _ = dock.hide();
+    }
+}
+
 fn sync_pill_visibility(app: &AppHandle, state: PipelineState) {
     let Some(pill) = app.get_webview_window("pill") else {
         return;
@@ -284,6 +313,7 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     }
 
     config::save_config(&new_config).map_err(|e| e.to_string())?;
+    sync_dock_visibility(&app, new_config.dock_pill_enabled);
 
     let app_state = app.state::<AppState>();
     let mut guard = app_state
@@ -476,6 +506,21 @@ fn export_non_secret_config(state: State<'_, AppState>) -> Result<String, String
 async fn import_non_secret_config(app: AppHandle, json: String) -> Result<AppConfig, String> {
     let parsed = config::parse_and_validate_backup_json(&json).map_err(|e| e.to_string())?;
     update_config(app, parsed).await
+}
+
+#[tauri::command]
+fn set_dock_pill_visible(app: AppHandle, visible: bool) {
+    sync_dock_visibility(&app, visible);
+}
+
+#[tauri::command]
+fn toggle_recording(app: AppHandle) {
+    handle_hotkey_toggle(app);
+}
+
+#[tauri::command]
+fn open_settings(app: AppHandle) {
+    show_main_window(&app);
 }
 
 #[tauri::command]
@@ -672,7 +717,11 @@ async fn stop_and_process_internal(
             return Ok::<Option<String>, String>(None);
         }
 
-        let stt_key = secrets::get_api_key(ApiKeySlot::Stt).map_err(|e| e.to_string())?;
+        let stt_key = if providers::is_local_endpoint(&cfg.stt_base_url) {
+            secrets::get_api_key(ApiKeySlot::Stt).ok().flatten()
+        } else {
+            secrets::get_api_key(ApiKeySlot::Stt).map_err(|e| e.to_string())?
+        };
         let raw_transcript =
             providers::transcribe_audio(capture.wav_bytes, &cfg, stt_key.as_deref())
                 .await
@@ -693,16 +742,26 @@ async fn stop_and_process_internal(
             .map(str::trim)
             .is_some_and(|s| !s.is_empty());
 
-        let final_text = if providers::should_use_short_phrase_fast_path(
-            &raw_transcript,
-            is_edit_mode,
-            cfg.fast_path_short_phrases,
-        ) {
+        let matched_rule = if is_edit_mode {
+            None
+        } else {
+            providers::find_matching_app_rule(current_app.as_deref(), &cfg.app_rules)
+        };
+        let skip_llm_by_rule = matched_rule.is_some_and(|r| r.skip_llm_cleanup);
+
+        let raw_final_text = if skip_llm_by_rule
+            || providers::should_use_short_phrase_fast_path(
+                &raw_transcript,
+                is_edit_mode,
+                cfg.fast_path_short_phrases,
+            )
+        {
             let trimmed = raw_transcript.trim();
             let expanded = providers::apply_voice_snippets(trimmed, &cfg.voice_snippets);
             let words = trimmed.split_whitespace().count();
             log_diagnostic(&format!(
-                "Short-phrase fast path: words={} chars={} app='{}' category='{}'",
+                "LLM skipped ({}): words={} chars={} app='{}' category='{}'",
+                if skip_llm_by_rule { "app_rule" } else { "short_phrase_fast_path" },
                 words,
                 expanded.chars().count(),
                 current_app.as_deref().unwrap_or("unknown"),
@@ -713,10 +772,11 @@ async fn stop_and_process_internal(
             expanded
         } else {
             let llm_key = secrets::get_api_key(ApiKeySlot::Llm).map_err(|e| e.to_string())?;
-            let llm_result = providers::cleanup_transcript_with_context(
+            let llm_result = providers::cleanup_transcript_with_rule(
                 &raw_transcript,
                 selected_text.as_deref(),
                 app_category,
+                matched_rule,
                 &cfg,
                 llm_key.as_deref(),
             )
@@ -750,6 +810,12 @@ async fn stop_and_process_internal(
                 ));
             }
             text
+        };
+
+        let final_text = if is_edit_mode {
+            raw_final_text
+        } else {
+            providers::apply_app_rule_formatting(&raw_final_text, matched_rule)
         };
 
         if !final_text.trim().is_empty() {
@@ -1036,6 +1102,7 @@ pub fn run() {
     let initial_config = config::load_or_create_config().unwrap_or_default();
     let initial_hotkey = initial_config.hotkey.clone();
     let initial_edit_hotkey = initial_config.edit_mode_hotkey.clone();
+    let initial_dock_enabled = initial_config.dock_pill_enabled;
     let start_hidden = should_start_hidden_from_args(std::env::args());
 
     tauri::Builder::default()
@@ -1060,6 +1127,8 @@ pub fn run() {
                 }
                 log_diagnostic("Started silently in system tray (--autostart)");
             }
+
+            sync_dock_visibility(app.handle(), initial_dock_enabled);
 
             let dictate_handle = app.handle().clone();
             let edit_handle = app.handle().clone();
@@ -1092,6 +1161,9 @@ pub fn run() {
             get_launch_on_startup,
             set_launch_on_startup,
             list_input_devices,
+            set_dock_pill_visible,
+            toggle_recording,
+            open_settings,
             start_recording,
             stop_and_process,
         ])

@@ -32,6 +32,21 @@
         "resizable": false,
         "visible": false,
         "shadow": false
+      },
+      {
+        "label": "dock",
+        "title": "Flowing Pen Dock",
+        "url": "dock.html",
+        "width": 56,
+        "height": 22,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "resizable": false,
+        "visible": false,
+        "shadow": false
       }
     ],
     "security": {

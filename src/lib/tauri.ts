@@ -19,6 +19,14 @@ export interface VoiceSnippet {
   replacement: string;
 }
 
+export interface AppRule {
+  exe_name: string;
+  no_trailing_period: boolean;
+  force_lowercase: boolean;
+  skip_llm_cleanup: boolean;
+  style_hint: string | null;
+}
+
 export interface AppConfig {
   stt_base_url: string;
   stt_model: string;
@@ -30,9 +38,11 @@ export interface AppConfig {
   recording_mode: RecordingMode;
   fast_path_short_phrases: boolean;
   sound_cues_enabled: boolean;
+  dock_pill_enabled: boolean;
   input_device_name: string | null;
   custom_vocabulary: string[];
   voice_snippets: VoiceSnippet[];
+  app_rules: AppRule[];
   cleanup_prompt: string;
   max_record_seconds: number;
 }
@@ -61,6 +71,11 @@ export const OLLAMA_PRESET = {
   llm_model: "llama3.2",
 } as const;
 
+export const LOCAL_WHISPER_PRESET = {
+  stt_base_url: "http://127.0.0.1:8080/v1",
+  stt_model: "whisper-1",
+} as const;
+
 export const DEFAULT_CONFIG: AppConfig = {
   stt_base_url: GROQ_PRESET.stt_base_url,
   stt_model: GROQ_PRESET.stt_model,
@@ -72,9 +87,11 @@ export const DEFAULT_CONFIG: AppConfig = {
   recording_mode: "toggle",
   fast_path_short_phrases: true,
   sound_cues_enabled: true,
+  dock_pill_enabled: false,
   input_device_name: null,
   custom_vocabulary: [],
   voice_snippets: [],
+  app_rules: [],
   cleanup_prompt:
     "Clean up the transcribed speech. Remove filler words (um, uh, like, you know), fix grammar, spelling, and punctuation, and preserve the speaker's original meaning and tone. Return only the cleaned text with no extra commentary.",
   max_record_seconds: 120,
@@ -189,6 +206,18 @@ export async function setLaunchOnStartup(enabled: boolean): Promise<void> {
 
 export async function listInputDevices(): Promise<string[]> {
   return invoke<string[]>("list_input_devices");
+}
+
+export async function setDockPillVisible(visible: boolean): Promise<void> {
+  return invoke<void>("set_dock_pill_visible", { visible });
+}
+
+export async function toggleRecording(): Promise<void> {
+  return invoke<void>("toggle_recording");
+}
+
+export async function openSettings(): Promise<void> {
+  return invoke<void>("open_settings");
 }
 
 export async function startRecording(): Promise<void> {

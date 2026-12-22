@@ -419,7 +419,7 @@ fn set_launch_on_startup(enabled: bool) -> Result<(), String> {
         let dir_str = exe_dir.replace('\'', "''");
 
         let script = format!(
-            "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('{lnk_str}'); $s.TargetPath = '{exe_str}'; $s.WorkingDirectory = '{dir_str}'; $s.Save()"
+            "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('{lnk_str}'); $s.TargetPath = '{exe_str}'; $s.Arguments = '--autostart'; $s.WorkingDirectory = '{dir_str}'; $s.Save()"
         );
         let status = std::process::Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
@@ -932,7 +932,7 @@ fn handle_edit_mode_toggle(app: AppHandle) {
 }
 
 fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
-    let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Open Flowing Pen", true, None::<&str>)?;
+    let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Open Settings", true, None::<&str>)?;
     let toggle_item =
         MenuItem::with_id(app, TRAY_TOGGLE_ID, "Start/Stop Recording", true, None::<&str>)?;
     let copy_last_item =
@@ -991,13 +991,25 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+fn should_start_hidden_from_args<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter().any(|arg| arg.as_ref() == "--autostart")
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let initial_config = config::load_or_create_config().unwrap_or_default();
     let initial_hotkey = initial_config.hotkey.clone();
     let initial_edit_hotkey = initial_config.edit_mode_hotkey.clone();
+    let start_hidden = should_start_hidden_from_args(std::env::args());
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         .manage(AppState::new(initial_config))
         .on_window_event(|window, event| {
             if window.label() == "main" {
@@ -1009,6 +1021,13 @@ pub fn run() {
         })
         .setup(move |app| {
             setup_tray(app)?;
+
+            if start_hidden {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.hide();
+                }
+                log_diagnostic("Started silently in system tray (--autostart)");
+            }
 
             let dictate_handle = app.handle().clone();
             let edit_handle = app.handle().clone();
@@ -1115,5 +1134,18 @@ mod tests {
                 .expect("edit mode ok should succeed");
         assert_eq!(edit_ok, "sig");
         assert!(!edit_fb);
+    }
+
+    #[test]
+    fn autostart_flag_controls_silent_tray_boot() {
+        assert!(!should_start_hidden_from_args(["flowing-pen.exe"]));
+        assert!(should_start_hidden_from_args([
+            "flowing-pen.exe",
+            "--autostart",
+        ]));
+        assert!(!should_start_hidden_from_args([
+            "flowing-pen.exe",
+            "--other",
+        ]));
     }
 }

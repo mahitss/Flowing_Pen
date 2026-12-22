@@ -2,14 +2,19 @@ import { useEffect, useState } from "react";
 import {
   getPipelineState,
   isTauriRuntime,
+  onAudioLevel,
   onPipelineError,
   onPipelineStateChanged,
   type PipelineState,
 } from "../lib/tauri";
 
+const BAR_WEIGHTS = [0.45, 0.72, 0.9, 1.0, 0.88, 0.68, 0.42];
+const IDLE_BARS = BAR_WEIGHTS.map(() => 0);
+
 export function StatusPill() {
   const [state, setState] = useState<PipelineState>("Idle");
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [bars, setBars] = useState<number[]>(IDLE_BARS);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -17,6 +22,7 @@ export function StatusPill() {
     let disposed = false;
     let unlistenState: (() => void) | null = null;
     let unlistenError: (() => void) | null = null;
+    let unlistenLevel: (() => void) | null = null;
     let errorTimer: number | null = null;
 
     async function init() {
@@ -28,34 +34,51 @@ export function StatusPill() {
       }
 
       try {
-        const sFn = await onPipelineStateChanged((next) => {
-          if (disposed) return;
-          setState(next);
-          if (next === "Recording" || next === "Processing") {
-            setErrorText(null);
+        const [sFn, eFn, lFn] = await Promise.all([
+          onPipelineStateChanged((next) => {
+            if (disposed) return;
+            setState(next);
+            if (next !== "Recording") {
+              setBars(IDLE_BARS);
+            }
+            if (next === "Recording" || next === "Processing") {
+              setErrorText(null);
+              if (errorTimer !== null) {
+                window.clearTimeout(errorTimer);
+                errorTimer = null;
+              }
+            }
+          }),
+          onPipelineError((message) => {
+            if (disposed) return;
+            setBars(IDLE_BARS);
+            setErrorText(message);
             if (errorTimer !== null) {
               window.clearTimeout(errorTimer);
-              errorTimer = null;
             }
-          }
-        });
-        const eFn = await onPipelineError((message) => {
-          if (disposed) return;
-          setErrorText(message);
-          if (errorTimer !== null) {
-            window.clearTimeout(errorTimer);
-          }
-          errorTimer = window.setTimeout(() => {
-            if (!disposed) setErrorText(null);
-          }, 4000);
-        });
+            errorTimer = window.setTimeout(() => {
+              if (!disposed) setErrorText(null);
+            }, 4000);
+          }),
+          onAudioLevel((level) => {
+            if (disposed) return;
+            setBars((prev) =>
+              BAR_WEIGHTS.map((weight, i) => {
+                const target = Math.min(1, Math.max(0, level * weight));
+                return prev[i] * 0.35 + target * 0.65;
+              }),
+            );
+          }),
+        ]);
         if (disposed) {
           sFn();
           eFn();
+          lFn();
           return;
         }
         unlistenState = sFn;
         unlistenError = eFn;
+        unlistenLevel = lFn;
       } catch {
         // Event listener setup failed.
       }
@@ -68,6 +91,7 @@ export function StatusPill() {
       if (errorTimer !== null) window.clearTimeout(errorTimer);
       unlistenState?.();
       unlistenError?.();
+      unlistenLevel?.();
     };
   }, []);
 
@@ -101,11 +125,22 @@ export function StatusPill() {
             : "border-amber-500/50 bg-zinc-950/92 text-amber-100"
         }`}
       >
-        <span
-          className={`h-2.5 w-2.5 rounded-full animate-pulse ${
-            isRecording ? "bg-rose-500" : "bg-amber-400"
-          }`}
-        />
+        <div className="flex h-4 items-center gap-[2px]" aria-hidden="true">
+          {bars.map((val, idx) => {
+            const heightPx = isRecording
+              ? Math.round(4 + val * 12)
+              : 4 + (idx % 2) * 2;
+            return (
+              <span
+                key={idx}
+                style={{ height: `${heightPx}px` }}
+                className={`w-[2.5px] rounded-full transition-[height] duration-75 ${
+                  isRecording ? "bg-rose-400" : "bg-amber-400/75"
+                }`}
+              />
+            );
+          })}
+        </div>
         <span>{isRecording ? "Listening…" : "Thinking…"}</span>
       </div>
     </div>

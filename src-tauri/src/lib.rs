@@ -418,6 +418,23 @@ fn set_launch_on_startup(enabled: bool) -> Result<(), String> {
     }
 }
 
+fn set_cancel_hotkey_enabled(app: &AppHandle, enabled: bool) {
+    let _ = app.run_on_main_thread(move || {
+        if enabled {
+            if let Err(err) = hotkey::register_cancel_hotkey() {
+                log_diagnostic(&format!("Failed to register Escape cancel hotkey: {err}"));
+            }
+        } else {
+            hotkey::unregister_cancel_hotkey();
+        }
+    });
+}
+
+#[tauri::command]
+fn list_input_devices() -> Vec<String> {
+    audio::list_input_devices()
+}
+
 #[tauri::command]
 fn start_recording(app: AppHandle) -> Result<(), String> {
     start_recording_internal(&app, None)
@@ -426,7 +443,7 @@ fn start_recording(app: AppHandle) -> Result<(), String> {
 fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> Result<(), String> {
     let app_state = app.state::<AppState>();
 
-    let max_record_seconds = {
+    let (max_record_seconds, preferred_device) = {
         let current = *app_state
             .pipeline_state
             .lock()
@@ -434,11 +451,11 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
         if current != PipelineState::Idle {
             return Err(format!("Cannot start recording while state is {current:?}"));
         }
-        app_state
+        let cfg = app_state
             .config
             .lock()
-            .map(|c| c.max_record_seconds)
-            .map_err(|_| "Config state lock poisoned".to_string())?
+            .map_err(|_| "Config state lock poisoned".to_string())?;
+        (cfg.max_record_seconds, cfg.input_device_name.clone())
     };
 
     let app_name = detect_foreground_process().filter(|n| !n.eq_ignore_ascii_case("flowing-pen.exe"));
@@ -448,9 +465,13 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
         .unwrap_or(app_context::AppCategory::General);
     let _ = app.emit(PIPELINE_CONTEXT_EVENT, format!("{start_category:?}"));
     let app_for_levels = app.clone();
-    let recorder = AudioRecorder::start_with_level_callback(max_record_seconds, move |level| {
-        let _ = app_for_levels.emit(AUDIO_LEVEL_EVENT, AudioLevelPayload { level });
-    })
+    let recorder = AudioRecorder::start_with_device_and_level_callback(
+        max_record_seconds,
+        preferred_device,
+        move |level| {
+            let _ = app_for_levels.emit(AUDIO_LEVEL_EVENT, AudioLevelPayload { level });
+        },
+    )
     .map_err(|e| e.to_string())?;
     {
         let mut rec_guard = app_state
@@ -475,8 +496,48 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
     }
 
     log_diagnostic("Recording started");
+    set_cancel_hotkey_enabled(app, true);
     set_pipeline_state(app, PipelineState::Recording);
     Ok(())
+}
+
+fn cancel_recording_via_esc(app: &AppHandle) {
+    set_cancel_hotkey_enabled(app, false);
+
+    let recorder = {
+        let app_state = app.state::<AppState>();
+        let Ok(mut state_guard) = app_state.pipeline_state.lock() else {
+            return;
+        };
+        if *state_guard != PipelineState::Recording {
+            return;
+        }
+        *state_guard = PipelineState::Idle;
+
+        if let Ok(mut sel_guard) = app_state.pending_selected_text.lock() {
+            *sel_guard = None;
+        }
+        if let Ok(mut app_guard) = app_state.pending_app_name.lock() {
+            *app_guard = None;
+        }
+
+        app_state
+            .recorder
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take())
+    };
+
+    let _ = app.emit(AUDIO_LEVEL_EVENT, AudioLevelPayload { level: 0.0 });
+    sync_pill_visibility(app, PipelineState::Idle);
+    let _ = app.emit(PIPELINE_STATE_EVENT, PipelineState::Idle);
+    log_diagnostic("recording_cancelled_via_esc");
+
+    if let Some(rec) = recorder {
+        let _ = std::thread::Builder::new()
+            .name("flowing-pen-cancel".to_string())
+            .spawn(move || rec.cancel());
+    }
 }
 
 #[tauri::command]
@@ -526,6 +587,8 @@ async fn stop_and_process_internal(
         (rec, cfg, pending, pending_app)
     };
 
+    set_cancel_hotkey_enabled(&app, false);
+
     let selected_text = explicit_selected_text.or(pending_selected);
     let current_app = detect_foreground_process()
         .filter(|n| !n.eq_ignore_ascii_case("flowing-pen.exe"))
@@ -572,43 +635,64 @@ async fn stop_and_process_internal(
             .map(str::trim)
             .is_some_and(|s| !s.is_empty());
 
-        let llm_key = secrets::get_api_key(ApiKeySlot::Llm).map_err(|e| e.to_string())?;
-        let llm_result = providers::cleanup_transcript_with_context(
+        let final_text = if providers::should_use_short_phrase_fast_path(
             &raw_transcript,
-            selected_text.as_deref(),
-            app_category,
-            &cfg,
-            llm_key.as_deref(),
-        )
-        .await
-        .map_err(|e| e.to_string());
-
-        let llm_err_note = llm_result.as_ref().err().cloned();
-        let (final_text, used_fallback) = resolve_dictation_output(
-            &raw_transcript,
-            llm_result,
             is_edit_mode,
-            &cfg.voice_snippets,
-        )?;
-
-        if used_fallback {
-            if let Some(reason) = llm_err_note {
-                log_diagnostic(&format!(
-                    "LLM failed ({reason}); fell back to raw STT transcript (chars={})",
-                    final_text.chars().count()
-                ));
-            }
-        } else {
+            cfg.fast_path_short_phrases,
+        ) {
+            let trimmed = raw_transcript.trim();
+            let expanded = providers::apply_voice_snippets(trimmed, &cfg.voice_snippets);
+            let words = trimmed.split_whitespace().count();
             log_diagnostic(&format!(
-                "LLM succeeded: model='{}' chars={} app='{}' category='{}'",
-                cfg.llm_model,
-                final_text.chars().count(),
+                "Short-phrase fast path: words={} chars={} app='{}' category='{}'",
+                words,
+                expanded.chars().count(),
                 current_app.as_deref().unwrap_or("unknown"),
                 app_category
                     .map(|c| c.as_str())
                     .unwrap_or("general")
             ));
-        }
+            expanded
+        } else {
+            let llm_key = secrets::get_api_key(ApiKeySlot::Llm).map_err(|e| e.to_string())?;
+            let llm_result = providers::cleanup_transcript_with_context(
+                &raw_transcript,
+                selected_text.as_deref(),
+                app_category,
+                &cfg,
+                llm_key.as_deref(),
+            )
+            .await
+            .map_err(|e| e.to_string());
+
+            let llm_err_note = llm_result.as_ref().err().cloned();
+            let (text, used_fallback) = resolve_dictation_output(
+                &raw_transcript,
+                llm_result,
+                is_edit_mode,
+                &cfg.voice_snippets,
+            )?;
+
+            if used_fallback {
+                if let Some(reason) = llm_err_note {
+                    log_diagnostic(&format!(
+                        "LLM failed ({reason}); fell back to raw STT transcript (chars={})",
+                        text.chars().count()
+                    ));
+                }
+            } else {
+                log_diagnostic(&format!(
+                    "LLM succeeded: model='{}' chars={} app='{}' category='{}'",
+                    cfg.llm_model,
+                    text.chars().count(),
+                    current_app.as_deref().unwrap_or("unknown"),
+                    app_category
+                        .map(|c| c.as_str())
+                        .unwrap_or("general")
+                ));
+            }
+            text
+        };
 
         if !final_text.trim().is_empty() {
             let app_state = app.state::<AppState>();
@@ -820,11 +904,13 @@ pub fn run() {
 
             let dictate_handle = app.handle().clone();
             let edit_handle = app.handle().clone();
+            let cancel_handle = app.handle().clone();
             if let Err(err) = hotkey::register_hotkeys(
                 &initial_hotkey,
                 &initial_edit_hotkey,
                 move || handle_hotkey_toggle(dictate_handle.clone()),
                 move || handle_edit_mode_toggle(edit_handle.clone()),
+                move || cancel_recording_via_esc(&cancel_handle),
             ) {
                 emit_pipeline_error(app.handle(), err.to_string());
             }
@@ -844,6 +930,7 @@ pub fn run() {
             get_diagnostics_summary,
             get_launch_on_startup,
             set_launch_on_startup,
+            list_input_devices,
             start_recording,
             stop_and_process,
         ])

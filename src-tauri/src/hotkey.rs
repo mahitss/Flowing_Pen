@@ -9,12 +9,14 @@ use std::thread;
 struct HotkeyIds {
     dictate_id: Option<u32>,
     edit_mode_id: Option<u32>,
+    cancel_id: Option<u32>,
 }
 
 struct HotkeyStateOnMainThread {
     manager: GlobalHotKeyManager,
     dictate: Option<HotKey>,
     edit_mode: Option<HotKey>,
+    cancel: Option<HotKey>,
     ids: Arc<Mutex<HotkeyIds>>,
 }
 
@@ -37,15 +39,17 @@ pub fn parse_hotkey(hotkey_str: &str) -> Result<HotKey> {
 
 /// Registers both the dictation toggle hotkey and the Edit Mode hotkey on the calling
 /// (main/UI) thread and spawns a single listener thread matching active hotkey IDs.
-pub fn register_hotkeys<FD, FE>(
+pub fn register_hotkeys<FD, FE, FC>(
     dictate_str: &str,
     edit_mode_str: &str,
     on_dictate: FD,
     on_edit_mode: FE,
+    on_cancel: FC,
 ) -> Result<()>
 where
     FD: Fn() + Send + Sync + 'static,
     FE: Fn() + Send + Sync + 'static,
+    FC: Fn() + Send + Sync + 'static,
 {
     let dictate_hk = parse_hotkey(dictate_str)?;
     let edit_hk = parse_hotkey(edit_mode_str)?;
@@ -67,6 +71,7 @@ where
     let ids = Arc::new(Mutex::new(HotkeyIds {
         dictate_id: Some(dictate_hk.id()),
         edit_mode_id: Some(edit_hk.id()),
+        cancel_id: None,
     }));
     let ids_for_thread = Arc::clone(&ids);
 
@@ -75,6 +80,7 @@ where
             manager,
             dictate: Some(dictate_hk),
             edit_mode: Some(edit_hk),
+            cancel: None,
             ids,
         });
     });
@@ -87,10 +93,11 @@ where
                 if event.state() != HotKeyState::Pressed {
                     continue;
                 }
-                let (is_dictate, is_edit) = match ids_for_thread.lock() {
+                let (is_dictate, is_edit, is_cancel) = match ids_for_thread.lock() {
                     Ok(guard) => (
                         guard.dictate_id == Some(event.id()),
                         guard.edit_mode_id == Some(event.id()),
+                        guard.cancel_id == Some(event.id()),
                     ),
                     Err(_) => continue,
                 };
@@ -98,12 +105,55 @@ where
                     on_dictate();
                 } else if is_edit {
                     on_edit_mode();
+                } else if is_cancel {
+                    on_cancel();
                 }
             }
         })
         .context("Failed to spawn global hotkey listener thread")?;
 
     Ok(())
+}
+
+/// Temporarily registers the global `Escape` hotkey while recording.
+/// Must be called on the main/UI thread.
+pub fn register_cancel_hotkey() -> Result<()> {
+    let cancel_hk = parse_hotkey("Escape")?;
+    HOTKEY_STATE.with(|slot| {
+        let mut borrow = slot.borrow_mut();
+        let state = borrow
+            .as_mut()
+            .context("Global hotkey manager is not initialized on this thread")?;
+        if state.cancel == Some(cancel_hk) {
+            return Ok(());
+        }
+        state
+            .manager
+            .register(cancel_hk)
+            .context("Failed to register temporary Escape cancel hotkey")?;
+        state.cancel = Some(cancel_hk);
+        if let Ok(mut ids) = state.ids.lock() {
+            ids.cancel_id = Some(cancel_hk.id());
+        }
+        Ok(())
+    })
+}
+
+/// Unregisters the temporary global `Escape` hotkey so normal `Esc` works when idle.
+/// Must be called on the main/UI thread.
+pub fn unregister_cancel_hotkey() {
+    HOTKEY_STATE.with(|slot| {
+        let mut borrow = slot.borrow_mut();
+        let Some(state) = borrow.as_mut() else {
+            return;
+        };
+        if let Some(cancel_hk) = state.cancel.take() {
+            let _ = state.manager.unregister(cancel_hk);
+        }
+        if let Ok(mut ids) = state.ids.lock() {
+            ids.cancel_id = None;
+        };
+    });
 }
 
 /// Live-updates both global hotkeys on the main thread.

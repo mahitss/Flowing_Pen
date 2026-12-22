@@ -26,6 +26,8 @@ export interface AppConfig {
   hotkey: string;
   edit_mode_hotkey: string;
   stt_language: SttLanguage;
+  fast_path_short_phrases: boolean;
+  input_device_name: string | null;
   custom_vocabulary: string[];
   voice_snippets: VoiceSnippet[];
   cleanup_prompt: string;
@@ -63,6 +65,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   hotkey: "Ctrl+Shift+Space",
   edit_mode_hotkey: "Ctrl+Shift+E",
   stt_language: "en",
+  fast_path_short_phrases: true,
+  input_device_name: null,
   custom_vocabulary: [],
   voice_snippets: [],
   cleanup_prompt:
@@ -167,6 +171,10 @@ export async function getLaunchOnStartup(): Promise<boolean> {
 
 export async function setLaunchOnStartup(enabled: boolean): Promise<void> {
   return invoke<void>("set_launch_on_startup", { enabled });
+}
+
+export async function listInputDevices(): Promise<string[]> {
+  return invoke<string[]>("list_input_devices");
 }
 
 export async function startRecording(): Promise<void> {

@@ -50,6 +50,14 @@ pub fn snapshot_clipboard_text() -> Option<String> {
     clipboard.get_text().ok()
 }
 
+/// Writes `text` directly to the system clipboard (used by Copy Last Dictation / History).
+pub fn write_clipboard_text(text: &str) -> Result<()> {
+    let mut clipboard = Clipboard::new().context("Failed to open system clipboard")?;
+    clipboard
+        .set_text(text.to_string())
+        .context("Failed to write text to clipboard")
+}
+
 /// Captures currently selected text by snapshotting the clipboard, simulating `Ctrl+C`,
 /// waiting briefly (~120ms), reading the copied text, and restoring the original clipboard
 /// snapshot even on error paths.

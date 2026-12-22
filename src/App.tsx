@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
+import { HistoryPanel } from "./components/HistoryPanel";
 import { SettingsForm } from "./components/SettingsForm";
 import { StatusBar } from "./components/StatusBar";
 import {
   DEFAULT_CONFIG,
+  clearHistory,
+  copyHistoryItem,
   deleteApiKey,
   formatIpcError,
   getConfig,
+  getHistory,
   getPipelineState,
   hasApiKey,
   isTauriRuntime,
+  onHistoryUpdated,
   onPipelineError,
   onPipelineStateChanged,
   saveApiKey,
@@ -32,6 +37,7 @@ export default function App() {
   });
   const [error, setError] = useState<string | null>(null);
   const [lastNotice, setLastNotice] = useState<string | null>(null);
+  const [history, setHistory] = useState<string[]>([]);
   const [busyControl, setBusyControl] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [keyBusy, setKeyBusy] = useState<Record<ApiKeySlot, boolean>>({
@@ -52,19 +58,22 @@ export default function App() {
     let disposed = false;
     let unlistenState: (() => void) | null = null;
     let unlistenError: (() => void) | null = null;
+    let unlistenHistory: (() => void) | null = null;
 
     async function bootstrap() {
       try {
-        const [loadedConfig, state, sttHas, llmHas] = await Promise.all([
+        const [loadedConfig, state, sttHas, llmHas, initialHistory] = await Promise.all([
           getConfig(),
           getPipelineState(),
           hasApiKey("stt_api_key"),
           hasApiKey("llm_api_key"),
+          getHistory(),
         ]);
         if (disposed) return;
         setConfig(loadedConfig);
         setConfigVersion((v) => v + 1);
         setPipelineState(state);
+        setHistory(initialHistory);
         setKeyStatus({
           stt_api_key: sttHas,
           llm_api_key: llmHas,
@@ -76,21 +85,30 @@ export default function App() {
       }
 
       try {
-        const [sFn, eFn] = await Promise.all([
+        const [sFn, eFn, hFn] = await Promise.all([
           onPipelineStateChanged((next) => {
             if (!disposed) setPipelineState(next);
           }),
           onPipelineError((message) => {
             if (!disposed) setError(message);
           }),
+          onHistoryUpdated(() => {
+            void getHistory()
+              .then((entries) => {
+                if (!disposed) setHistory(entries);
+              })
+              .catch(() => {});
+          }),
         ]);
         if (disposed) {
           sFn();
           eFn();
+          hFn();
           return;
         }
         unlistenState = sFn;
         unlistenError = eFn;
+        unlistenHistory = hFn;
       } catch (err) {
         if (!disposed) {
           setError(`Failed to subscribe to pipeline events: ${formatIpcError(err)}`);
@@ -104,6 +122,7 @@ export default function App() {
       disposed = true;
       unlistenState?.();
       unlistenError?.();
+      unlistenHistory?.();
     };
   }, [tauriAvailable]);
 
@@ -182,6 +201,25 @@ export default function App() {
     }
   }
 
+  async function handleCopyHistory(index: number) {
+    setError(null);
+    try {
+      await copyHistoryItem(index);
+    } catch (err) {
+      setError(`Failed to copy history entry: ${formatIpcError(err)}`);
+    }
+  }
+
+  async function handleClearHistory() {
+    setError(null);
+    try {
+      await clearHistory();
+      setHistory([]);
+    } catch (err) {
+      setError(`Failed to clear history: ${formatIpcError(err)}`);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-zinc-950 px-4 py-6 text-zinc-100 sm:px-6">
       <div className="mx-auto w-full max-w-3xl space-y-5">
@@ -191,11 +229,11 @@ export default function App() {
               Flowing Pen
             </h1>
             <p className="text-xs text-zinc-400">
-              Private voice dictation &amp; edit engine &middot; v0.1.0
+              Private voice dictation &amp; edit engine &middot; v0.2.0
             </p>
           </div>
           <span className="font-mono text-[11px] text-zinc-500">
-            M003.1 &middot; Local / BYOK
+            M005.3 &middot; Local / BYOK
           </span>
         </header>
 
@@ -209,6 +247,13 @@ export default function App() {
           onStart={() => void handleStart()}
           onStopAndProcess={() => void handleStopAndProcess()}
           onDismissError={() => setError(null)}
+        />
+
+        <HistoryPanel
+          entries={history}
+          tauriAvailable={tauriAvailable}
+          onCopy={handleCopyHistory}
+          onClear={handleClearHistory}
         />
 
         <SettingsForm

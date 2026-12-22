@@ -11,6 +11,7 @@ use audio::AudioRecorder;
 use config::AppConfig;
 use secrets::ApiKeySlot;
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::sync::{mpsc, Mutex};
@@ -22,6 +23,7 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
 pub const PIPELINE_STATE_EVENT: &str = "pipeline-state-changed";
 pub const PIPELINE_ERROR_EVENT: &str = "pipeline-error";
 pub const AUDIO_LEVEL_EVENT: &str = "audio-level";
+pub const HISTORY_UPDATED_EVENT: &str = "history-updated";
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct AudioLevelPayload {
@@ -30,8 +32,69 @@ pub struct AudioLevelPayload {
 
 const TRAY_OPEN_ID: &str = "open";
 const TRAY_TOGGLE_ID: &str = "toggle";
+const TRAY_COPY_LAST_ID: &str = "copy-last";
 const TRAY_QUIT_ID: &str = "quit";
 const MAX_DIAGNOSTIC_LOG_BYTES: u64 = 256 * 1024;
+pub const HISTORY_CAPACITY: usize = 15;
+
+/// Bounded, RAM-only ring buffer storing the most recent dictation/edit outputs.
+/// Never written to disk or diagnostics.
+#[derive(Debug, Default)]
+pub struct HistoryBuffer {
+    entries: VecDeque<String>,
+}
+
+impl HistoryBuffer {
+    pub fn push(&mut self, text: String) {
+        if text.trim().is_empty() {
+            return;
+        }
+        self.entries.push_front(text);
+        while self.entries.len() > HISTORY_CAPACITY {
+            self.entries.pop_back();
+        }
+    }
+
+    pub fn list(&self) -> Vec<String> {
+        self.entries.iter().cloned().collect()
+    }
+
+    pub fn latest(&self) -> Option<String> {
+        self.entries.front().cloned()
+    }
+
+    pub fn get(&self, index: usize) -> Option<String> {
+        self.entries.get(index).cloned()
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
+/// Resolves the final text to paste after STT and LLM cleanup.
+///
+/// In Dictation mode (`!is_edit_mode`), an LLM failure falls back to the raw STT
+/// transcript with deterministic voice snippet expansion. In Edit Mode, LLM errors
+/// propagate so selected text is never overwritten with an unedited instruction.
+pub fn resolve_dictation_output(
+    raw_transcript: &str,
+    llm_result: Result<String, String>,
+    is_edit_mode: bool,
+    snippets: &[config::Snippet],
+) -> Result<(String, bool), String> {
+    if is_edit_mode {
+        return llm_result.map(|text| (text, false));
+    }
+
+    match llm_result {
+        Ok(cleaned) => Ok((providers::apply_voice_snippets(&cleaned, snippets), false)),
+        Err(_) => Ok((
+            providers::apply_voice_snippets(raw_transcript.trim(), snippets),
+            true,
+        )),
+    }
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum PipelineState {
@@ -46,6 +109,7 @@ pub struct AppState {
     pub recorder: Mutex<Option<AudioRecorder>>,
     pub pending_selected_text: Mutex<Option<String>>,
     pub pending_app_name: Mutex<Option<String>>,
+    pub history: Mutex<HistoryBuffer>,
 }
 
 impl AppState {
@@ -56,6 +120,7 @@ impl AppState {
             recorder: Mutex::new(None),
             pending_selected_text: Mutex::new(None),
             pending_app_name: Mutex::new(None),
+            history: Mutex::new(HistoryBuffer::default()),
         }
     }
 }
@@ -209,6 +274,42 @@ fn get_pipeline_state(state: State<'_, AppState>) -> Result<PipelineState, Strin
 }
 
 #[tauri::command]
+fn get_history(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    state
+        .history
+        .lock()
+        .map(|guard| guard.list())
+        .map_err(|_| "History state lock poisoned".to_string())
+}
+
+#[tauri::command]
+fn clear_history(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let mut guard = state
+        .history
+        .lock()
+        .map_err(|_| "History state lock poisoned".to_string())?;
+    guard.clear();
+    let _ = app.emit(HISTORY_UPDATED_EVENT, ());
+    Ok(())
+}
+
+#[tauri::command]
+fn copy_history_item(index: usize, state: State<'_, AppState>) -> Result<(), String> {
+    let entry = {
+        let guard = state
+            .history
+            .lock()
+            .map_err(|_| "History state lock poisoned".to_string())?;
+        guard
+            .get(index)
+            .ok_or_else(|| "History entry no longer exists".to_string())?
+    };
+    clipboard::write_clipboard_text(&entry).map_err(|e| e.to_string())?;
+    log_diagnostic(&format!("Copied history entry (chars={})", entry.chars().count()));
+    Ok(())
+}
+
+#[tauri::command]
 fn start_recording(app: AppHandle) -> Result<(), String> {
     start_recording_internal(&app, None)
 }
@@ -352,8 +453,13 @@ async fn stop_and_process_internal(
             return Err("No speech detected in recording.".to_string());
         }
 
+        let is_edit_mode = selected_text
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|s| !s.is_empty());
+
         let llm_key = secrets::get_api_key(ApiKeySlot::Llm).map_err(|e| e.to_string())?;
-        let cleaned_text = providers::cleanup_transcript_with_context(
+        let llm_result = providers::cleanup_transcript_with_context(
             &raw_transcript,
             selected_text.as_deref(),
             app_category,
@@ -361,24 +467,42 @@ async fn stop_and_process_internal(
             llm_key.as_deref(),
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string());
 
-        // Apply voice snippets deterministically for Dictation only (never inside Edit Mode).
-        let final_text = if selected_text.is_none() {
-            providers::apply_voice_snippets(&cleaned_text, &cfg.voice_snippets)
+        let llm_err_note = llm_result.as_ref().err().cloned();
+        let (final_text, used_fallback) = resolve_dictation_output(
+            &raw_transcript,
+            llm_result,
+            is_edit_mode,
+            &cfg.voice_snippets,
+        )?;
+
+        if used_fallback {
+            if let Some(reason) = llm_err_note {
+                log_diagnostic(&format!(
+                    "LLM failed ({reason}); fell back to raw STT transcript (chars={})",
+                    final_text.chars().count()
+                ));
+            }
         } else {
-            cleaned_text
-        };
+            log_diagnostic(&format!(
+                "LLM succeeded: model='{}' chars={} app='{}' category='{}'",
+                cfg.llm_model,
+                final_text.chars().count(),
+                current_app.as_deref().unwrap_or("unknown"),
+                app_category
+                    .map(|c| c.as_str())
+                    .unwrap_or("general")
+            ));
+        }
 
-        log_diagnostic(&format!(
-            "LLM succeeded: model='{}' chars={} app='{}' category='{}'",
-            cfg.llm_model,
-            final_text.chars().count(),
-            current_app.as_deref().unwrap_or("unknown"),
-            app_category
-                .map(|c| c.as_str())
-                .unwrap_or("general")
-        ));
+        if !final_text.trim().is_empty() {
+            let app_state = app.state::<AppState>();
+            if let Ok(mut guard) = app_state.history.lock() {
+                guard.push(final_text.clone());
+            }
+            let _ = app.emit(HISTORY_UPDATED_EVENT, ());
+        }
 
         let text_for_paste = final_text.clone();
         if !text_for_paste.is_empty() {
@@ -482,8 +606,10 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Open Flowing Pen", true, None::<&str>)?;
     let toggle_item =
         MenuItem::with_id(app, TRAY_TOGGLE_ID, "Start/Stop Recording", true, None::<&str>)?;
+    let copy_last_item =
+        MenuItem::with_id(app, TRAY_COPY_LAST_ID, "Copy Last Dictation", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, TRAY_QUIT_ID, "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open_item, &toggle_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&open_item, &toggle_item, &copy_last_item, &quit_item])?;
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
@@ -491,6 +617,29 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             TRAY_OPEN_ID => show_main_window(app),
             TRAY_TOGGLE_ID => handle_hotkey_toggle(app.clone()),
+            TRAY_COPY_LAST_ID => {
+                let latest = {
+                    let app_state = app.state::<AppState>();
+                    let guard = app_state.history.lock().ok();
+                    guard.and_then(|h| h.latest())
+                };
+                match latest {
+                    Some(text) => match clipboard::write_clipboard_text(&text) {
+                        Ok(()) => {
+                            log_diagnostic(&format!(
+                                "Copied last dictation to clipboard (chars={})",
+                                text.chars().count()
+                            ));
+                        }
+                        Err(err) => {
+                            emit_pipeline_error(app, err.to_string());
+                        }
+                    },
+                    None => {
+                        emit_pipeline_error(app, "No dictation history available yet.".to_string());
+                    }
+                }
+            }
             TRAY_QUIT_ID => app.exit(0),
             _ => {}
         })
@@ -551,9 +700,84 @@ pub fn run() {
             secrets::delete_api_key,
             secrets::has_api_key,
             get_pipeline_state,
+            get_history,
+            clear_history,
+            copy_history_item,
             start_recording,
             stop_and_process,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_buffer_evicts_oldest_newest_first_and_clears() {
+        let mut history = HistoryBuffer::default();
+        history.push("   ".to_string());
+        assert!(history.list().is_empty());
+
+        for i in 1..=18 {
+            history.push(format!("entry-{i}"));
+        }
+
+        let items = history.list();
+        assert_eq!(items.len(), HISTORY_CAPACITY);
+        assert_eq!(items[0], "entry-18");
+        assert_eq!(items[HISTORY_CAPACITY - 1], "entry-4");
+        assert_eq!(history.latest().as_deref(), Some("entry-18"));
+
+        history.clear();
+        assert!(history.list().is_empty());
+        assert!(history.latest().is_none());
+    }
+
+    #[test]
+    fn resolve_dictation_output_falls_back_on_llm_error_only_in_dictation() {
+        let snippets = vec![config::Snippet {
+            trigger: "sig".to_string(),
+            replacement: "Best regards".to_string(),
+        }];
+
+        // Dictation LLM failure falls back to raw transcript + snippet expansion.
+        let (text, fallback) = resolve_dictation_output(
+            "  sig.  ",
+            Err("LLM timeout".to_string()),
+            false,
+            &snippets,
+        )
+        .expect("dictation fallback should succeed");
+        assert_eq!(text, "Best regards");
+        assert!(fallback);
+
+        // Dictation LLM success expands snippets with fallback = false.
+        let (text_ok, fallback_ok) = resolve_dictation_output(
+            "raw",
+            Ok("Hello world.".to_string()),
+            false,
+            &snippets,
+        )
+        .expect("dictation ok should succeed");
+        assert_eq!(text_ok, "Hello world.");
+        assert!(!fallback_ok);
+
+        // Edit Mode must propagate LLM errors instead of replacing selection with instruction.
+        let edit_err = resolve_dictation_output(
+            "make it shorter",
+            Err("LLM timeout".to_string()),
+            true,
+            &snippets,
+        );
+        assert!(edit_err.is_err());
+
+        // Edit Mode must NOT run snippet expansion.
+        let (edit_ok, edit_fb) =
+            resolve_dictation_output("make it sig", Ok("sig".to_string()), true, &snippets)
+                .expect("edit mode ok should succeed");
+        assert_eq!(edit_ok, "sig");
+        assert!(!edit_fb);
+    }
 }

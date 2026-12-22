@@ -1,6 +1,8 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useState } from "react";
 import { DiagnosticsPanel } from "./components/DiagnosticsPanel";
 import { HistoryPanel } from "./components/HistoryPanel";
+import { OnboardingWizard } from "./components/OnboardingWizard";
 import { SettingsForm } from "./components/SettingsForm";
 import { StatusBar } from "./components/StatusBar";
 import {
@@ -59,6 +61,7 @@ export default function App() {
     stt_api_key: false,
     llm_api_key: false,
   });
+  const [showWizard, setShowWizard] = useState(false);
 
   const refreshKeyStatus = useCallback(async (slot: ApiKeySlot) => {
     const present = await hasApiKey(slot);
@@ -96,6 +99,9 @@ export default function App() {
           stt_api_key: sttHas,
           llm_api_key: llmHas,
         });
+        if (!sttHas) {
+          setShowWizard(true);
+        }
       } catch (err) {
         if (!disposed) {
           setError(`Failed to load backend state: ${formatIpcError(err)}`);
@@ -257,6 +263,16 @@ export default function App() {
     }
   }
 
+  async function handleFinishWizard() {
+    setShowWizard(false);
+    if (!tauriAvailable) return;
+    try {
+      await getCurrentWindow().hide();
+    } catch {
+      // Ignore if hiding fails in non-standard host.
+    }
+  }
+
   return (
     <main className="min-h-screen bg-zinc-950 px-4 py-6 text-zinc-100 sm:px-6">
       <div className="mx-auto w-full max-w-3xl space-y-5">
@@ -266,11 +282,11 @@ export default function App() {
               Flowing Pen
             </h1>
             <p className="text-xs text-zinc-400">
-              Private voice dictation &amp; edit engine &middot; v0.3.0
+              Private voice dictation &amp; edit engine &middot; v0.7.0
             </p>
           </div>
           <span className="font-mono text-[11px] text-zinc-500">
-            M006.1 &middot; Local / BYOK
+            M010.1 &middot; Local / BYOK
           </span>
         </header>
 
@@ -346,9 +362,27 @@ export default function App() {
             pipelineState={pipelineState}
             launchOnStartup={launchOnStartup}
             tauriAvailable={tauriAvailable}
+            onConfigImported={(next) => {
+              setConfig(next);
+              setConfigVersion((v) => v + 1);
+            }}
+            onOpenWizard={() => setShowWizard(true)}
           />
         )}
       </div>
+
+      {showWizard && (
+        <OnboardingWizard
+          config={config}
+          keyStatus={keyStatus}
+          tauriAvailable={tauriAvailable}
+          keyBusy={keyBusy}
+          onSaveKey={handleSaveKey}
+          onSaveConfig={handleSaveConfig}
+          onFinishAndHide={handleFinishWizard}
+          onClose={() => setShowWizard(false)}
+        />
+      )}
     </main>
   );
 }

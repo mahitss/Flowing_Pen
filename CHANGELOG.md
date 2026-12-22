@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v0.7.0
+
+Zero-friction first-run onboarding, subtle synthesized audio feedback, and safe non-secret config backup/restore while preserving Credential Manager hygiene, in-memory audio capture, `Esc` cancel, Hold-to-Talk, and silent `--autostart`.
+
+### What's New
+- **3-Step First-Run Onboarding Wizard:** Shown automatically when no STT API key is configured (and re-openable anytime from **Diagnostics**). Guides users through (1) **API Keys** saved directly to Windows Credential Manager, (2) **Microphone Test** with mic selector and live RMS level meter, and (3) **Try It Now** scratchpad with **Finish & Minimize to Tray**.
+- **Synthesized Audio Cues:** Short (45–80ms) soft sine-wave chirps with smooth fade-in/out envelopes played non-blocking via `cpal` on `Start`, `Stop`, `Cancel`, and `Success` (paste); toggleable via `sound_cues_enabled` in Settings → **General**.
+- **Non-Secret Config Export / Import:** One-click JSON backup (clipboard + download) and restore (paste or file picker) of preferences, Personal Dictionary, and Voice Snippets, with strict recursive rejection of secret-like keys.
+
+### Verification
+- 29/29 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v0.6.0
 
 Always-ready Windows background daemon upgrade ensuring Flowing Pen stays quietly available in the system tray across window closes, reboots, and duplicate launches.

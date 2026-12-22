@@ -47,8 +47,8 @@ pub fn register_hotkeys<FD, FE, FC>(
     on_cancel: FC,
 ) -> Result<()>
 where
-    FD: Fn() + Send + Sync + 'static,
-    FE: Fn() + Send + Sync + 'static,
+    FD: Fn(HotKeyState) + Send + Sync + 'static,
+    FE: Fn(HotKeyState) + Send + Sync + 'static,
     FC: Fn() + Send + Sync + 'static,
 {
     let dictate_hk = parse_hotkey(dictate_str)?;
@@ -90,9 +90,7 @@ where
         .spawn(move || {
             let receiver = GlobalHotKeyEvent::receiver();
             while let Ok(event) = receiver.recv() {
-                if event.state() != HotKeyState::Pressed {
-                    continue;
-                }
+                let state = event.state();
                 let (is_dictate, is_edit, is_cancel) = match ids_for_thread.lock() {
                     Ok(guard) => (
                         guard.dictate_id == Some(event.id()),
@@ -102,10 +100,10 @@ where
                     Err(_) => continue,
                 };
                 if is_dictate {
-                    on_dictate();
+                    on_dictate(state);
                 } else if is_edit {
-                    on_edit_mode();
-                } else if is_cancel {
+                    on_edit_mode(state);
+                } else if is_cancel && state == HotKeyState::Pressed {
                     on_cancel();
                 }
             }

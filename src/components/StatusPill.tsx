@@ -7,6 +7,7 @@ import {
   onPipelineError,
   onPipelineStateChanged,
   onPipelineSuccess,
+  onPipelineWarning,
   type AppContextCategory,
   type PipelineState,
 } from "../lib/tauri";
@@ -24,6 +25,7 @@ const CONTEXT_BADGE_LABELS: Record<AppContextCategory, string | null> = {
 export function StatusPill() {
   const [state, setState] = useState<PipelineState>("Idle");
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [warningText, setWarningText] = useState<string | null>(null);
   const [contextCategory, setContextCategory] =
     useState<AppContextCategory>("General");
   const [showSuccess, setShowSuccess] = useState(false);
@@ -35,10 +37,12 @@ export function StatusPill() {
     let disposed = false;
     let unlistenState: (() => void) | null = null;
     let unlistenError: (() => void) | null = null;
+    let unlistenWarning: (() => void) | null = null;
     let unlistenLevel: (() => void) | null = null;
     let unlistenContext: (() => void) | null = null;
     let unlistenSuccess: (() => void) | null = null;
     let errorTimer: number | null = null;
+    let warningTimer: number | null = null;
     let successTimer: number | null = null;
 
     async function init() {
@@ -50,7 +54,7 @@ export function StatusPill() {
       }
 
       try {
-        const [sFn, eFn, lFn, cFn, okFn] = await Promise.all([
+        const [sFn, eFn, wFn, lFn, cFn, okFn] = await Promise.all([
           onPipelineStateChanged((next) => {
             if (disposed) return;
             setState(next);
@@ -59,10 +63,15 @@ export function StatusPill() {
             }
             if (next === "Recording" || next === "Processing") {
               setErrorText(null);
+              setWarningText(null);
               setShowSuccess(false);
               if (errorTimer !== null) {
                 window.clearTimeout(errorTimer);
                 errorTimer = null;
+              }
+              if (warningTimer !== null) {
+                window.clearTimeout(warningTimer);
+                warningTimer = null;
               }
               if (successTimer !== null) {
                 window.clearTimeout(successTimer);
@@ -73,6 +82,7 @@ export function StatusPill() {
           onPipelineError((message) => {
             if (disposed) return;
             setBars(IDLE_BARS);
+            setWarningText(null);
             setShowSuccess(false);
             setErrorText(message);
             if (errorTimer !== null) {
@@ -81,6 +91,19 @@ export function StatusPill() {
             errorTimer = window.setTimeout(() => {
               if (!disposed) setErrorText(null);
             }, 4000);
+          }),
+          onPipelineWarning((message) => {
+            if (disposed) return;
+            setBars(IDLE_BARS);
+            setErrorText(null);
+            setShowSuccess(false);
+            setWarningText(message);
+            if (warningTimer !== null) {
+              window.clearTimeout(warningTimer);
+            }
+            warningTimer = window.setTimeout(() => {
+              if (!disposed) setWarningText(null);
+            }, 1600);
           }),
           onAudioLevel((level) => {
             if (disposed) return;
@@ -98,6 +121,7 @@ export function StatusPill() {
             if (disposed) return;
             setBars(IDLE_BARS);
             setErrorText(null);
+            setWarningText(null);
             setShowSuccess(true);
             if (successTimer !== null) {
               window.clearTimeout(successTimer);
@@ -110,6 +134,7 @@ export function StatusPill() {
         if (disposed) {
           sFn();
           eFn();
+          wFn();
           lFn();
           cFn();
           okFn();
@@ -117,6 +142,7 @@ export function StatusPill() {
         }
         unlistenState = sFn;
         unlistenError = eFn;
+        unlistenWarning = wFn;
         unlistenLevel = lFn;
         unlistenContext = cFn;
         unlistenSuccess = okFn;
@@ -130,16 +156,18 @@ export function StatusPill() {
     return () => {
       disposed = true;
       if (errorTimer !== null) window.clearTimeout(errorTimer);
+      if (warningTimer !== null) window.clearTimeout(warningTimer);
       if (successTimer !== null) window.clearTimeout(successTimer);
       unlistenState?.();
       unlistenError?.();
+      unlistenWarning?.();
       unlistenLevel?.();
       unlistenContext?.();
       unlistenSuccess?.();
     };
   }, []);
 
-  if (state === "Idle" && !errorText && !showSuccess) {
+  if (state === "Idle" && !errorText && !warningText && !showSuccess) {
     return null;
   }
 
@@ -151,6 +179,20 @@ export function StatusPill() {
           className="max-w-full truncate rounded-full border border-rose-500/60 bg-rose-950/95 px-3.5 py-2 text-[11px] font-medium text-rose-100 shadow-lg backdrop-blur-md"
         >
           {errorText}
+        </div>
+      </div>
+    );
+  }
+
+  if (warningText) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-transparent p-1">
+        <div
+          role="status"
+          aria-live="polite"
+          className="max-w-full truncate rounded-full border border-amber-500/60 bg-amber-950/95 px-3.5 py-2 text-[11px] font-medium text-amber-100 shadow-lg backdrop-blur-md"
+        >
+          {warningText}
         </div>
       </div>
     );

@@ -9,6 +9,7 @@ pub mod secrets;
 use app_context::{classify_process_name, detect_foreground_process};
 use audio::AudioRecorder;
 use config::AppConfig;
+use global_hotkey::HotKeyState;
 use secrets::ApiKeySlot;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -22,6 +23,7 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
 
 pub const PIPELINE_STATE_EVENT: &str = "pipeline-state-changed";
 pub const PIPELINE_ERROR_EVENT: &str = "pipeline-error";
+pub const PIPELINE_WARNING_EVENT: &str = "pipeline-warning";
 pub const PIPELINE_CONTEXT_EVENT: &str = "pipeline-context";
 pub const PIPELINE_SUCCESS_EVENT: &str = "pipeline-success";
 pub const AUDIO_LEVEL_EVENT: &str = "audio-level";
@@ -174,6 +176,24 @@ fn emit_pipeline_error(app: &AppHandle, message: String) {
         let app_clone = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+            if current_pipeline_state(&app_clone) == Some(PipelineState::Idle) {
+                if let Some(p) = app_clone.get_webview_window("pill") {
+                    let _ = p.hide();
+                }
+            }
+        });
+    }
+}
+
+fn emit_pipeline_warning(app: &AppHandle, message: String) {
+    let _ = app.emit(PIPELINE_WARNING_EVENT, message);
+
+    if let Some(pill) = app.get_webview_window("pill") {
+        position_pill_bottom_center(app);
+        let _ = pill.show();
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
             if current_pipeline_state(&app_clone) == Some(PipelineState::Idle) {
                 if let Some(p) = app_clone.get_webview_window("pill") {
                     let _ = p.hide();
@@ -603,7 +623,7 @@ async fn stop_and_process_internal(
             .map_err(|e| e.to_string())?;
 
         log_diagnostic(&format!(
-            "Audio captured: device='{}' rate={}Hz ch={} fmt={} samples={} peak={:.4} rms={:.4} wav_bytes={}",
+            "Audio captured: device='{}' rate={}Hz ch={} fmt={} samples={} peak={:.4} rms={:.4} peak_rms={:.4} wav_bytes={}",
             capture.device_name,
             capture.input_sample_rate,
             capture.input_channels,
@@ -611,8 +631,15 @@ async fn stop_and_process_internal(
             capture.captured_samples,
             capture.peak,
             capture.rms,
+            capture.peak_rms,
             capture.wav_bytes.len()
         ));
+
+        if audio::is_silent_recording(capture.peak_rms) {
+            log_diagnostic("recording_skipped_silence");
+            emit_pipeline_warning(&app, "No mic input detected".to_string());
+            return Ok::<Option<String>, String>(None);
+        }
 
         let stt_key = secrets::get_api_key(ApiKeySlot::Stt).map_err(|e| e.to_string())?;
         let raw_transcript =
@@ -718,33 +745,114 @@ async fn stop_and_process_internal(
             }
         }
 
-        Ok::<String, String>(final_text)
+        Ok::<Option<String>, String>(Some(final_text))
     }
     .await;
 
-    let pasted_ok = result.is_ok() && result.as_ref().is_ok_and(|t| !t.trim().is_empty());
-    if pasted_ok {
-        let app_state = app.state::<AppState>();
-        if let Ok(mut guard) = app_state.pipeline_state.lock() {
-            *guard = PipelineState::Idle;
+    match result {
+        Ok(Some(final_text)) => {
+            if !final_text.trim().is_empty() {
+                let app_state = app.state::<AppState>();
+                if let Ok(mut guard) = app_state.pipeline_state.lock() {
+                    *guard = PipelineState::Idle;
+                }
+                let _ = app.emit(PIPELINE_STATE_EVENT, PipelineState::Idle);
+                let app_clone = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+                    if current_pipeline_state(&app_clone) == Some(PipelineState::Idle) {
+                        if let Some(pill) = app_clone.get_webview_window("pill") {
+                            let _ = pill.hide();
+                        }
+                    }
+                });
+            } else {
+                set_pipeline_state(&app, PipelineState::Idle);
+            }
+            Ok(final_text)
         }
-        let _ = app.emit(PIPELINE_STATE_EVENT, PipelineState::Idle);
-        let app_clone = app.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(750)).await;
-            if current_pipeline_state(&app_clone) == Some(PipelineState::Idle) {
-                if let Some(pill) = app_clone.get_webview_window("pill") {
-                    let _ = pill.hide();
+        Ok(None) => {
+            // Skipped due to silence; leave the pill visible briefly for the amber warning timer.
+            let app_state = app.state::<AppState>();
+            if let Ok(mut guard) = app_state.pipeline_state.lock() {
+                *guard = PipelineState::Idle;
+            }
+            let _ = app.emit(PIPELINE_STATE_EVENT, PipelineState::Idle);
+            Ok(String::new())
+        }
+        Err(err) => {
+            set_pipeline_state(&app, PipelineState::Idle);
+            log_diagnostic(&format!("Pipeline failed: {err}"));
+            Err(err)
+        }
+    }
+}
+
+fn is_hold_mode(app: &AppHandle) -> bool {
+    let app_state = app.state::<AppState>();
+    app_state
+        .config
+        .lock()
+        .map(|c| c.recording_mode.trim().eq_ignore_ascii_case("hold"))
+        .unwrap_or(false)
+}
+
+fn handle_hotkey_event(app: AppHandle, key_state: HotKeyState) {
+    let Some(current) = current_pipeline_state(&app) else {
+        return;
+    };
+
+    if is_hold_mode(&app) {
+        match (key_state, current) {
+            (HotKeyState::Pressed, PipelineState::Idle) => {
+                if let Err(err) = start_recording_internal(&app, None) {
+                    emit_pipeline_error(&app, err);
                 }
             }
-        });
-    } else {
-        set_pipeline_state(&app, PipelineState::Idle);
+            (HotKeyState::Released, PipelineState::Recording) => {
+                let app_clone = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(err) = stop_and_process_internal(app_clone.clone(), None).await {
+                        emit_pipeline_error(&app_clone, err);
+                    }
+                });
+            }
+            _ => {}
+        }
+        return;
     }
-    if let Err(ref err) = result {
-        log_diagnostic(&format!("Pipeline failed: {err}"));
+
+    if key_state == HotKeyState::Pressed {
+        handle_hotkey_toggle(app);
     }
-    result
+}
+
+fn handle_edit_mode_event(app: AppHandle, key_state: HotKeyState) {
+    let Some(current) = current_pipeline_state(&app) else {
+        return;
+    };
+
+    if is_hold_mode(&app) {
+        match (key_state, current) {
+            (HotKeyState::Pressed, PipelineState::Idle) => {
+                handle_edit_mode_toggle(app);
+            }
+            (HotKeyState::Released, PipelineState::Recording) => {
+                let app_clone = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(err) = stop_and_process_internal(app_clone.clone(), None).await {
+                        emit_pipeline_error(&app_clone, err);
+                    }
+                });
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    if key_state == HotKeyState::Pressed {
+        handle_edit_mode_toggle(app);
+    }
 }
 
 fn current_pipeline_state(app: &AppHandle) -> Option<PipelineState> {
@@ -908,8 +1016,8 @@ pub fn run() {
             if let Err(err) = hotkey::register_hotkeys(
                 &initial_hotkey,
                 &initial_edit_hotkey,
-                move || handle_hotkey_toggle(dictate_handle.clone()),
-                move || handle_edit_mode_toggle(edit_handle.clone()),
+                move |key_state| handle_hotkey_event(dictate_handle.clone(), key_state),
+                move |key_state| handle_edit_mode_event(edit_handle.clone(), key_state),
                 move || cancel_recording_via_esc(&cancel_handle),
             ) {
                 emit_pipeline_error(app.handle(), err.to_string());

@@ -7,6 +7,7 @@ import {
   validateEndpointUrl,
   type ApiKeySlot,
   type AppConfig,
+  type RecordingMode,
   type SttLanguage,
 } from "../lib/tauri";
 
@@ -142,6 +143,7 @@ export function SettingsForm({
   const [draft, setDraft] = useState<AppConfig>({
     ...config,
     stt_language: config.stt_language ?? "en",
+    recording_mode: config.recording_mode ?? "toggle",
     fast_path_short_phrases: config.fast_path_short_phrases ?? true,
     input_device_name: config.input_device_name ?? null,
     voice_snippets: config.voice_snippets ?? [],
@@ -571,6 +573,32 @@ export function SettingsForm({
             </select>
             <p className="text-[11px] text-zinc-500">
               English prevents misdetection on short or quiet clips.
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="recording-mode"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Recording Mode
+            </label>
+            <select
+              id="recording-mode"
+              value={draft.recording_mode}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  recording_mode: e.target.value as RecordingMode,
+                }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+            >
+              <option value="toggle">Toggle (press to start/stop)</option>
+              <option value="hold">Hold to Talk (release to transcribe)</option>
+            </select>
+            <p className="text-[11px] text-zinc-500">
+              Press Esc while recording to cancel in either mode.
             </p>
           </div>
 

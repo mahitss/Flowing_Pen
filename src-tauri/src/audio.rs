@@ -16,6 +16,8 @@ pub const TARGET_BITS_PER_SAMPLE: u16 = 16;
 const LEVEL_EMIT_INTERVAL: Duration = Duration::from_millis(40);
 /// Typical speech RMS ceiling used to normalize levels into `0.0..=1.0`.
 const RMS_FULL_SCALE: f32 = 0.25;
+/// Conservative peak-RMS threshold below which a recording is treated as silent / no mic input.
+pub const SILENCE_RMS_THRESHOLD: f32 = 0.005;
 
 /// Non-secret metadata returned alongside the in-memory WAV bytes for diagnostics.
 #[derive(Debug, Clone)]
@@ -28,6 +30,31 @@ pub struct AudioCaptureResult {
     pub captured_samples: usize,
     pub peak: f32,
     pub rms: f32,
+    pub peak_rms: f32,
+}
+
+/// Returns `true` when the highest RMS energy observed during recording is below
+/// `SILENCE_RMS_THRESHOLD` (indicating muted/dead mic input).
+pub fn is_silent_recording(peak_rms: f32) -> bool {
+    !peak_rms.is_finite() || peak_rms < SILENCE_RMS_THRESHOLD
+}
+
+fn update_max_f32(target: &AtomicU32, value: f32) {
+    if !value.is_finite() {
+        return;
+    }
+    let mut current = target.load(Ordering::Relaxed);
+    while value > f32::from_bits(current) {
+        match target.compare_exchange_weak(
+            current,
+            value.to_bits(),
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => break,
+            Err(observed) => current = observed,
+        }
+    }
 }
 
 /// Computes `(peak, rms)` amplitude over normalized `f32` audio samples.
@@ -251,6 +278,8 @@ where
     let stop_cb = Arc::clone(&stop_flag);
     let latest_level_bits = Arc::new(AtomicU32::new(0.0f32.to_bits()));
     let latest_level_cb = Arc::clone(&latest_level_bits);
+    let peak_rms_bits = Arc::new(AtomicU32::new(0.0f32.to_bits()));
+    let peak_rms_cb = Arc::clone(&peak_rms_bits);
 
     let err_fn = |err| {
         #[cfg(debug_assertions)]
@@ -264,6 +293,7 @@ where
             &stream_config,
             move |data: &[f32], _| {
                 let (_, rms) = compute_amplitude_stats(data);
+                update_max_f32(&peak_rms_cb, rms);
                 latest_level_cb.store(normalize_rms_level(rms).to_bits(), Ordering::Relaxed);
                 push_samples(&buffer_cb, &stop_cb, max_input_samples, data.iter().copied());
             },
@@ -276,6 +306,7 @@ where
                 let normalized: Vec<f32> =
                     data.iter().map(|&s| s as f32 / i16::MAX as f32).collect();
                 let (_, rms) = compute_amplitude_stats(&normalized);
+                update_max_f32(&peak_rms_cb, rms);
                 latest_level_cb.store(normalize_rms_level(rms).to_bits(), Ordering::Relaxed);
                 push_samples(&buffer_cb, &stop_cb, max_input_samples, normalized.into_iter());
             },
@@ -290,6 +321,7 @@ where
                     .map(|&s| (s as f32 - u16::MAX as f32 / 2.0) / (u16::MAX as f32 / 2.0))
                     .collect();
                 let (_, rms) = compute_amplitude_stats(&normalized);
+                update_max_f32(&peak_rms_cb, rms);
                 latest_level_cb.store(normalize_rms_level(rms).to_bits(), Ordering::Relaxed);
                 push_samples(&buffer_cb, &stop_cb, max_input_samples, normalized.into_iter());
             },
@@ -363,6 +395,8 @@ where
         &mono_16k[..]
     };
 
+    let peak_rms = f32::from_bits(peak_rms_bits.load(Ordering::Relaxed)).max(rms);
+
     let wav_bytes = encode_wav_pcm16_mono(capped, TARGET_SAMPLE_RATE)?;
     Ok(AudioCaptureResult {
         wav_bytes,
@@ -373,6 +407,7 @@ where
         captured_samples,
         peak,
         rms,
+        peak_rms,
     })
 }
 
@@ -553,5 +588,16 @@ mod tests {
         sorted.sort_by_key(|n| n.to_ascii_lowercase());
         sorted.dedup();
         assert_eq!(devices, sorted);
+    }
+
+    #[test]
+    fn is_silent_recording_respects_threshold() {
+        assert!(is_silent_recording(0.0));
+        assert!(is_silent_recording(0.001));
+        assert!(is_silent_recording(SILENCE_RMS_THRESHOLD - 0.0001));
+        assert!(is_silent_recording(f32::NAN));
+        assert!(!is_silent_recording(SILENCE_RMS_THRESHOLD));
+        assert!(!is_silent_recording(0.02));
+        assert!(!is_silent_recording(0.15));
     }
 }

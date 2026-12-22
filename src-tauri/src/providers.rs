@@ -1,10 +1,11 @@
 use crate::app_context::{formatting_hint_for_category, AppCategory};
-use crate::config::{validate_endpoint_url, AppConfig, Snippet};
+use crate::config::{validate_endpoint_url, AppConfig, AppRule, Snippet};
 use anyhow::{bail, Context, Result};
 use reqwest::multipart::{Form, Part};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
+use url::{Host, Url};
 
 pub const DEFAULT_TIMEOUT_SECS: u64 = 20;
 pub const DEFAULT_LLM_TIMEOUT_SECS: u64 = 60;
@@ -19,6 +20,56 @@ const DICTATION_REFINEMENT_RULES: &str =
     "Remove conversational filler words (um, uh, er, like, you know) when they carry no meaning, \
 and resolve inline self-corrections so only the final intended phrasing remains \
 (e.g., \"meet at 3 PM—actually no, 4 PM\" -> \"Meet at 4 PM.\").";
+
+/// Returns `true` when `raw` is a local loopback `http://` endpoint
+/// (`localhost`, `127.0.0.1`, or `::1`), which does not require a cloud API key.
+pub fn is_local_endpoint(raw: &str) -> bool {
+    let Ok(parsed) = Url::parse(raw.trim()) else {
+        return false;
+    };
+    if parsed.scheme() != "http" {
+        return false;
+    }
+    match parsed.host() {
+        Some(Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
+/// Finds the first `AppRule` matching the foreground executable name (case-insensitive).
+pub fn find_matching_app_rule<'a>(
+    process_name: Option<&str>,
+    rules: &'a [AppRule],
+) -> Option<&'a AppRule> {
+    let name = process_name?
+        .trim()
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("");
+    if name.is_empty() {
+        return None;
+    }
+    rules
+        .iter()
+        .find(|r| r.exe_name.trim().eq_ignore_ascii_case(name))
+}
+
+/// Deterministically applies `force_lowercase` and `no_trailing_period` from a matching `AppRule`.
+pub fn apply_app_rule_formatting(text: &str, rule: Option<&AppRule>) -> String {
+    let Some(rule) = rule else {
+        return text.to_string();
+    };
+    let mut out = text.to_string();
+    if rule.force_lowercase {
+        out = out.to_lowercase();
+    }
+    if rule.no_trailing_period {
+        out = out.trim_end_matches('.').to_string();
+    }
+    out
+}
 
 /// Resolves the Whisper `language` multipart value from config.
 /// Returns `None` for `"auto"` so Whisper auto-detects the language.
@@ -91,6 +142,16 @@ pub fn build_cleanup_prompts_with_context(
     app_category: Option<AppCategory>,
     config: &AppConfig,
 ) -> (String, String) {
+    build_cleanup_prompts_with_rule(raw_text, selected_text, app_category, None, config)
+}
+
+pub fn build_cleanup_prompts_with_rule(
+    raw_text: &str,
+    selected_text: Option<&str>,
+    app_category: Option<AppCategory>,
+    app_rule: Option<&AppRule>,
+    config: &AppConfig,
+) -> (String, String) {
     let vocab_note = if config.custom_vocabulary.is_empty() {
         String::new()
     } else {
@@ -122,8 +183,15 @@ pub fn build_cleanup_prompts_with_context(
         .map(|hint| format!("\n{hint}"))
         .unwrap_or_default();
 
+    let rule_note = app_rule
+        .and_then(|r| r.style_hint.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|hint| format!("\nApp-specific style hint: {hint}"))
+        .unwrap_or_default();
+
     let system = format!(
-        "{}\n{DICTATION_REFINEMENT_RULES}{vocab_note}{app_note}",
+        "{}\n{DICTATION_REFINEMENT_RULES}{vocab_note}{app_note}{rule_note}",
         config.cleanup_prompt.trim()
     );
     let user = raw_text.trim().to_string();
@@ -294,10 +362,22 @@ pub async fn cleanup_transcript_with_context(
     config: &AppConfig,
     api_key: Option<&str>,
 ) -> Result<String> {
+    cleanup_transcript_with_rule(raw_text, selected_text, app_category, None, config, api_key).await
+}
+
+pub async fn cleanup_transcript_with_rule(
+    raw_text: &str,
+    selected_text: Option<&str>,
+    app_category: Option<AppCategory>,
+    app_rule: Option<&AppRule>,
+    config: &AppConfig,
+    api_key: Option<&str>,
+) -> Result<String> {
     cleanup_transcript_with_timeout(
         raw_text,
         selected_text,
         app_category,
+        app_rule,
         config,
         api_key,
         DEFAULT_LLM_TIMEOUT_SECS,
@@ -309,6 +389,7 @@ pub async fn cleanup_transcript_with_timeout(
     raw_text: &str,
     selected_text: Option<&str>,
     app_category: Option<AppCategory>,
+    app_rule: Option<&AppRule>,
     config: &AppConfig,
     api_key: Option<&str>,
     timeout_secs: u64,
@@ -320,7 +401,7 @@ pub async fn cleanup_transcript_with_timeout(
     let endpoint = join_endpoint(&config.llm_base_url, "chat/completions")?;
     let client = build_client(timeout_secs)?;
     let (system_prompt, user_message) =
-        build_cleanup_prompts_with_context(raw_text, selected_text, app_category, config);
+        build_cleanup_prompts_with_rule(raw_text, selected_text, app_category, app_rule, config);
 
     let payload = ChatCompletionRequest {
         model: config.llm_model.clone(),
@@ -520,5 +601,49 @@ mod tests {
         assert!(!should_use_short_phrase_fast_path("one two three four five", false, true));
         assert!(!should_use_short_phrase_fast_path("git status", true, true));
         assert!(!should_use_short_phrase_fast_path("git status", false, false));
+    }
+
+    #[test]
+    fn is_local_endpoint_matches_loopback_http_only() {
+        assert!(is_local_endpoint("http://127.0.0.1:8080/v1"));
+        assert!(is_local_endpoint("http://localhost:11434/v1"));
+        assert!(is_local_endpoint("http://[::1]:8080/v1"));
+        assert!(!is_local_endpoint("https://api.groq.com/openai/v1"));
+        assert!(!is_local_endpoint("https://localhost:8080/v1"));
+        assert!(!is_local_endpoint("http://example.com/v1"));
+        assert!(!is_local_endpoint(""));
+    }
+
+    #[test]
+    fn app_rule_matching_and_deterministic_formatting() {
+        let rules = vec![AppRule {
+            exe_name: "Code.exe".to_string(),
+            no_trailing_period: true,
+            force_lowercase: true,
+            skip_llm_cleanup: true,
+            style_hint: Some("keep flags intact".to_string()),
+        }];
+
+        let matched = find_matching_app_rule(Some(r"C:\Program Files\VSCode\code.exe"), &rules);
+        assert!(matched.is_some());
+        assert_eq!(
+            apply_app_rule_formatting("Git Status...", matched),
+            "git status"
+        );
+        assert!(find_matching_app_rule(Some("Notepad.exe"), &rules).is_none());
+        assert_eq!(
+            apply_app_rule_formatting("Hello World.", None),
+            "Hello World."
+        );
+
+        let cfg = AppConfig::default();
+        let (sys, _) = build_cleanup_prompts_with_rule(
+            "git status",
+            None,
+            None,
+            matched,
+            &cfg,
+        );
+        assert!(sys.contains("keep flags intact"));
     }
 }

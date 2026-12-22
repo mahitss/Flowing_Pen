@@ -37,6 +37,19 @@ pub struct Snippet {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AppRule {
+    pub exe_name: String,
+    #[serde(default)]
+    pub no_trailing_period: bool,
+    #[serde(default)]
+    pub force_lowercase: bool,
+    #[serde(default)]
+    pub skip_llm_cleanup: bool,
+    #[serde(default)]
+    pub style_hint: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct AppConfig {
     pub stt_base_url: String,
@@ -54,9 +67,13 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub sound_cues_enabled: bool,
     #[serde(default)]
+    pub dock_pill_enabled: bool,
+    #[serde(default)]
     pub input_device_name: Option<String>,
     pub custom_vocabulary: Vec<String>,
     pub voice_snippets: Vec<Snippet>,
+    #[serde(default)]
+    pub app_rules: Vec<AppRule>,
     pub cleanup_prompt: String,
     pub max_record_seconds: u64,
 }
@@ -74,9 +91,11 @@ impl Default for AppConfig {
             recording_mode: default_recording_mode(),
             fast_path_short_phrases: true,
             sound_cues_enabled: true,
+            dock_pill_enabled: false,
             input_device_name: None,
             custom_vocabulary: Vec::new(),
             voice_snippets: Vec::new(),
+            app_rules: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
             max_record_seconds: DEFAULT_MAX_RECORD_SECONDS,
         }
@@ -314,6 +333,8 @@ mod tests {
         assert_eq!(created.recording_mode, DEFAULT_RECORDING_MODE);
         assert!(created.fast_path_short_phrases);
         assert!(created.sound_cues_enabled);
+        assert!(!created.dock_pill_enabled);
+        assert!(created.app_rules.is_empty());
         assert_eq!(created.input_device_name, None);
         assert!(path.exists());
 
@@ -327,11 +348,19 @@ mod tests {
         updated.recording_mode = "hold".to_string();
         updated.fast_path_short_phrases = false;
         updated.sound_cues_enabled = false;
+        updated.dock_pill_enabled = true;
         updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
         updated.voice_snippets = vec![Snippet {
             trigger: "my email".to_string(),
             replacement: "user@example.com".to_string(),
+        }];
+        updated.app_rules = vec![AppRule {
+            exe_name: "Code.exe".to_string(),
+            no_trailing_period: true,
+            force_lowercase: true,
+            skip_llm_cleanup: false,
+            style_hint: Some("Keep git flags verbatim.".to_string()),
         }];
         save_config_at(&path, &updated).expect("should save updated config");
 
@@ -340,6 +369,9 @@ mod tests {
         assert_eq!(reloaded.recording_mode, "hold");
         assert!(!reloaded.fast_path_short_phrases);
         assert!(!reloaded.sound_cues_enabled);
+        assert!(reloaded.dock_pill_enabled);
+        assert_eq!(reloaded.app_rules.len(), 1);
+        assert_eq!(reloaded.app_rules[0].exe_name, "Code.exe");
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
 
         updated.stt_language = "hi".to_string();
@@ -357,6 +389,8 @@ mod tests {
         assert_eq!(legacy.recording_mode, DEFAULT_RECORDING_MODE);
         assert!(legacy.fast_path_short_phrases);
         assert!(legacy.sound_cues_enabled);
+        assert!(!legacy.dock_pill_enabled);
+        assert!(legacy.app_rules.is_empty());
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());

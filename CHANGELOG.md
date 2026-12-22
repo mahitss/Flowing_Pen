@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v0.5.0
+
+Windows ergonomics and reliability upgrade adding Hold-to-Talk, soft Edit Mode app-context hints, and silence detection while preserving Credential Manager hygiene, in-memory audio capture, `Esc` cancel, and short-phrase fast path.
+
+### What's New
+- **Hold-to-Talk Mode:** Selectable `recording_mode: "hold"` alongside `"toggle"` in Settings → **General**. Holds to record and releases to transcribe, ignores auto-repeat `Pressed` events, and treats post-`Esc` `Released` as a safe no-op.
+- **Edit Mode App-Context Hints:** Appends the detected foreground app category (`CodeTerminal`, `Chat`, `EmailPro`) as a soft formatting hint in Edit Mode without overriding `<instruction>` or introducing Dictation filler/self-correction rules or voice snippets.
+- **Silence / No-Mic-Input Warning:** Tracks in-memory atomic `peak_rms` during capture, skips STT/LLM calls below `0.005`, logs `recording_skipped_silence`, and flashes an amber *"No mic input detected"* status pill for ~1.6s.
+
+### Verification
+- 26/26 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v0.4.0
 
 Daily-use ergonomics upgrade adding instant cancel, faster short commands, and selectable microphones while preserving Credential Manager hygiene, in-memory audio capture, and Edit Mode isolation.

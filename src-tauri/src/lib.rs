@@ -353,7 +353,7 @@ async fn stop_and_process_internal(
         }
 
         let llm_key = secrets::get_api_key(ApiKeySlot::Llm).map_err(|e| e.to_string())?;
-        let final_text = providers::cleanup_transcript_with_context(
+        let cleaned_text = providers::cleanup_transcript_with_context(
             &raw_transcript,
             selected_text.as_deref(),
             app_category,
@@ -362,6 +362,13 @@ async fn stop_and_process_internal(
         )
         .await
         .map_err(|e| e.to_string())?;
+
+        // Apply voice snippets deterministically for Dictation only (never inside Edit Mode).
+        let final_text = if selected_text.is_none() {
+            providers::apply_voice_snippets(&cleaned_text, &cfg.voice_snippets)
+        } else {
+            cleaned_text
+        };
 
         log_diagnostic(&format!(
             "LLM succeeded: model='{}' chars={} app='{}' category='{}'",

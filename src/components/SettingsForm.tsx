@@ -128,8 +128,13 @@ export function SettingsForm({
   onSaveKey,
   onDeleteKey,
 }: SettingsFormProps) {
-  const [draft, setDraft] = useState<AppConfig>(config);
+  const [draft, setDraft] = useState<AppConfig>({
+    ...config,
+    voice_snippets: config.voice_snippets ?? [],
+  });
   const [vocabInput, setVocabInput] = useState("");
+  const [snippetTrigger, setSnippetTrigger] = useState("");
+  const [snippetReplacement, setSnippetReplacement] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
 
   const sttUrlError = validateEndpointUrl(draft.stt_base_url);
@@ -140,16 +145,22 @@ export function SettingsForm({
     draft.max_record_seconds > 600;
 
   function addVocabTerm() {
-    const term = vocabInput.trim();
-    if (!term) return;
-    if (draft.custom_vocabulary.some((t) => t.toLowerCase() === term.toLowerCase())) {
-      setVocabInput("");
-      return;
-    }
-    setDraft((prev) => ({
-      ...prev,
-      custom_vocabulary: [...prev.custom_vocabulary, term],
-    }));
+    const terms = vocabInput
+      .split(",")
+      .map((t) => t.trim())
+      .filter((t) => t.length > 0);
+    if (terms.length === 0) return;
+    setDraft((prev) => {
+      const existing = new Set(prev.custom_vocabulary.map((t) => t.toLowerCase()));
+      const next = [...prev.custom_vocabulary];
+      for (const term of terms) {
+        if (!existing.has(term.toLowerCase())) {
+          existing.add(term.toLowerCase());
+          next.push(term);
+        }
+      }
+      return { ...prev, custom_vocabulary: next };
+    });
     setVocabInput("");
   }
 
@@ -157,6 +168,30 @@ export function SettingsForm({
     setDraft((prev) => ({
       ...prev,
       custom_vocabulary: prev.custom_vocabulary.filter((t) => t !== term),
+    }));
+  }
+
+  function addSnippet() {
+    const trigger = snippetTrigger.trim();
+    const replacement = snippetReplacement;
+    if (!trigger || !replacement.trim()) return;
+    setDraft((prev) => ({
+      ...prev,
+      voice_snippets: [
+        ...prev.voice_snippets.filter(
+          (s) => s.trigger.toLowerCase() !== trigger.toLowerCase(),
+        ),
+        { trigger, replacement },
+      ],
+    }));
+    setSnippetTrigger("");
+    setSnippetReplacement("");
+  }
+
+  function removeSnippet(trigger: string) {
+    setDraft((prev) => ({
+      ...prev,
+      voice_snippets: prev.voice_snippets.filter((s) => s.trigger !== trigger),
     }));
   }
 
@@ -454,7 +489,7 @@ export function SettingsForm({
 
         <div className="space-y-2">
           <label htmlFor="vocab-input" className="text-xs font-medium text-zinc-300">
-            Custom Vocabulary
+            Personal Dictionary (Custom Vocabulary)
           </label>
           <div className="flex gap-2">
             <input
@@ -468,7 +503,7 @@ export function SettingsForm({
                   addVocabTerm();
                 }
               }}
-              placeholder="Add word or phrase (e.g., Flowing Pen, Tauri)"
+              placeholder="Comma-separated terms (e.g., Flowing Pen, Tauri, SRMU)"
               className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
             />
             <button
@@ -501,6 +536,71 @@ export function SettingsForm({
             </ul>
           ) : (
             <p className="text-[11px] text-zinc-500">No custom terms added.</p>
+          )}
+        </div>
+
+        <div className="space-y-2 border-t border-zinc-800/80 pt-3">
+          <div>
+            <h3 className="text-xs font-medium text-zinc-300">Voice Snippets</h3>
+            <p className="text-[11px] text-zinc-500">
+              Exact spoken trigger expands automatically after dictation (case-insensitive).
+            </p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+            <input
+              type="text"
+              value={snippetTrigger}
+              onChange={(e) => setSnippetTrigger(e.target.value)}
+              placeholder="Trigger (e.g., my email)"
+              className="min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            <input
+              type="text"
+              value={snippetReplacement}
+              onChange={(e) => setSnippetReplacement(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addSnippet();
+                }
+              }}
+              placeholder="Replacement text"
+              className="min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={addSnippet}
+              className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
+            >
+              Add
+            </button>
+          </div>
+
+          {draft.voice_snippets.length > 0 ? (
+            <ul className="space-y-1.5 pt-1">
+              {draft.voice_snippets.map((snippet) => (
+                <li
+                  key={snippet.trigger}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-1.5 text-xs text-zinc-200"
+                >
+                  <div className="min-w-0 truncate">
+                    <span className="font-mono text-zinc-300">{snippet.trigger}</span>
+                    <span className="mx-2 text-zinc-500">&rarr;</span>
+                    <span className="text-zinc-100">{snippet.replacement}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeSnippet(snippet.trigger)}
+                    aria-label={`Remove snippet ${snippet.trigger}`}
+                    className="shrink-0 text-zinc-400 hover:text-rose-300"
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[11px] text-zinc-500">No voice snippets configured.</p>
           )}
         </div>
 

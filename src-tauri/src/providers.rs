@@ -1,5 +1,5 @@
 use crate::app_context::{formatting_hint_for_category, AppCategory};
-use crate::config::{validate_endpoint_url, AppConfig};
+use crate::config::{validate_endpoint_url, AppConfig, Snippet};
 use anyhow::{bail, Context, Result};
 use reqwest::multipart::{Form, Part};
 use reqwest::Client;
@@ -116,6 +116,46 @@ fn classify_reqwest_error(err: &reqwest::Error) -> &'static str {
     }
 }
 
+/// Formats non-empty `custom_vocabulary` terms into a Whisper `prompt` string.
+pub fn build_stt_vocab_prompt(terms: &[String]) -> Option<String> {
+    let cleaned: Vec<&str> = terms
+        .iter()
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned.join(", "))
+    }
+}
+
+/// Expands matching `voice_snippets` triggers deterministically (case-insensitive).
+///
+/// First checks for an exact trimmed match (allowing optional trailing `.` / `!` / `?`),
+/// otherwise leaves non-matching text untouched.
+pub fn apply_voice_snippets(text: &str, snippets: &[Snippet]) -> String {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || snippets.is_empty() {
+        return text.to_string();
+    }
+
+    let without_trailing_punct = trimmed.trim_end_matches(['.', '!', '?']).trim();
+    for snippet in snippets {
+        let trigger = snippet.trigger.trim();
+        if trigger.is_empty() {
+            continue;
+        }
+        if trimmed.eq_ignore_ascii_case(trigger)
+            || without_trailing_punct.eq_ignore_ascii_case(trigger)
+        {
+            return snippet.replacement.clone();
+        }
+    }
+
+    text.to_string()
+}
+
 fn sanitize_error_body(body: &str, api_key: Option<&str>) -> String {
     let mut cleaned = body.trim().replace(['\r', '\n'], " ");
     if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
@@ -160,8 +200,8 @@ pub async fn transcribe_audio_with_timeout(
         .text("model", config.stt_model.clone())
         .text("language", DEFAULT_STT_LANGUAGE);
 
-    if !config.custom_vocabulary.is_empty() {
-        form = form.text("prompt", config.custom_vocabulary.join(", "));
+    if let Some(vocab_prompt) = build_stt_vocab_prompt(&config.custom_vocabulary) {
+        form = form.text("prompt", vocab_prompt);
     }
 
     let mut req = client.post(endpoint).multipart(form);
@@ -345,5 +385,47 @@ mod tests {
             &cfg,
         );
         assert!(!edit_sys.contains("Preserve technical casing"));
+    }
+
+    #[test]
+    fn stt_vocab_prompt_formats_and_skips_blanks() {
+        assert_eq!(build_stt_vocab_prompt(&[]), None);
+        assert_eq!(
+            build_stt_vocab_prompt(&["  ".to_string(), "".to_string()]),
+            None
+        );
+        assert_eq!(
+            build_stt_vocab_prompt(&[
+                "Flowing Pen".to_string(),
+                "  Tauri ".to_string(),
+                "SRMU".to_string(),
+            ]),
+            Some("Flowing Pen, Tauri, SRMU".to_string())
+        );
+    }
+
+    #[test]
+    fn voice_snippets_expand_case_insensitively() {
+        let snippets = vec![
+            Snippet {
+                trigger: "my email".to_string(),
+                replacement: "hello@flowingpen.dev".to_string(),
+            },
+            Snippet {
+                trigger: "sig".to_string(),
+                replacement: "Best regards,\nAlex".to_string(),
+            },
+        ];
+
+        assert_eq!(
+            apply_voice_snippets("My Email.", &snippets),
+            "hello@flowingpen.dev"
+        );
+        assert_eq!(apply_voice_snippets("  SIG!  ", &snippets), "Best regards,\nAlex");
+        assert_eq!(
+            apply_voice_snippets("Please send this to my email address tomorrow.", &snippets),
+            "Please send this to my email address tomorrow."
+        );
+        assert_eq!(apply_voice_snippets("Hello world.", &snippets), "Hello world.");
     }
 }

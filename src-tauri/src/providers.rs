@@ -21,6 +21,80 @@ const DICTATION_REFINEMENT_RULES: &str =
 and resolve inline self-corrections so only the final intended phrasing remains \
 (e.g., \"meet at 3 PM—actually no, 4 PM\" -> \"Meet at 4 PM.\").";
 
+/// Extracts critical tokens (URLs, numbers, and `camelCase`/`snake_case` identifiers)
+/// from a transcript so Smart Diff Guard can detect accidental LLM omissions.
+pub fn extract_critical_tokens(text: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+
+    for raw in text.split_whitespace() {
+        let trimmed = raw
+            .trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\'' | '<' | '>' | ',' | ';' | ':' | '!' | '?'))
+            .trim_end_matches('.');
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        let lower = trimmed.to_ascii_lowercase();
+        let is_url = lower.starts_with("http://") || lower.starts_with("https://");
+        let has_digit = trimmed.chars().any(|c| c.is_ascii_digit());
+        let has_underscore = trimmed.contains('_')
+            && trimmed.chars().any(|c| c.is_ascii_alphanumeric());
+        let is_camel_case = trimmed.len() >= 3
+            && trimmed.chars().any(|c| c.is_ascii_lowercase())
+            && trimmed.chars().any(|c| c.is_ascii_uppercase())
+            && trimmed
+                .as_bytes()
+                .windows(2)
+                .any(|w| w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase());
+
+        if (is_url || has_digit || has_underscore || is_camel_case) && !seen.contains(&lower) {
+            seen.push(lower);
+            tokens.push(trimmed.to_string());
+        }
+    }
+
+    tokens
+}
+
+/// Returns critical tokens present in `raw` that are missing in `cleaned` (case-insensitive).
+pub fn detect_dropped_tokens(raw: &str, cleaned: &str) -> Vec<String> {
+    let cleaned_lower = cleaned.to_ascii_lowercase();
+    extract_critical_tokens(raw)
+        .into_iter()
+        .filter(|tok| !cleaned_lower.contains(&tok.to_ascii_lowercase()))
+        .collect()
+}
+
+/// Returns optional prompt instructions for Hinglish / code-switch handling.
+pub fn hinglish_instruction(mode: &str) -> Option<&'static str> {
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "preserve" => Some(
+            "Preserve mixed Hindi-English (Hinglish) phrasing naturally while keeping English technical terms, identifiers, and numbers verbatim.",
+        ),
+        "translate_en" => Some(
+            "Translate spoken Hindi/Hinglish into crisp, natural English prose while preserving technical terms, identifiers, and numbers verbatim.",
+        ),
+        _ => None,
+    }
+}
+
+/// Returns optional structured formatting instructions for Dictation LLM cleanup.
+pub fn output_template_instruction(template: &str) -> Option<&'static str> {
+    match template.trim().to_ascii_lowercase().as_str() {
+        "bullets" => Some(
+            "Output format: concise Markdown bullet points (one key point per line starting with '- ').",
+        ),
+        "commit_message" => Some(
+            "Output format: Conventional Commit message ('type(scope): concise summary' followed by an optional short body).",
+        ),
+        "pr_summary" => Some(
+            "Output format: compact Markdown pull request summary with exact sections '## Summary', '## Changes', and '## Testing'.",
+        ),
+        _ => None,
+    }
+}
+
 /// Returns `true` when `raw` is a local loopback `http://` endpoint
 /// (`localhost`, `127.0.0.1`, or `::1`), which does not require a cloud API key.
 pub fn is_local_endpoint(raw: &str) -> bool {
@@ -161,6 +235,10 @@ pub fn build_cleanup_prompts_with_rule(
         )
     };
 
+    let hinglish_note = hinglish_instruction(&config.hinglish_mode)
+        .map(|hint| format!("\n{hint}"))
+        .unwrap_or_default();
+
     if let Some(selected) = selected_text.map(str::trim).filter(|s| !s.is_empty()) {
         let app_note = app_category
             .and_then(formatting_hint_for_category)
@@ -170,7 +248,7 @@ pub fn build_cleanup_prompts_with_rule(
                 )
             })
             .unwrap_or_default();
-        let system = format!("{EDIT_MODE_SYSTEM_PROMPT}{vocab_note}{app_note}");
+        let system = format!("{EDIT_MODE_SYSTEM_PROMPT}{vocab_note}{hinglish_note}{app_note}");
         let user = format!(
             "<selected_text>\n{selected}\n</selected_text>\n\n<instruction>\n{}\n</instruction>",
             raw_text.trim()
@@ -190,8 +268,12 @@ pub fn build_cleanup_prompts_with_rule(
         .map(|hint| format!("\nApp-specific style hint: {hint}"))
         .unwrap_or_default();
 
+    let template_note = output_template_instruction(&config.output_template)
+        .map(|hint| format!("\n{hint}"))
+        .unwrap_or_default();
+
     let system = format!(
-        "{}\n{DICTATION_REFINEMENT_RULES}{vocab_note}{app_note}{rule_note}",
+        "{}\n{DICTATION_REFINEMENT_RULES}{vocab_note}{hinglish_note}{app_note}{rule_note}{template_note}",
         config.cleanup_prompt.trim()
     );
     let user = raw_text.trim().to_string();
@@ -645,5 +727,48 @@ mod tests {
             &cfg,
         );
         assert!(sys.contains("keep flags intact"));
+    }
+
+    #[test]
+    fn detect_dropped_tokens_catches_missing_urls_numbers_and_identifiers() {
+        let raw = "Open https://example.com/api on port 8080 and inspect getUserData with user_id.";
+        let preserved = "Open https://example.com/api on port 8080 and inspect getUserData with user_id.";
+        assert!(detect_dropped_tokens(raw, preserved).is_empty());
+
+        let dropped = detect_dropped_tokens(raw, "Open the API and inspect the function.");
+        assert!(dropped.iter().any(|t| t == "https://example.com/api"));
+        assert!(dropped.iter().any(|t| t == "8080"));
+        assert!(dropped.iter().any(|t| t == "getUserData"));
+        assert!(dropped.iter().any(|t| t == "user_id"));
+    }
+
+    #[test]
+    fn prompts_include_hinglish_and_template_instructions_when_enabled() {
+        let default_cfg = AppConfig::default();
+        let (default_sys, _) =
+            build_cleanup_prompts_with_context("hello world", None, None, &default_cfg);
+        assert!(!default_sys.contains("Hinglish"));
+        assert!(!default_sys.contains("Output format:"));
+
+        let mut cfg = AppConfig::default();
+        cfg.hinglish_mode = "preserve".to_string();
+        cfg.output_template = "bullets".to_string();
+        let (dict_sys, _) =
+            build_cleanup_prompts_with_context("yaar check api", None, None, &cfg);
+        assert!(dict_sys.contains("Preserve mixed Hindi-English (Hinglish)"));
+        assert!(dict_sys.contains("Markdown bullet points"));
+
+        cfg.hinglish_mode = "translate_en".to_string();
+        cfg.output_template = "pr_summary".to_string();
+        let (dict_sys_2, _) =
+            build_cleanup_prompts_with_context("ye fix kar do", None, None, &cfg);
+        assert!(dict_sys_2.contains("Translate spoken Hindi/Hinglish"));
+        assert!(dict_sys_2.contains("## Summary"));
+
+        // Edit Mode must exclude output_template instructions.
+        let (edit_sys, _) =
+            build_cleanup_prompts_with_context("shorten", Some("text"), None, &cfg);
+        assert!(!edit_sys.contains("Output format:"));
+        assert!(edit_sys.contains("Translate spoken Hindi/Hinglish"));
     }
 }

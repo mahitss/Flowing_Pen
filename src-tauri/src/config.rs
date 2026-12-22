@@ -13,6 +13,8 @@ pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+Space";
 pub const DEFAULT_EDIT_MODE_HOTKEY: &str = "Ctrl+Shift+E";
 pub const DEFAULT_STT_LANGUAGE: &str = "en";
 pub const DEFAULT_RECORDING_MODE: &str = "toggle";
+pub const DEFAULT_HINGLISH_MODE: &str = "off";
+pub const DEFAULT_OUTPUT_TEMPLATE: &str = "plain";
 pub const DEFAULT_MAX_RECORD_SECONDS: u64 = 120;
 
 fn default_true() -> bool {
@@ -25,6 +27,14 @@ fn default_stt_language() -> String {
 
 fn default_recording_mode() -> String {
     DEFAULT_RECORDING_MODE.to_string()
+}
+
+fn default_hinglish_mode() -> String {
+    DEFAULT_HINGLISH_MODE.to_string()
+}
+
+fn default_output_template() -> String {
+    DEFAULT_OUTPUT_TEMPLATE.to_string()
 }
 pub const MAX_ALLOWED_RECORD_SECONDS: u64 = 600;
 pub const DEFAULT_CLEANUP_PROMPT: &str =
@@ -60,6 +70,10 @@ pub struct AppConfig {
     pub edit_mode_hotkey: String,
     #[serde(default = "default_stt_language")]
     pub stt_language: String,
+    #[serde(default = "default_hinglish_mode")]
+    pub hinglish_mode: String,
+    #[serde(default = "default_output_template")]
+    pub output_template: String,
     #[serde(default = "default_recording_mode")]
     pub recording_mode: String,
     #[serde(default = "default_true")]
@@ -88,6 +102,8 @@ impl Default for AppConfig {
             hotkey: DEFAULT_HOTKEY.to_string(),
             edit_mode_hotkey: DEFAULT_EDIT_MODE_HOTKEY.to_string(),
             stt_language: default_stt_language(),
+            hinglish_mode: default_hinglish_mode(),
+            output_template: default_output_template(),
             recording_mode: default_recording_mode(),
             fast_path_short_phrases: true,
             sound_cues_enabled: true,
@@ -136,6 +152,24 @@ impl AppConfig {
             bail!(
                 "Invalid stt_language '{}'; expected 'en', 'auto', or 'hi'",
                 self.stt_language
+            );
+        }
+        if !matches!(
+            self.hinglish_mode.trim().to_ascii_lowercase().as_str(),
+            "off" | "preserve" | "translate_en"
+        ) {
+            bail!(
+                "Invalid hinglish_mode '{}'; expected 'off', 'preserve', or 'translate_en'",
+                self.hinglish_mode
+            );
+        }
+        if !matches!(
+            self.output_template.trim().to_ascii_lowercase().as_str(),
+            "plain" | "bullets" | "commit_message" | "pr_summary"
+        ) {
+            bail!(
+                "Invalid output_template '{}'; expected 'plain', 'bullets', 'commit_message', or 'pr_summary'",
+                self.output_template
             );
         }
         if !matches!(
@@ -330,6 +364,8 @@ mod tests {
         assert_eq!(created, AppConfig::default());
         assert_eq!(created.edit_mode_hotkey, DEFAULT_EDIT_MODE_HOTKEY);
         assert_eq!(created.stt_language, DEFAULT_STT_LANGUAGE);
+        assert_eq!(created.hinglish_mode, DEFAULT_HINGLISH_MODE);
+        assert_eq!(created.output_template, DEFAULT_OUTPUT_TEMPLATE);
         assert_eq!(created.recording_mode, DEFAULT_RECORDING_MODE);
         assert!(created.fast_path_short_phrases);
         assert!(created.sound_cues_enabled);
@@ -345,6 +381,8 @@ mod tests {
         updated.llm_base_url = "http://localhost:11434/v1".to_string();
         updated.edit_mode_hotkey = "Ctrl+Alt+E".to_string();
         updated.stt_language = "auto".to_string();
+        updated.hinglish_mode = "preserve".to_string();
+        updated.output_template = "commit_message".to_string();
         updated.recording_mode = "hold".to_string();
         updated.fast_path_short_phrases = false;
         updated.sound_cues_enabled = false;
@@ -366,6 +404,8 @@ mod tests {
 
         let reloaded = load_or_create_config_at(&path).expect("should reload updated config");
         assert_eq!(reloaded, updated);
+        assert_eq!(reloaded.hinglish_mode, "preserve");
+        assert_eq!(reloaded.output_template, "commit_message");
         assert_eq!(reloaded.recording_mode, "hold");
         assert!(!reloaded.fast_path_short_phrases);
         assert!(!reloaded.sound_cues_enabled);
@@ -375,17 +415,21 @@ mod tests {
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
 
         updated.stt_language = "hi".to_string();
+        updated.hinglish_mode = "translate_en".to_string();
+        updated.output_template = "pr_summary".to_string();
         save_config_at(&path, &updated).expect("should save hi language");
-        assert_eq!(
-            load_or_create_config_at(&path).expect("reload hi").stt_language,
-            "hi"
-        );
+        let reloaded_hi = load_or_create_config_at(&path).expect("reload hi");
+        assert_eq!(reloaded_hi.stt_language, "hi");
+        assert_eq!(reloaded_hi.hinglish_mode, "translate_en");
+        assert_eq!(reloaded_hi.output_template, "pr_summary");
 
         // Backwards compatibility: older config.json without new fields loads defaults.
         fs::write(&path, r#"{"hotkey":"Ctrl+Shift+Space"}"#).expect("write legacy config");
         let legacy = load_or_create_config_at(&path).expect("should load legacy config");
         assert_eq!(legacy.edit_mode_hotkey, DEFAULT_EDIT_MODE_HOTKEY);
         assert_eq!(legacy.stt_language, DEFAULT_STT_LANGUAGE);
+        assert_eq!(legacy.hinglish_mode, DEFAULT_HINGLISH_MODE);
+        assert_eq!(legacy.output_template, DEFAULT_OUTPUT_TEMPLATE);
         assert_eq!(legacy.recording_mode, DEFAULT_RECORDING_MODE);
         assert!(legacy.fast_path_short_phrases);
         assert!(legacy.sound_cues_enabled);
@@ -395,10 +439,18 @@ mod tests {
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());
 
-        // Reject invalid recording_mode.
+        // Reject invalid enum-like fields.
         let mut bad_mode = AppConfig::default();
         bad_mode.recording_mode = "invalid".to_string();
         assert!(bad_mode.validate().is_err());
+
+        let mut bad_hinglish = AppConfig::default();
+        bad_hinglish.hinglish_mode = "invalid".to_string();
+        assert!(bad_hinglish.validate().is_err());
+
+        let mut bad_template = AppConfig::default();
+        bad_template.output_template = "invalid".to_string();
+        assert!(bad_template.validate().is_err());
 
         // Reject duplicate dictate and edit_mode hotkeys.
         let mut duplicate = AppConfig::default();

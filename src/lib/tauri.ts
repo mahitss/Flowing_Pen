@@ -4,6 +4,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 export type PipelineState = "Idle" | "Recording" | "Processing";
 export type ApiKeySlot = "stt_api_key" | "llm_api_key";
 export type SttLanguage = "en" | "auto" | "hi";
+export type HinglishMode = "off" | "preserve" | "translate_en";
+export type OutputTemplate = "plain" | "bullets" | "commit_message" | "pr_summary";
 export type RecordingMode = "toggle" | "hold";
 export type AppContextCategory = "CodeTerminal" | "Chat" | "EmailPro" | "General";
 
@@ -35,6 +37,8 @@ export interface AppConfig {
   hotkey: string;
   edit_mode_hotkey: string;
   stt_language: SttLanguage;
+  hinglish_mode: HinglishMode;
+  output_template: OutputTemplate;
   recording_mode: RecordingMode;
   fast_path_short_phrases: boolean;
   sound_cues_enabled: boolean;
@@ -84,6 +88,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   hotkey: "Ctrl+Shift+Space",
   edit_mode_hotkey: "Ctrl+Shift+E",
   stt_language: "en",
+  hinglish_mode: "off",
+  output_template: "plain",
   recording_mode: "toggle",
   fast_path_short_phrases: true,
   sound_cues_enabled: true,

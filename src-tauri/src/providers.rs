@@ -148,6 +148,22 @@ pub fn build_stt_vocab_prompt(terms: &[String]) -> Option<String> {
     }
 }
 
+/// Returns `true` when the short-phrase fast path should skip the LLM cleanup call.
+///
+/// Only applies in Dictation mode (`!is_edit_mode`) when `enabled` is `true` and
+/// the trimmed transcript has between 1 and 4 whitespace-separated words.
+pub fn should_use_short_phrase_fast_path(
+    raw_transcript: &str,
+    is_edit_mode: bool,
+    enabled: bool,
+) -> bool {
+    if !enabled || is_edit_mode {
+        return false;
+    }
+    let word_count = raw_transcript.split_whitespace().count();
+    (1..=4).contains(&word_count)
+}
+
 /// Expands matching `voice_snippets` triggers deterministically (case-insensitive).
 ///
 /// First checks for an exact trimmed match (allowing optional trailing `.` / `!` / `?`),
@@ -478,5 +494,18 @@ mod tests {
             "Please send this to my email address tomorrow."
         );
         assert_eq!(apply_voice_snippets("Hello world.", &snippets), "Hello world.");
+    }
+
+    #[test]
+    fn short_phrase_fast_path_checks_word_count_mode_and_flag() {
+        assert!(!should_use_short_phrase_fast_path("", false, true));
+        assert!(!should_use_short_phrase_fast_path("   ", false, true));
+        assert!(should_use_short_phrase_fast_path("hello", false, true));
+        assert!(should_use_short_phrase_fast_path("git status", false, true));
+        assert!(should_use_short_phrase_fast_path("one two three", false, true));
+        assert!(should_use_short_phrase_fast_path("one two three four", false, true));
+        assert!(!should_use_short_phrase_fast_path("one two three four five", false, true));
+        assert!(!should_use_short_phrase_fast_path("git status", true, true));
+        assert!(!should_use_short_phrase_fast_path("git status", false, false));
     }
 }

@@ -56,6 +56,39 @@ pub fn normalize_rms_level(rms: f32) -> f32 {
     (rms / RMS_FULL_SCALE).sqrt().clamp(0.0, 1.0)
 }
 
+/// Returns deduplicated, sorted names of available microphone input devices.
+pub fn list_input_devices() -> Vec<String> {
+    let host = cpal::default_host();
+    let Ok(devices) = host.input_devices() else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = devices
+        .filter_map(|d| d.name().ok())
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty())
+        .collect();
+    names.sort_by_key(|n| n.to_ascii_lowercase());
+    names.dedup();
+    names
+}
+
+/// Resolves whether a preferred input device name exists among currently available devices.
+/// Returns `None` if no preference is set or the preferred device is missing/disconnected
+/// (caller should fall back to `host.default_input_device()`).
+pub fn resolve_preferred_device_name(
+    preferred: Option<&str>,
+    available: &[String],
+) -> Option<String> {
+    let wanted = preferred?.trim();
+    if wanted.is_empty() {
+        return None;
+    }
+    available
+        .iter()
+        .find(|name| name.trim() == wanted)
+        .cloned()
+}
+
 /// Active in-memory recording session.
 ///
 /// The `cpal::Stream` lives on a dedicated background thread so `AudioRecorder`
@@ -63,13 +96,14 @@ pub fn normalize_rms_level(rms: f32) -> f32 {
 /// Zero temporary files are ever written to disk.
 pub struct AudioRecorder {
     stop_flag: Arc<AtomicBool>,
+    cancel_flag: Arc<AtomicBool>,
     handle: Option<JoinHandle<Result<AudioCaptureResult>>>,
 }
 
 impl AudioRecorder {
     /// Starts capturing microphone audio into memory up to `max_record_seconds`.
     pub fn start(max_record_seconds: u64) -> Result<Self> {
-        Self::start_with_level_callback(max_record_seconds, |_| {})
+        Self::start_with_device_and_level_callback(max_record_seconds, None, |_| {})
     }
 
     /// Starts capturing microphone audio into memory and invokes `on_level` at ~25 Hz
@@ -78,19 +112,44 @@ impl AudioRecorder {
     where
         F: Fn(f32) + Send + 'static,
     {
+        Self::start_with_device_and_level_callback(max_record_seconds, None, on_level)
+    }
+
+    /// Starts capturing microphone audio from `preferred_device` (falling back to the
+    /// system default input device if `None` or unavailable) and invokes `on_level` at ~25 Hz.
+    pub fn start_with_device_and_level_callback<F>(
+        max_record_seconds: u64,
+        preferred_device: Option<String>,
+        on_level: F,
+    ) -> Result<Self>
+    where
+        F: Fn(f32) + Send + 'static,
+    {
         let stop_flag = Arc::new(AtomicBool::new(false));
+        let cancel_flag = Arc::new(AtomicBool::new(false));
         let stop_clone = Arc::clone(&stop_flag);
+        let cancel_clone = Arc::clone(&cancel_flag);
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<()>>();
 
         let handle = thread::Builder::new()
             .name("flowing-pen-audio".to_string())
-            .spawn(move || capture_loop(max_record_seconds, stop_clone, ready_tx, on_level))
+            .spawn(move || {
+                capture_loop(
+                    max_record_seconds,
+                    preferred_device,
+                    stop_clone,
+                    cancel_clone,
+                    ready_tx,
+                    on_level,
+                )
+            })
             .context("Failed to spawn audio capture thread")?;
 
         // Wait until the input stream is initialized (or reports an error).
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self {
                 stop_flag,
+                cancel_flag,
                 handle: Some(handle),
             }),
             Ok(Err(err)) => {
@@ -116,6 +175,7 @@ impl AudioRecorder {
 
     /// Cancels recording and discards any buffered audio samples in memory.
     pub fn cancel(mut self) {
+        self.cancel_flag.store(true, Ordering::SeqCst);
         self.stop_flag.store(true, Ordering::SeqCst);
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
@@ -125,6 +185,7 @@ impl AudioRecorder {
 
 impl Drop for AudioRecorder {
     fn drop(&mut self) {
+        self.cancel_flag.store(true, Ordering::SeqCst);
         self.stop_flag.store(true, Ordering::SeqCst);
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
@@ -132,9 +193,24 @@ impl Drop for AudioRecorder {
     }
 }
 
+fn select_input_device(host: &cpal::Host, preferred: Option<&str>) -> Option<cpal::Device> {
+    if let Some(wanted) = preferred.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(devices) = host.input_devices() {
+            for device in devices {
+                if device.name().ok().as_deref().map(str::trim) == Some(wanted) {
+                    return Some(device);
+                }
+            }
+        }
+    }
+    host.default_input_device()
+}
+
 fn capture_loop<F>(
     max_record_seconds: u64,
+    preferred_device: Option<String>,
     stop_flag: Arc<AtomicBool>,
+    cancel_flag: Arc<AtomicBool>,
     ready_tx: std::sync::mpsc::Sender<Result<()>>,
     on_level: F,
 ) -> Result<AudioCaptureResult>
@@ -142,10 +218,10 @@ where
     F: Fn(f32) + Send + 'static,
 {
     let host = cpal::default_host();
-    let device = match host.default_input_device() {
+    let device = match select_input_device(&host, preferred_device.as_deref()) {
         Some(d) => d,
         None => {
-            let err = anyhow::anyhow!("No default microphone input device found");
+            let err = anyhow::anyhow!("No microphone input device found");
             let _ = ready_tx.send(Err(anyhow::anyhow!("{err}")));
             return Err(err);
         }
@@ -262,6 +338,11 @@ where
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         std::mem::take(&mut *guard)
     };
+
+    if cancel_flag.load(Ordering::SeqCst) {
+        drop(captured);
+        bail!("Recording cancelled");
+    }
 
     if captured.is_empty() {
         bail!("No audio samples were captured from microphone '{device_name}'");
@@ -443,5 +524,34 @@ mod tests {
         assert!((normalize_rms_level(0.0625) - 0.5).abs() < 1e-5);
         assert_eq!(normalize_rms_level(0.25), 1.0);
         assert_eq!(normalize_rms_level(2.0), 1.0);
+    }
+
+    #[test]
+    fn resolve_preferred_device_falls_back_when_missing() {
+        let available = vec![
+            "Built-in Mic".to_string(),
+            "USB Headset".to_string(),
+        ];
+
+        assert_eq!(resolve_preferred_device_name(None, &available), None);
+        assert_eq!(resolve_preferred_device_name(Some(""), &available), None);
+        assert_eq!(resolve_preferred_device_name(Some("   "), &available), None);
+        assert_eq!(
+            resolve_preferred_device_name(Some("USB Headset"), &available),
+            Some("USB Headset".to_string())
+        );
+        assert_eq!(
+            resolve_preferred_device_name(Some("Unplugged Mic"), &available),
+            None
+        );
+    }
+
+    #[test]
+    fn list_input_devices_is_deduplicated_and_sorted() {
+        let devices = list_input_devices();
+        let mut sorted = devices.clone();
+        sorted.sort_by_key(|n| n.to_ascii_lowercase());
+        sorted.dedup();
+        assert_eq!(devices, sorted);
     }
 }

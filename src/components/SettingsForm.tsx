@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   GROQ_PRESET,
   OLLAMA_PRESET,
+  listInputDevices,
   onAudioLevel,
   validateEndpointUrl,
   type ApiKeySlot,
@@ -141,13 +142,29 @@ export function SettingsForm({
   const [draft, setDraft] = useState<AppConfig>({
     ...config,
     stt_language: config.stt_language ?? "en",
+    fast_path_short_phrases: config.fast_path_short_phrases ?? true,
+    input_device_name: config.input_device_name ?? null,
     voice_snippets: config.voice_snippets ?? [],
   });
+  const [inputDevices, setInputDevices] = useState<string[]>([]);
   const [micLevel, setMicLevel] = useState(0);
   const [vocabInput, setVocabInput] = useState("");
   const [snippetTrigger, setSnippetTrigger] = useState("");
   const [snippetReplacement, setSnippetReplacement] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!tauriAvailable || section !== "general") return;
+    let disposed = false;
+    void listInputDevices()
+      .then((devices) => {
+        if (!disposed) setInputDevices(devices);
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+    };
+  }, [tauriAvailable, section]);
 
   useEffect(() => {
     if (!tauriAvailable || section !== "general") return;
@@ -557,7 +574,66 @@ export function SettingsForm({
             </p>
           </div>
 
+          <div className="space-y-1">
+            <label
+              htmlFor="input-device"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Microphone
+            </label>
+            <select
+              id="input-device"
+              value={draft.input_device_name ?? ""}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  input_device_name: e.target.value ? e.target.value : null,
+                }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+            >
+              <option value="">System Default</option>
+              {draft.input_device_name &&
+                !inputDevices.includes(draft.input_device_name) && (
+                  <option value={draft.input_device_name}>
+                    {draft.input_device_name} (disconnected)
+                  </option>
+                )}
+              {inputDevices.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-zinc-500">
+              Falls back to System Default if disconnected.
+            </p>
+          </div>
+
           <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                Fast Path for Short Phrases
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Skip LLM cleanup on 1&ndash;4 word dictation phrases.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Fast Path for Short Phrases"
+              checked={draft.fast_path_short_phrases}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  fast_path_short_phrases: e.target.checked,
+                }))
+              }
+              className="h-4 w-4 accent-emerald-500"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">
             <div>
               <p className="text-xs font-medium text-zinc-200">
                 Launch on Windows Startup

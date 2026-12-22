@@ -14,6 +14,10 @@ pub const DEFAULT_EDIT_MODE_HOTKEY: &str = "Ctrl+Shift+E";
 pub const DEFAULT_STT_LANGUAGE: &str = "en";
 pub const DEFAULT_MAX_RECORD_SECONDS: u64 = 120;
 
+fn default_true() -> bool {
+    true
+}
+
 fn default_stt_language() -> String {
     DEFAULT_STT_LANGUAGE.to_string()
 }
@@ -38,6 +42,10 @@ pub struct AppConfig {
     pub edit_mode_hotkey: String,
     #[serde(default = "default_stt_language")]
     pub stt_language: String,
+    #[serde(default = "default_true")]
+    pub fast_path_short_phrases: bool,
+    #[serde(default)]
+    pub input_device_name: Option<String>,
     pub custom_vocabulary: Vec<String>,
     pub voice_snippets: Vec<Snippet>,
     pub cleanup_prompt: String,
@@ -54,6 +62,8 @@ impl Default for AppConfig {
             hotkey: DEFAULT_HOTKEY.to_string(),
             edit_mode_hotkey: DEFAULT_EDIT_MODE_HOTKEY.to_string(),
             stt_language: default_stt_language(),
+            fast_path_short_phrases: true,
+            input_device_name: None,
             custom_vocabulary: Vec::new(),
             voice_snippets: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
@@ -225,6 +235,8 @@ mod tests {
         assert_eq!(created, AppConfig::default());
         assert_eq!(created.edit_mode_hotkey, DEFAULT_EDIT_MODE_HOTKEY);
         assert_eq!(created.stt_language, DEFAULT_STT_LANGUAGE);
+        assert!(created.fast_path_short_phrases);
+        assert_eq!(created.input_device_name, None);
         assert!(path.exists());
 
         let loaded = load_or_create_config_at(&path).expect("should load existing config");
@@ -234,6 +246,8 @@ mod tests {
         updated.llm_base_url = "http://localhost:11434/v1".to_string();
         updated.edit_mode_hotkey = "Ctrl+Alt+E".to_string();
         updated.stt_language = "auto".to_string();
+        updated.fast_path_short_phrases = false;
+        updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
         updated.voice_snippets = vec![Snippet {
             trigger: "my email".to_string(),
@@ -243,6 +257,8 @@ mod tests {
 
         let reloaded = load_or_create_config_at(&path).expect("should reload updated config");
         assert_eq!(reloaded, updated);
+        assert!(!reloaded.fast_path_short_phrases);
+        assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
 
         updated.stt_language = "hi".to_string();
         save_config_at(&path, &updated).expect("should save hi language");
@@ -251,11 +267,13 @@ mod tests {
             "hi"
         );
 
-        // Backwards compatibility: older config.json without edit_mode_hotkey, stt_language, or voice_snippets loads defaults.
+        // Backwards compatibility: older config.json without new fields loads defaults.
         fs::write(&path, r#"{"hotkey":"Ctrl+Shift+Space"}"#).expect("write legacy config");
         let legacy = load_or_create_config_at(&path).expect("should load legacy config");
         assert_eq!(legacy.edit_mode_hotkey, DEFAULT_EDIT_MODE_HOTKEY);
         assert_eq!(legacy.stt_language, DEFAULT_STT_LANGUAGE);
+        assert!(legacy.fast_path_short_phrases);
+        assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());
 

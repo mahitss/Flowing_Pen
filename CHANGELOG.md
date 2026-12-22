@@ -1,5 +1,22 @@
 # Changelog
 
+## Flowing Pen v0.3.0
+
+A major UX, organization, and understanding upgrade bringing Flowing Pen closer to a polished desktop dictation app.
+
+### What's New
+- **4-Tab Settings UI:** Reorganized Settings into clean **General**, **Dictionary & Snippets**, **History**, and **Diagnostics** tabs.
+- **Launch on Windows Startup:** Built-in Windows Startup toggle managing `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Flowing Pen.lnk`.
+- **Live Mic Check Bar:** Real-time RMS level meter inside **General** settings with *Too quiet* / *Good level* guidance.
+- **Speech Language Selector:** Choose between English (`en`), Auto-detect (`auto`), and Hindi (`hi`) for Whisper transcription.
+- **Smarter Dictation Cleanup:** Strips conversational fillers (*um, uh, er, like, you know*) and resolves inline self-corrections (*"meet at 3 PM—actually no, 4 PM"* → *"Meet at 4 PM."*) strictly in Dictation mode—never overriding Edit Mode instructions.
+- **Pill Context Badge & Confirmation:** Floating status pill displays a compact `Code` / `Chat` / `Email` badge while `Listening…` (hidden for `General` / `Idle`) and flashes a brief green `✓ Pasted` confirmation (~700ms) after pasting.
+- **In-App Diagnostics Panel:** Read-only status summary, Credential Manager presence check, recent `diagnostics.log` tail, and one-click **Copy Report** button.
+
+### Verification
+- 22/22 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v0.2.0
 
 A big UX and reliability pass bringing Flowing Pen closer to a seamless, local-first dictation workflow.

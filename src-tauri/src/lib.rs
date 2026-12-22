@@ -22,8 +22,18 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
 
 pub const PIPELINE_STATE_EVENT: &str = "pipeline-state-changed";
 pub const PIPELINE_ERROR_EVENT: &str = "pipeline-error";
+pub const PIPELINE_CONTEXT_EVENT: &str = "pipeline-context";
+pub const PIPELINE_SUCCESS_EVENT: &str = "pipeline-success";
 pub const AUDIO_LEVEL_EVENT: &str = "audio-level";
 pub const HISTORY_UPDATED_EVENT: &str = "history-updated";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DiagnosticsSummary {
+    pub version: String,
+    pub config_path: String,
+    pub log_path: String,
+    pub recent_logs: String,
+}
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct AudioLevelPayload {
@@ -310,6 +320,105 @@ fn copy_history_item(index: usize, state: State<'_, AppState>) -> Result<(), Str
 }
 
 #[tauri::command]
+fn copy_text_to_clipboard(text: String) -> Result<(), String> {
+    clipboard::write_clipboard_text(&text).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_diagnostics_summary() -> Result<DiagnosticsSummary, String> {
+    let cfg_path = config::config_path().map_err(|e| e.to_string())?;
+    let log_path = cfg_path
+        .parent()
+        .map(|p| p.join("diagnostics.log"))
+        .ok_or_else(|| "Unable to resolve diagnostics log path".to_string())?;
+
+    let recent_logs = fs::read_to_string(&log_path)
+        .map(|contents| {
+            let lines: Vec<&str> = contents.lines().collect();
+            let start = lines.len().saturating_sub(30);
+            lines[start..].join("\n")
+        })
+        .unwrap_or_default();
+
+    Ok(DiagnosticsSummary {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        config_path: cfg_path.display().to_string(),
+        log_path: log_path.display().to_string(),
+        recent_logs,
+    })
+}
+
+#[cfg(windows)]
+fn startup_shortcut_path() -> Result<std::path::PathBuf, String> {
+    let appdata = std::env::var("APPDATA")
+        .map_err(|_| "APPDATA environment variable not found".to_string())?;
+    Ok(std::path::PathBuf::from(appdata)
+        .join("Microsoft")
+        .join("Windows")
+        .join("Start Menu")
+        .join("Programs")
+        .join("Startup")
+        .join("Flowing Pen.lnk"))
+}
+
+#[tauri::command]
+fn get_launch_on_startup() -> bool {
+    #[cfg(windows)]
+    {
+        startup_shortcut_path()
+            .map(|p| p.exists())
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[tauri::command]
+fn set_launch_on_startup(enabled: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let lnk = startup_shortcut_path()?;
+        if !enabled {
+            if lnk.exists() {
+                fs::remove_file(&lnk)
+                    .map_err(|e| format!("Failed to remove startup shortcut: {e}"))?;
+            }
+            return Ok(());
+        }
+
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Failed to resolve current executable path: {e}"))?;
+        let exe_dir = exe
+            .parent()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        let lnk_str = lnk.display().to_string().replace('\'', "''");
+        let exe_str = exe.display().to_string().replace('\'', "''");
+        let dir_str = exe_dir.replace('\'', "''");
+
+        let script = format!(
+            "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('{lnk_str}'); $s.TargetPath = '{exe_str}'; $s.WorkingDirectory = '{dir_str}'; $s.Save()"
+        );
+        let status = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+            .status()
+            .map_err(|e| format!("Failed to run PowerShell to create startup shortcut: {e}"))?;
+
+        if !status.success() {
+            return Err("Failed to create Windows startup shortcut".to_string());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Err("Launch on startup is only supported on Windows.".to_string())
+    }
+}
+
+#[tauri::command]
 fn start_recording(app: AppHandle) -> Result<(), String> {
     start_recording_internal(&app, None)
 }
@@ -333,6 +442,11 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
     };
 
     let app_name = detect_foreground_process().filter(|n| !n.eq_ignore_ascii_case("flowing-pen.exe"));
+    let start_category = app_name
+        .as_deref()
+        .map(classify_process_name)
+        .unwrap_or(app_context::AppCategory::General);
+    let _ = app.emit(PIPELINE_CONTEXT_EVENT, format!("{start_category:?}"));
     let app_for_levels = app.clone();
     let recorder = AudioRecorder::start_with_level_callback(max_record_seconds, move |level| {
         let _ = app_for_levels.emit(AUDIO_LEVEL_EVENT, AudioLevelPayload { level });
@@ -513,13 +627,36 @@ async fn stop_and_process_internal(
             .map_err(|e| format!("Clipboard task failed: {e}"))?
             .map_err(|e| e.to_string())?;
             log_diagnostic("Clipboard paste & restore succeeded");
+            let _ = app.emit(PIPELINE_SUCCESS_EVENT, ());
+            if let Some(pill) = app.get_webview_window("pill") {
+                position_pill_bottom_center(&app);
+                let _ = pill.show();
+            }
         }
 
         Ok::<String, String>(final_text)
     }
     .await;
 
-    set_pipeline_state(&app, PipelineState::Idle);
+    let pasted_ok = result.is_ok() && result.as_ref().is_ok_and(|t| !t.trim().is_empty());
+    if pasted_ok {
+        let app_state = app.state::<AppState>();
+        if let Ok(mut guard) = app_state.pipeline_state.lock() {
+            *guard = PipelineState::Idle;
+        }
+        let _ = app.emit(PIPELINE_STATE_EVENT, PipelineState::Idle);
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+            if current_pipeline_state(&app_clone) == Some(PipelineState::Idle) {
+                if let Some(pill) = app_clone.get_webview_window("pill") {
+                    let _ = pill.hide();
+                }
+            }
+        });
+    } else {
+        set_pipeline_state(&app, PipelineState::Idle);
+    }
     if let Err(ref err) = result {
         log_diagnostic(&format!("Pipeline failed: {err}"));
     }
@@ -703,6 +840,10 @@ pub fn run() {
             get_history,
             clear_history,
             copy_history_item,
+            copy_text_to_clipboard,
+            get_diagnostics_summary,
+            get_launch_on_startup,
+            set_launch_on_startup,
             start_recording,
             stop_and_process,
         ])

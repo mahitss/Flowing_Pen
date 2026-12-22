@@ -3,17 +3,30 @@ import {
   getPipelineState,
   isTauriRuntime,
   onAudioLevel,
+  onPipelineContext,
   onPipelineError,
   onPipelineStateChanged,
+  onPipelineSuccess,
+  type AppContextCategory,
   type PipelineState,
 } from "../lib/tauri";
 
 const BAR_WEIGHTS = [0.45, 0.72, 0.9, 1.0, 0.88, 0.68, 0.42];
 const IDLE_BARS = BAR_WEIGHTS.map(() => 0);
 
+const CONTEXT_BADGE_LABELS: Record<AppContextCategory, string | null> = {
+  CodeTerminal: "Code",
+  Chat: "Chat",
+  EmailPro: "Email",
+  General: null,
+};
+
 export function StatusPill() {
   const [state, setState] = useState<PipelineState>("Idle");
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [contextCategory, setContextCategory] =
+    useState<AppContextCategory>("General");
+  const [showSuccess, setShowSuccess] = useState(false);
   const [bars, setBars] = useState<number[]>(IDLE_BARS);
 
   useEffect(() => {
@@ -23,7 +36,10 @@ export function StatusPill() {
     let unlistenState: (() => void) | null = null;
     let unlistenError: (() => void) | null = null;
     let unlistenLevel: (() => void) | null = null;
+    let unlistenContext: (() => void) | null = null;
+    let unlistenSuccess: (() => void) | null = null;
     let errorTimer: number | null = null;
+    let successTimer: number | null = null;
 
     async function init() {
       try {
@@ -34,7 +50,7 @@ export function StatusPill() {
       }
 
       try {
-        const [sFn, eFn, lFn] = await Promise.all([
+        const [sFn, eFn, lFn, cFn, okFn] = await Promise.all([
           onPipelineStateChanged((next) => {
             if (disposed) return;
             setState(next);
@@ -43,15 +59,21 @@ export function StatusPill() {
             }
             if (next === "Recording" || next === "Processing") {
               setErrorText(null);
+              setShowSuccess(false);
               if (errorTimer !== null) {
                 window.clearTimeout(errorTimer);
                 errorTimer = null;
+              }
+              if (successTimer !== null) {
+                window.clearTimeout(successTimer);
+                successTimer = null;
               }
             }
           }),
           onPipelineError((message) => {
             if (disposed) return;
             setBars(IDLE_BARS);
+            setShowSuccess(false);
             setErrorText(message);
             if (errorTimer !== null) {
               window.clearTimeout(errorTimer);
@@ -69,16 +91,35 @@ export function StatusPill() {
               }),
             );
           }),
+          onPipelineContext((category) => {
+            if (!disposed) setContextCategory(category);
+          }),
+          onPipelineSuccess(() => {
+            if (disposed) return;
+            setBars(IDLE_BARS);
+            setErrorText(null);
+            setShowSuccess(true);
+            if (successTimer !== null) {
+              window.clearTimeout(successTimer);
+            }
+            successTimer = window.setTimeout(() => {
+              if (!disposed) setShowSuccess(false);
+            }, 700);
+          }),
         ]);
         if (disposed) {
           sFn();
           eFn();
           lFn();
+          cFn();
+          okFn();
           return;
         }
         unlistenState = sFn;
         unlistenError = eFn;
         unlistenLevel = lFn;
+        unlistenContext = cFn;
+        unlistenSuccess = okFn;
       } catch {
         // Event listener setup failed.
       }
@@ -89,13 +130,16 @@ export function StatusPill() {
     return () => {
       disposed = true;
       if (errorTimer !== null) window.clearTimeout(errorTimer);
+      if (successTimer !== null) window.clearTimeout(successTimer);
       unlistenState?.();
       unlistenError?.();
       unlistenLevel?.();
+      unlistenContext?.();
+      unlistenSuccess?.();
     };
   }, []);
 
-  if (state === "Idle" && !errorText) {
+  if (state === "Idle" && !errorText && !showSuccess) {
     return null;
   }
 
@@ -112,7 +156,25 @@ export function StatusPill() {
     );
   }
 
+  if (showSuccess && state === "Idle") {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-transparent p-1">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 rounded-full border border-emerald-500/50 bg-emerald-950/95 px-4 py-2 text-xs font-medium text-emerald-100 shadow-lg backdrop-blur-md"
+        >
+          <span aria-hidden="true" className="text-emerald-400">
+            &#10003;
+          </span>
+          <span>Pasted</span>
+        </div>
+      </div>
+    );
+  }
+
   const isRecording = state === "Recording";
+  const badgeLabel = isRecording ? CONTEXT_BADGE_LABELS[contextCategory] : null;
 
   return (
     <div className="flex h-screen w-screen items-center justify-center bg-transparent p-1">
@@ -142,6 +204,11 @@ export function StatusPill() {
           })}
         </div>
         <span>{isRecording ? "Listening…" : "Thinking…"}</span>
+        {badgeLabel && (
+          <span className="rounded-full border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-semibold tracking-normal text-zinc-300">
+            {badgeLabel}
+          </span>
+        )}
       </div>
     </div>
   );

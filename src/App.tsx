@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { DiagnosticsPanel } from "./components/DiagnosticsPanel";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { SettingsForm } from "./components/SettingsForm";
 import { StatusBar } from "./components/StatusBar";
@@ -10,6 +11,7 @@ import {
   formatIpcError,
   getConfig,
   getHistory,
+  getLaunchOnStartup,
   getPipelineState,
   hasApiKey,
   isTauriRuntime,
@@ -17,6 +19,7 @@ import {
   onPipelineError,
   onPipelineStateChanged,
   saveApiKey,
+  setLaunchOnStartup,
   startRecording,
   stopAndProcess,
   updateConfig,
@@ -25,9 +28,19 @@ import {
   type PipelineState,
 } from "./lib/tauri";
 
+type TabId = "general" | "dictionary" | "history" | "diagnostics";
+
+const TABS: { id: TabId; label: string }[] = [
+  { id: "general", label: "General" },
+  { id: "dictionary", label: "Dictionary & Snippets" },
+  { id: "history", label: "History" },
+  { id: "diagnostics", label: "Diagnostics" },
+];
+
 export default function App() {
   const tauriAvailable = isTauriRuntime();
 
+  const [activeTab, setActiveTab] = useState<TabId>("general");
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [configVersion, setConfigVersion] = useState(0);
   const [pipelineState, setPipelineState] = useState<PipelineState>("Idle");
@@ -35,6 +48,8 @@ export default function App() {
     stt_api_key: null,
     llm_api_key: null,
   });
+  const [launchOnStartup, setStartupState] = useState(false);
+  const [startupBusy, setStartupBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastNotice, setLastNotice] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
@@ -62,18 +77,21 @@ export default function App() {
 
     async function bootstrap() {
       try {
-        const [loadedConfig, state, sttHas, llmHas, initialHistory] = await Promise.all([
-          getConfig(),
-          getPipelineState(),
-          hasApiKey("stt_api_key"),
-          hasApiKey("llm_api_key"),
-          getHistory(),
-        ]);
+        const [loadedConfig, state, sttHas, llmHas, initialHistory, startup] =
+          await Promise.all([
+            getConfig(),
+            getPipelineState(),
+            hasApiKey("stt_api_key"),
+            hasApiKey("llm_api_key"),
+            getHistory(),
+            getLaunchOnStartup(),
+          ]);
         if (disposed) return;
         setConfig(loadedConfig);
         setConfigVersion((v) => v + 1);
         setPipelineState(state);
         setHistory(initialHistory);
+        setStartupState(startup);
         setKeyStatus({
           stt_api_key: sttHas,
           llm_api_key: llmHas,
@@ -201,6 +219,25 @@ export default function App() {
     }
   }
 
+  async function handleToggleStartup(enabled: boolean) {
+    setError(null);
+    setLastNotice(null);
+    setStartupBusy(true);
+    try {
+      await setLaunchOnStartup(enabled);
+      setStartupState(enabled);
+      setLastNotice(
+        enabled
+          ? "Enabled Launch on Windows Startup."
+          : "Disabled Launch on Windows Startup.",
+      );
+    } catch (err) {
+      setError(`Failed to update startup setting: ${formatIpcError(err)}`);
+    } finally {
+      setStartupBusy(false);
+    }
+  }
+
   async function handleCopyHistory(index: number) {
     setError(null);
     try {
@@ -229,11 +266,11 @@ export default function App() {
               Flowing Pen
             </h1>
             <p className="text-xs text-zinc-400">
-              Private voice dictation &amp; edit engine &middot; v0.2.0
+              Private voice dictation &amp; edit engine &middot; v0.3.0
             </p>
           </div>
           <span className="font-mono text-[11px] text-zinc-500">
-            M005.3 &middot; Local / BYOK
+            M006.1 &middot; Local / BYOK
           </span>
         </header>
 
@@ -249,24 +286,68 @@ export default function App() {
           onDismissError={() => setError(null)}
         />
 
-        <HistoryPanel
-          entries={history}
-          tauriAvailable={tauriAvailable}
-          onCopy={handleCopyHistory}
-          onClear={handleClearHistory}
-        />
+        <nav
+          role="tablist"
+          aria-label="Settings sections"
+          className="flex flex-wrap gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/60 p-1"
+        >
+          {TABS.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                role="tab"
+                type="button"
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  active
+                    ? "bg-zinc-100 text-zinc-950 shadow-sm"
+                    : "text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-100"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
 
-        <SettingsForm
-          key={configVersion}
-          config={config}
-          keyStatus={keyStatus}
-          tauriAvailable={tauriAvailable}
-          savingConfig={savingConfig}
-          keyBusy={keyBusy}
-          onSaveConfig={handleSaveConfig}
-          onSaveKey={handleSaveKey}
-          onDeleteKey={handleDeleteKey}
-        />
+        {(activeTab === "general" || activeTab === "dictionary") && (
+          <SettingsForm
+            key={configVersion}
+            section={activeTab}
+            config={config}
+            keyStatus={keyStatus}
+            launchOnStartup={launchOnStartup}
+            startupBusy={startupBusy}
+            tauriAvailable={tauriAvailable}
+            savingConfig={savingConfig}
+            keyBusy={keyBusy}
+            onSaveConfig={handleSaveConfig}
+            onSaveKey={handleSaveKey}
+            onDeleteKey={handleDeleteKey}
+            onToggleStartup={handleToggleStartup}
+          />
+        )}
+
+        {activeTab === "history" && (
+          <HistoryPanel
+            entries={history}
+            tauriAvailable={tauriAvailable}
+            onCopy={handleCopyHistory}
+            onClear={handleClearHistory}
+          />
+        )}
+
+        {activeTab === "diagnostics" && (
+          <DiagnosticsPanel
+            config={config}
+            keyStatus={keyStatus}
+            pipelineState={pipelineState}
+            launchOnStartup={launchOnStartup}
+            tauriAvailable={tauriAvailable}
+          />
+        )}
       </div>
     </main>
   );

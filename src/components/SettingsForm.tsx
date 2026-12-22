@@ -1,21 +1,27 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   GROQ_PRESET,
   OLLAMA_PRESET,
+  onAudioLevel,
   validateEndpointUrl,
   type ApiKeySlot,
   type AppConfig,
+  type SttLanguage,
 } from "../lib/tauri";
 
 interface SettingsFormProps {
+  section: "general" | "dictionary";
   config: AppConfig;
   keyStatus: Record<ApiKeySlot, boolean | null>;
+  launchOnStartup: boolean;
+  startupBusy: boolean;
   tauriAvailable: boolean;
   savingConfig: boolean;
   keyBusy: Record<ApiKeySlot, boolean>;
   onSaveConfig: (next: AppConfig) => Promise<void>;
   onSaveKey: (slot: ApiKeySlot, key: string) => Promise<boolean>;
   onDeleteKey: (slot: ApiKeySlot) => Promise<void>;
+  onToggleStartup: (enabled: boolean) => Promise<void>;
 }
 
 interface KeyControlProps {
@@ -119,23 +125,50 @@ function ApiKeyRow({
 }
 
 export function SettingsForm({
+  section,
   config,
   keyStatus,
+  launchOnStartup,
+  startupBusy,
   tauriAvailable,
   savingConfig,
   keyBusy,
   onSaveConfig,
   onSaveKey,
   onDeleteKey,
+  onToggleStartup,
 }: SettingsFormProps) {
   const [draft, setDraft] = useState<AppConfig>({
     ...config,
+    stt_language: config.stt_language ?? "en",
     voice_snippets: config.voice_snippets ?? [],
   });
+  const [micLevel, setMicLevel] = useState(0);
   const [vocabInput, setVocabInput] = useState("");
   const [snippetTrigger, setSnippetTrigger] = useState("");
   const [snippetReplacement, setSnippetReplacement] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!tauriAvailable || section !== "general") return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void onAudioLevel((level) => {
+      if (!disposed) setMicLevel(level);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [tauriAvailable, section]);
 
   const sttUrlError = validateEndpointUrl(draft.stt_base_url);
   const llmUrlError = validateEndpointUrl(draft.llm_base_url);
@@ -239,9 +272,18 @@ export function SettingsForm({
     });
   }
 
+  const micStatusLabel =
+    micLevel <= 0.01
+      ? "Idle — press Start Recording or hotkey to test"
+      : micLevel < 0.16
+        ? "Too quiet"
+        : "Good level";
+
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-4">
+      {section === "general" && (
+        <>
+          <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-zinc-100">
@@ -487,6 +529,102 @@ export function SettingsForm({
           </div>
         </div>
 
+        <div className="grid gap-3 border-t border-zinc-800/80 pt-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label
+              htmlFor="stt-language"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Speech Language
+            </label>
+            <select
+              id="stt-language"
+              value={draft.stt_language}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  stt_language: e.target.value as SttLanguage,
+                }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+            >
+              <option value="en">English (en)</option>
+              <option value="auto">Auto-detect (auto)</option>
+              <option value="hi">Hindi (hi)</option>
+            </select>
+            <p className="text-[11px] text-zinc-500">
+              English prevents misdetection on short or quiet clips.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                Launch on Windows Startup
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Adds or removes Startup folder shortcut.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Launch on Windows Startup"
+              checked={launchOnStartup}
+              disabled={!tauriAvailable || startupBusy}
+              onChange={(e) => void onToggleStartup(e.target.checked)}
+              className="h-4 w-4 accent-emerald-500"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1.5 border-t border-zinc-800/80 pt-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-zinc-300">Live Mic Check</span>
+            <span
+              className={
+                micLevel >= 0.16
+                  ? "text-emerald-300"
+                  : micLevel > 0.01
+                    ? "text-amber-300"
+                    : "text-zinc-500"
+              }
+            >
+              {micStatusLabel}
+            </span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full border border-zinc-800 bg-zinc-950">
+            <div
+              style={{ width: `${Math.round(micLevel * 100)}%` }}
+              className={`h-full transition-[width] duration-75 ${
+                micLevel >= 0.16 ? "bg-emerald-500" : "bg-amber-400"
+              }`}
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1 border-t border-zinc-800/80 pt-3">
+          <label
+            htmlFor="cleanup-prompt"
+            className="text-xs font-medium text-zinc-300"
+          >
+            Cleanup Prompt
+          </label>
+          <textarea
+            id="cleanup-prompt"
+            rows={4}
+            value={draft.cleanup_prompt}
+            onChange={(e) =>
+              setDraft((prev) => ({ ...prev, cleanup_prompt: e.target.value }))
+            }
+            className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs leading-5 text-zinc-100 focus:border-zinc-400 focus:outline-none"
+          />
+        </div>
+      </section>
+        </>
+      )}
+
+      {section === "dictionary" && (
+        <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-4">
         <div className="space-y-2">
           <label htmlFor="vocab-input" className="text-xs font-medium text-zinc-300">
             Personal Dictionary (Custom Vocabulary)
@@ -603,25 +741,8 @@ export function SettingsForm({
             <p className="text-[11px] text-zinc-500">No voice snippets configured.</p>
           )}
         </div>
-
-        <div className="space-y-1">
-          <label
-            htmlFor="cleanup-prompt"
-            className="text-xs font-medium text-zinc-300"
-          >
-            Cleanup Prompt
-          </label>
-          <textarea
-            id="cleanup-prompt"
-            rows={4}
-            value={draft.cleanup_prompt}
-            onChange={(e) =>
-              setDraft((prev) => ({ ...prev, cleanup_prompt: e.target.value }))
-            }
-            className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs leading-5 text-zinc-100 focus:border-zinc-400 focus:outline-none"
-          />
-        </div>
       </section>
+      )}
 
       {formError && (
         <p className="rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">

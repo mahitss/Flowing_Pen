@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v0.4.0
+
+Daily-use ergonomics upgrade adding instant cancel, faster short commands, and selectable microphones while preserving Credential Manager hygiene, in-memory audio capture, and Edit Mode isolation.
+
+### What's New
+- **`Esc` to Cancel Recording:** Temporary global `Escape` shortcut registered only while listening; stops capture, drops the in-memory audio buffer cleanly, resets `audio-level` to `0.0`, hides the pill, and skips STT/LLM requests.
+- **Short-Phrase Fast Path:** Skips the LLM cleanup call on 1–4 word Dictation phrases while still expanding voice snippets deterministically and preserving `CodeTerminal` casing (never applied in Edit Mode).
+- **Microphone Device Picker:** Lists available `cpal` input devices in Settings → **General** with persistent selection in `config.json` and graceful fallback to System Default if unplugged.
+
+### Verification
+- 25/25 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v0.3.0
 
 A major UX, organization, and understanding upgrade bringing Flowing Pen closer to a polished desktop dictation app.

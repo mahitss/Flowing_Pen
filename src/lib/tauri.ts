@@ -25,6 +25,7 @@ export interface AppConfig {
 export const PIPELINE_STATE_EVENT = "pipeline-state-changed";
 export const PIPELINE_ERROR_EVENT = "pipeline-error";
 export const AUDIO_LEVEL_EVENT = "audio-level";
+export const HISTORY_UPDATED_EVENT = "history-updated";
 
 export interface AudioLevelPayload {
   level: number;
@@ -127,6 +128,18 @@ export async function getPipelineState(): Promise<PipelineState> {
   return invoke<PipelineState>("get_pipeline_state");
 }
 
+export async function getHistory(): Promise<string[]> {
+  return invoke<string[]>("get_history");
+}
+
+export async function clearHistory(): Promise<void> {
+  return invoke<void>("clear_history");
+}
+
+export async function copyHistoryItem(index: number): Promise<void> {
+  return invoke<void>("copy_history_item", { index });
+}
+
 export async function startRecording(): Promise<void> {
   return invoke<void>("start_recording");
 }
@@ -158,5 +171,11 @@ export async function onAudioLevel(
     const raw = event.payload?.level;
     const clamped = Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0;
     handler(clamped);
+  });
+}
+
+export async function onHistoryUpdated(handler: () => void): Promise<UnlistenFn> {
+  return listen<void>(HISTORY_UPDATED_EVENT, () => {
+    handler();
   });
 }

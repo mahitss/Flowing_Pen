@@ -3,6 +3,15 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type PipelineState = "Idle" | "Recording" | "Processing";
 export type ApiKeySlot = "stt_api_key" | "llm_api_key";
+export type SttLanguage = "en" | "auto" | "hi";
+export type AppContextCategory = "CodeTerminal" | "Chat" | "EmailPro" | "General";
+
+export interface DiagnosticsSummary {
+  version: string;
+  config_path: string;
+  log_path: string;
+  recent_logs: string;
+}
 
 export interface VoiceSnippet {
   trigger: string;
@@ -16,6 +25,7 @@ export interface AppConfig {
   llm_model: string;
   hotkey: string;
   edit_mode_hotkey: string;
+  stt_language: SttLanguage;
   custom_vocabulary: string[];
   voice_snippets: VoiceSnippet[];
   cleanup_prompt: string;
@@ -24,6 +34,8 @@ export interface AppConfig {
 
 export const PIPELINE_STATE_EVENT = "pipeline-state-changed";
 export const PIPELINE_ERROR_EVENT = "pipeline-error";
+export const PIPELINE_CONTEXT_EVENT = "pipeline-context";
+export const PIPELINE_SUCCESS_EVENT = "pipeline-success";
 export const AUDIO_LEVEL_EVENT = "audio-level";
 export const HISTORY_UPDATED_EVENT = "history-updated";
 
@@ -50,6 +62,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   llm_model: GROQ_PRESET.llm_model,
   hotkey: "Ctrl+Shift+Space",
   edit_mode_hotkey: "Ctrl+Shift+E",
+  stt_language: "en",
   custom_vocabulary: [],
   voice_snippets: [],
   cleanup_prompt:
@@ -140,6 +153,22 @@ export async function copyHistoryItem(index: number): Promise<void> {
   return invoke<void>("copy_history_item", { index });
 }
 
+export async function copyTextToClipboard(text: string): Promise<void> {
+  return invoke<void>("copy_text_to_clipboard", { text });
+}
+
+export async function getDiagnosticsSummary(): Promise<DiagnosticsSummary> {
+  return invoke<DiagnosticsSummary>("get_diagnostics_summary");
+}
+
+export async function getLaunchOnStartup(): Promise<boolean> {
+  return invoke<boolean>("get_launch_on_startup");
+}
+
+export async function setLaunchOnStartup(enabled: boolean): Promise<void> {
+  return invoke<void>("set_launch_on_startup", { enabled });
+}
+
 export async function startRecording(): Promise<void> {
   return invoke<void>("start_recording");
 }
@@ -176,6 +205,20 @@ export async function onAudioLevel(
 
 export async function onHistoryUpdated(handler: () => void): Promise<UnlistenFn> {
   return listen<void>(HISTORY_UPDATED_EVENT, () => {
+    handler();
+  });
+}
+
+export async function onPipelineContext(
+  handler: (category: AppContextCategory) => void,
+): Promise<UnlistenFn> {
+  return listen<AppContextCategory>(PIPELINE_CONTEXT_EVENT, (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function onPipelineSuccess(handler: () => void): Promise<UnlistenFn> {
+  return listen<void>(PIPELINE_SUCCESS_EVENT, () => {
     handler();
   });
 }

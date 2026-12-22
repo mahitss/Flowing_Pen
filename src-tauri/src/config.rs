@@ -11,7 +11,12 @@ pub const DEFAULT_LLM_BASE_URL: &str = "https://api.groq.com/openai/v1";
 pub const DEFAULT_LLM_MODEL: &str = "llama-3.1-8b-instant";
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+Space";
 pub const DEFAULT_EDIT_MODE_HOTKEY: &str = "Ctrl+Shift+E";
+pub const DEFAULT_STT_LANGUAGE: &str = "en";
 pub const DEFAULT_MAX_RECORD_SECONDS: u64 = 120;
+
+fn default_stt_language() -> String {
+    DEFAULT_STT_LANGUAGE.to_string()
+}
 pub const MAX_ALLOWED_RECORD_SECONDS: u64 = 600;
 pub const DEFAULT_CLEANUP_PROMPT: &str =
     "Clean up the transcribed speech. Remove filler words (um, uh, like, you know), fix grammar, spelling, and punctuation, and preserve the speaker's original meaning and tone. Return only the cleaned text with no extra commentary.";
@@ -31,6 +36,8 @@ pub struct AppConfig {
     pub llm_model: String,
     pub hotkey: String,
     pub edit_mode_hotkey: String,
+    #[serde(default = "default_stt_language")]
+    pub stt_language: String,
     pub custom_vocabulary: Vec<String>,
     pub voice_snippets: Vec<Snippet>,
     pub cleanup_prompt: String,
@@ -46,6 +53,7 @@ impl Default for AppConfig {
             llm_model: DEFAULT_LLM_MODEL.to_string(),
             hotkey: DEFAULT_HOTKEY.to_string(),
             edit_mode_hotkey: DEFAULT_EDIT_MODE_HOTKEY.to_string(),
+            stt_language: default_stt_language(),
             custom_vocabulary: Vec::new(),
             voice_snippets: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
@@ -80,6 +88,15 @@ impl AppConfig {
             .eq_ignore_ascii_case(self.edit_mode_hotkey.trim())
         {
             bail!("hotkey and edit_mode_hotkey must be different shortcuts");
+        }
+        if !matches!(
+            self.stt_language.trim().to_ascii_lowercase().as_str(),
+            "en" | "auto" | "hi"
+        ) {
+            bail!(
+                "Invalid stt_language '{}'; expected 'en', 'auto', or 'hi'",
+                self.stt_language
+            );
         }
         if self.max_record_seconds == 0 || self.max_record_seconds > MAX_ALLOWED_RECORD_SECONDS {
             bail!(
@@ -207,6 +224,7 @@ mod tests {
         let created = load_or_create_config_at(&path).expect("should auto-create default config");
         assert_eq!(created, AppConfig::default());
         assert_eq!(created.edit_mode_hotkey, DEFAULT_EDIT_MODE_HOTKEY);
+        assert_eq!(created.stt_language, DEFAULT_STT_LANGUAGE);
         assert!(path.exists());
 
         let loaded = load_or_create_config_at(&path).expect("should load existing config");
@@ -215,6 +233,7 @@ mod tests {
         let mut updated = loaded.clone();
         updated.llm_base_url = "http://localhost:11434/v1".to_string();
         updated.edit_mode_hotkey = "Ctrl+Alt+E".to_string();
+        updated.stt_language = "auto".to_string();
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
         updated.voice_snippets = vec![Snippet {
             trigger: "my email".to_string(),
@@ -225,10 +244,18 @@ mod tests {
         let reloaded = load_or_create_config_at(&path).expect("should reload updated config");
         assert_eq!(reloaded, updated);
 
-        // Backwards compatibility: older config.json without edit_mode_hotkey or voice_snippets loads defaults.
+        updated.stt_language = "hi".to_string();
+        save_config_at(&path, &updated).expect("should save hi language");
+        assert_eq!(
+            load_or_create_config_at(&path).expect("reload hi").stt_language,
+            "hi"
+        );
+
+        // Backwards compatibility: older config.json without edit_mode_hotkey, stt_language, or voice_snippets loads defaults.
         fs::write(&path, r#"{"hotkey":"Ctrl+Shift+Space"}"#).expect("write legacy config");
         let legacy = load_or_create_config_at(&path).expect("should load legacy config");
         assert_eq!(legacy.edit_mode_hotkey, DEFAULT_EDIT_MODE_HOTKEY);
+        assert_eq!(legacy.stt_language, DEFAULT_STT_LANGUAGE);
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());
 

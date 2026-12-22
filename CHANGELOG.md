@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v0.9.0
+
+Differentiating safety, multilingual code-switching, and structured dictation output while preserving Credential Manager hygiene, RAM-only audio capture, `Esc` cancel, Hold-to-Talk, silent `--autostart`, per-app rules, local offline STT, and non-secret config backups.
+
+### What's New
+- **Smart Diff Guard:** Detects dropped URLs, numbers, `camelCase`, and `snake_case` identifiers after Dictation LLM cleanup; emits `"AI edited key tokens — raw saved in tray"`, logs count only (no transcript text), and adds **Copy Raw Transcript** to the tray menu.
+- **Hinglish / Code-Switch Mode:** Optional `hinglish_mode` (`"off"` | `"preserve"` | `"translate_en"`) in Settings → **General** to preserve English technical terms in Hinglish speech or translate spoken Hindi/Hinglish into crisp English prose.
+- **Structured Output Templates:** Optional `output_template` (`"plain"` | `"bullets"` | `"commit_message"` | `"pr_summary"`) applied strictly to Dictation LLM cleanup (never Edit Mode).
+
+### Verification
+- 33/33 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v0.8.0
 
 Power-user customization, offline independence, and optional mouse-driven dictation while preserving Credential Manager hygiene, in-memory audio capture, `Esc` cancel, Hold-to-Talk, silent `--autostart`, and non-secret config backups.

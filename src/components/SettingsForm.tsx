@@ -10,6 +10,8 @@ import {
   type ApiKeySlot,
   type AppConfig,
   type AppRule,
+  type HinglishMode,
+  type OutputTemplate,
   type RecordingMode,
   type SttLanguage,
 } from "../lib/tauri";
@@ -146,6 +148,8 @@ export function SettingsForm({
   const [draft, setDraft] = useState<AppConfig>({
     ...config,
     stt_language: config.stt_language ?? "en",
+    hinglish_mode: config.hinglish_mode ?? "off",
+    output_template: config.output_template ?? "plain",
     recording_mode: config.recording_mode ?? "toggle",
     fast_path_short_phrases: config.fast_path_short_phrases ?? true,
     sound_cues_enabled: config.sound_cues_enabled ?? true,
@@ -642,6 +646,61 @@ export function SettingsForm({
             </select>
             <p className="text-[11px] text-zinc-500">
               English prevents misdetection on short or quiet clips.
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="hinglish-mode"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Language / Hinglish Mode
+            </label>
+            <select
+              id="hinglish-mode"
+              value={draft.hinglish_mode}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  hinglish_mode: e.target.value as HinglishMode,
+                }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+            >
+              <option value="off">Off</option>
+              <option value="preserve">Preserve Hinglish</option>
+              <option value="translate_en">Translate Hinglish to English</option>
+            </select>
+            <p className="text-[11px] text-zinc-500">
+              Keeps technical terms, identifiers, and numbers verbatim.
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="output-template"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Output Template
+            </label>
+            <select
+              id="output-template"
+              value={draft.output_template}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  output_template: e.target.value as OutputTemplate,
+                }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+            >
+              <option value="plain">Plain Text</option>
+              <option value="bullets">Bullet Points</option>
+              <option value="commit_message">Commit Message</option>
+              <option value="pr_summary">PR Summary</option>
+            </select>
+            <p className="text-[11px] text-zinc-500">
+              Applies during Dictation LLM cleanup only (not Edit Mode).
             </p>
           </div>
 

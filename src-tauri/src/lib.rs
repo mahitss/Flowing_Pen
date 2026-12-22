@@ -45,6 +45,7 @@ pub struct AudioLevelPayload {
 const TRAY_OPEN_ID: &str = "open";
 const TRAY_TOGGLE_ID: &str = "toggle";
 const TRAY_COPY_LAST_ID: &str = "copy-last";
+const TRAY_COPY_RAW_ID: &str = "copy-raw";
 const TRAY_QUIT_ID: &str = "quit";
 const MAX_DIAGNOSTIC_LOG_BYTES: u64 = 256 * 1024;
 pub const HISTORY_CAPACITY: usize = 15;
@@ -122,6 +123,7 @@ pub struct AppState {
     pub pending_selected_text: Mutex<Option<String>>,
     pub pending_app_name: Mutex<Option<String>>,
     pub history: Mutex<HistoryBuffer>,
+    pub last_raw_transcript: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -133,6 +135,7 @@ impl AppState {
             pending_selected_text: Mutex::new(None),
             pending_app_name: Mutex::new(None),
             history: Mutex::new(HistoryBuffer::default()),
+            last_raw_transcript: Mutex::new(None),
         }
     }
 }
@@ -737,6 +740,13 @@ async fn stop_and_process_internal(
             return Err("No speech detected in recording.".to_string());
         }
 
+        {
+            let app_state = app.state::<AppState>();
+            if let Ok(mut guard) = app_state.last_raw_transcript.lock() {
+                *guard = Some(raw_transcript.clone());
+            };
+        }
+
         let is_edit_mode = selected_text
             .as_deref()
             .map(str::trim)
@@ -808,6 +818,19 @@ async fn stop_and_process_internal(
                         .map(|c| c.as_str())
                         .unwrap_or("general")
                 ));
+                if !is_edit_mode {
+                    let dropped = providers::detect_dropped_tokens(&raw_transcript, &text);
+                    if !dropped.is_empty() {
+                        log_diagnostic(&format!(
+                            "diff_guard_triggered: dropped_count={}",
+                            dropped.len()
+                        ));
+                        emit_pipeline_warning(
+                            &app,
+                            "AI edited key tokens — raw saved in tray".to_string(),
+                        );
+                    }
+                }
             }
             text
         };
@@ -1035,8 +1058,13 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
         MenuItem::with_id(app, TRAY_TOGGLE_ID, "Start/Stop Recording", true, None::<&str>)?;
     let copy_last_item =
         MenuItem::with_id(app, TRAY_COPY_LAST_ID, "Copy Last Dictation", true, None::<&str>)?;
+    let copy_raw_item =
+        MenuItem::with_id(app, TRAY_COPY_RAW_ID, "Copy Raw Transcript", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, TRAY_QUIT_ID, "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open_item, &toggle_item, &copy_last_item, &quit_item])?;
+    let menu = Menu::with_items(
+        app,
+        &[&open_item, &toggle_item, &copy_last_item, &copy_raw_item, &quit_item],
+    )?;
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
@@ -1064,6 +1092,26 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
                     },
                     None => {
                         emit_pipeline_error(app, "No dictation history available yet.".to_string());
+                    }
+                }
+            }
+            TRAY_COPY_RAW_ID => {
+                let raw = {
+                    let app_state = app.state::<AppState>();
+                    let guard = app_state.last_raw_transcript.lock().ok();
+                    guard.and_then(|r| r.clone())
+                };
+                if let Some(text) = raw {
+                    match clipboard::write_clipboard_text(&text) {
+                        Ok(()) => {
+                            log_diagnostic(&format!(
+                                "Copied raw transcript to clipboard (chars={})",
+                                text.chars().count()
+                            ));
+                        }
+                        Err(err) => {
+                            emit_pipeline_error(app, err.to_string());
+                        }
                     }
                 }
             }

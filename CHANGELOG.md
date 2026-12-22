@@ -1,5 +1,22 @@
 # Changelog
 
+## Flowing Pen v1.0.0
+
+First stable **v1.0.0** milestone release of Flowing Pen — a private, Windows-native, subscription-free voice dictation and voice-driven text-editing desktop suite.
+
+### Highlights
+- **Documentation & Release Polish:** Refreshed `README.md` with complete v1.0.0 feature highlights, download/install links, and build-from-source instructions.
+- **Stable Feature Set (v0.1.0 → v1.0.0):**
+  - Always-ready system tray daemon (close-to-tray, silent `--autostart`, single-instance guard, optional bottom-center **Floating Edge Dock Pill**).
+  - Ergonomic capture (**Hold-to-Talk** / **Toggle**, `Esc` cancel, short-phrase fast path, synthesized `cpal` audio cues, silence warning, reactive waveform pill, selectable mic with fallback).
+  - Power-user controls (custom **Per-App Formatting Rules**, **Local Offline STT** preset without API key requirement, **Edit Mode** with soft app-context hints, Personal Dictionary & Voice Snippets).
+  - Differentiators (**Smart Diff Guard** + **Copy Raw Transcript** tray action, **Hinglish / Code-Switch Mode**, **Structured Output Templates**).
+  - Zero-friction privacy (**3-Step Onboarding Wizard**, Windows Credential Manager storage, RAM-only audio & history, non-secret JSON backup/restore, in-app Diagnostics).
+
+### Verification
+- 33/33 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v0.9.0
 
 Differentiating safety, multilingual code-switching, and structured dictation output while preserving Credential Manager hygiene, RAM-only audio capture, `Esc` cancel, Hold-to-Talk, silent `--autostart`, per-app rules, local offline STT, and non-secret config backups.

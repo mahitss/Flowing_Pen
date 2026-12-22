@@ -1,5 +1,19 @@
 # Changelog
 
+## Flowing Pen v0.6.0
+
+Always-ready Windows background daemon upgrade ensuring Flowing Pen stays quietly available in the system tray across window closes, reboots, and duplicate launches.
+
+### What's New
+- **Close-to-Tray:** Closing the Settings window hides it to the system tray while keeping global hotkeys active; tray menu features **Open Settings**, **Start/Stop Recording**, **Copy Last Dictation**, and **Quit** (`app.exit(0)`).
+- **Silent Autostart (`--autostart`):** Windows Startup shortcut (`Flowing Pen.lnk`) passes `--autostart` so Flowing Pen boots invisibly into the system tray with hotkeys ready.
+- **Single-Instance Guard:** `tauri-plugin-single-instance` prevents duplicate tray icons and restores/focuses the existing Settings window on second launch.
+
+### Verification
+- 27/27 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- Verified `--autostart` boots hidden in tray (`AUTOSTART_COUNT=1`) and second launch reuses the same PID and focuses the existing Settings window.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v0.5.0
 
 Windows ergonomics and reliability upgrade adding Hold-to-Talk, soft Edit Mode app-context hints, and silence detection while preserving Credential Manager hygiene, in-memory audio capture, `Esc` cancel, and short-phrase fast path.

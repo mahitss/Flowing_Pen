@@ -4,6 +4,11 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 export type PipelineState = "Idle" | "Recording" | "Processing";
 export type ApiKeySlot = "stt_api_key" | "llm_api_key";
 
+export interface VoiceSnippet {
+  trigger: string;
+  replacement: string;
+}
+
 export interface AppConfig {
   stt_base_url: string;
   stt_model: string;
@@ -12,6 +17,7 @@ export interface AppConfig {
   hotkey: string;
   edit_mode_hotkey: string;
   custom_vocabulary: string[];
+  voice_snippets: VoiceSnippet[];
   cleanup_prompt: string;
   max_record_seconds: number;
 }
@@ -44,6 +50,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   hotkey: "Ctrl+Shift+Space",
   edit_mode_hotkey: "Ctrl+Shift+E",
   custom_vocabulary: [],
+  voice_snippets: [],
   cleanup_prompt:
     "Clean up the transcribed speech. Remove filler words (um, uh, like, you know), fix grammar, spelling, and punctuation, and preserve the speaker's original meaning and tone. Return only the cleaned text with no extra commentary.",
   max_record_seconds: 120,

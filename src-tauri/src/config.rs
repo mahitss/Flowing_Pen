@@ -17,6 +17,12 @@ pub const DEFAULT_CLEANUP_PROMPT: &str =
     "Clean up the transcribed speech. Remove filler words (um, uh, like, you know), fix grammar, spelling, and punctuation, and preserve the speaker's original meaning and tone. Return only the cleaned text with no extra commentary.";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Snippet {
+    pub trigger: String,
+    pub replacement: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct AppConfig {
     pub stt_base_url: String,
@@ -26,6 +32,7 @@ pub struct AppConfig {
     pub hotkey: String,
     pub edit_mode_hotkey: String,
     pub custom_vocabulary: Vec<String>,
+    pub voice_snippets: Vec<Snippet>,
     pub cleanup_prompt: String,
     pub max_record_seconds: u64,
 }
@@ -40,6 +47,7 @@ impl Default for AppConfig {
             hotkey: DEFAULT_HOTKEY.to_string(),
             edit_mode_hotkey: DEFAULT_EDIT_MODE_HOTKEY.to_string(),
             custom_vocabulary: Vec::new(),
+            voice_snippets: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
             max_record_seconds: DEFAULT_MAX_RECORD_SECONDS,
         }
@@ -208,15 +216,21 @@ mod tests {
         updated.llm_base_url = "http://localhost:11434/v1".to_string();
         updated.edit_mode_hotkey = "Ctrl+Alt+E".to_string();
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
+        updated.voice_snippets = vec![Snippet {
+            trigger: "my email".to_string(),
+            replacement: "user@example.com".to_string(),
+        }];
         save_config_at(&path, &updated).expect("should save updated config");
 
         let reloaded = load_or_create_config_at(&path).expect("should reload updated config");
         assert_eq!(reloaded, updated);
 
-        // Backwards compatibility: older config.json without edit_mode_hotkey loads default.
+        // Backwards compatibility: older config.json without edit_mode_hotkey or voice_snippets loads defaults.
         fs::write(&path, r#"{"hotkey":"Ctrl+Shift+Space"}"#).expect("write legacy config");
         let legacy = load_or_create_config_at(&path).expect("should load legacy config");
         assert_eq!(legacy.edit_mode_hotkey, DEFAULT_EDIT_MODE_HOTKEY);
+        assert!(legacy.custom_vocabulary.is_empty());
+        assert!(legacy.voice_snippets.is_empty());
 
         // Reject duplicate dictate and edit_mode hotkeys.
         let mut duplicate = AppConfig::default();

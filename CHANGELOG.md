@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v0.8.0
+
+Power-user customization, offline independence, and optional mouse-driven dictation while preserving Credential Manager hygiene, in-memory audio capture, `Esc` cancel, Hold-to-Talk, silent `--autostart`, and non-secret config backups.
+
+### What's New
+- **Custom Per-App Formatting Rules:** Match foreground executables case-insensitively (e.g., `Code.exe`, `Discord.exe`) to apply `no_trailing_period`, `force_lowercase`, `skip_llm_cleanup`, and soft `style_hint` overrides; automatically included in non-secret Export/Import backups.
+- **Local Offline STT Preset:** Loopback HTTP (`localhost` / `127.0.0.1` / `[::1]`) detection allows offline `whisper.cpp` / Faster-Whisper STT without a Credential Manager API key, plus a one-click **Use Local Whisper (Offline)** preset (`http://127.0.0.1:8080/v1`, `whisper-1`).
+- **Optional Floating Edge Dock Pill:** Frameless, transparent, always-on-top, non-focusable bottom-center dock trigger (left-click toggles recording; double-click / right-click opens Settings), toggleable in Settings → **General**.
+
+### Verification
+- 31/31 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v0.7.0
 
 Zero-friction first-run onboarding, subtle synthesized audio feedback, and safe non-secret config backup/restore while preserving Credential Manager hygiene, in-memory audio capture, `Esc` cancel, Hold-to-Talk, and silent `--autostart`.

@@ -4,14 +4,14 @@
 
 Built with **Tauri v2 (Rust)**, **React**, **TypeScript**, and **Tailwind CSS v4** — zero cloud lock-in, zero plaintext secrets, and zero audio written to disk.
 
-## Download v1.4.0
+## Download v1.5.0
 
-Grab the latest Windows installer from the [v1.4.0 GitHub Release](https://github.com/mahitss/Flowing_Pen/releases/tag/v1.4.0):
+Grab the latest Windows installer from the [v1.5.0 GitHub Release](https://github.com/mahitss/Flowing_Pen/releases/tag/v1.5.0):
 
-- **NSIS Setup (Recommended):** [`Flowing.Pen_1.4.0_x64-setup.exe`](https://github.com/mahitss/Flowing_Pen/releases/download/v1.4.0/Flowing.Pen_1.4.0_x64-setup.exe)
-- **MSI Installer:** [`Flowing.Pen_1.4.0_x64_en-US.msi`](https://github.com/mahitss/Flowing_Pen/releases/download/v1.4.0/Flowing.Pen_1.4.0_x64_en-US.msi)
+- **NSIS Setup (Recommended):** [`Flowing.Pen_1.5.0_x64-setup.exe`](https://github.com/mahitss/Flowing_Pen/releases/download/v1.5.0/Flowing.Pen_1.5.0_x64-setup.exe)
+- **MSI Installer:** [`Flowing.Pen_1.5.0_x64_en-US.msi`](https://github.com/mahitss/Flowing_Pen/releases/download/v1.5.0/Flowing.Pen_1.5.0_x64_en-US.msi)
 
-> **winget (Coming Soon / Submission Ready):** Standard `1.6.0` manifests for `MahitSaxena.FlowingPen` (`v1.4.0`) with verified SHA-256 checksums are ready in [`packaging/winget/`](packaging/winget/).
+> **winget (Coming Soon / Submission Ready):** Standard `1.6.0` manifests for `MahitSaxena.FlowingPen` (`v1.5.0`) with verified SHA-256 checksums are ready in [`packaging/winget/`](packaging/winget/).
 
 On first launch, the built-in **3-Step Onboarding Wizard** guides you through API key setup (Windows Credential Manager), live microphone testing, and your first dictation scratchpad.
 
@@ -22,7 +22,7 @@ On first launch, the built-in **3-Step Onboarding Wizard** guides you through AP
 3. **Selection-Aware Edit Mode:** Highlight a messy line in VS Code or Notepad, press `Ctrl+Shift+E`, say *"make this concise and polite"*, and watch it rewrite in place while keeping your clipboard intact.
 4. **Latency & Safety Check:** Open Settings → **General** to show the RAM-only **Last Dictation** card (STT/LLM/Total ms, route badge, Diff Guard, paste mode).
 
-## Features (through v1.4.0)
+## Features (through v1.5.0)
 
 ### Hardened Always-Ready Windows Daemon
 - **Close-to-Tray & Exit Guard:** Closing Settings hides to the system tray while keeping global hotkeys live; unexpected `RunEvent::ExitRequested` events are prevented unless you explicitly click **Quit** in the tray menu.
@@ -45,7 +45,8 @@ On first launch, the built-in **3-Step Onboarding Wizard** guides you through AP
 - **Opt-in Clipboard-Aware Dictation:** Toggleable `clipboard_context_enabled` (default `false`) reads RAM-only `<clipboard_context>` as read-only reference during Dictation LLM cleanup, automatically skipping empty, >4,000-char, or secret-like text (`sk-`, `gsk_`, `nvapi-`, `ghp_`, `AIza`, `Bearer `).
 - **Per-App Rules & Terminal-Safe Paste Modes:** Match foreground executables case-insensitively (`Code.exe`, `WindowsTerminal.exe`, `Discord.exe`, etc.) to set `no_trailing_period`, `force_lowercase`, `skip_llm_cleanup`, soft `style_hint`, and `paste_mode` (`ctrl_v`, `shift_insert` for terminals/PowerShell, or `copy_only`).
 - **Per-Project Dictionaries:** Named vocabulary profiles (`project_dictionaries`) with optional foreground window-title substring auto-matching (RAM-only, never logged) and a live **Project Dictionary** tray submenu.
-- **Local Offline STT Preset:** Loopback HTTP (`localhost`, `127.0.0.1`, `[::1]`) endpoints work with offline `whisper.cpp` / Faster-Whisper servers without requiring an API key in Credential Manager.
+- **One-Click Local Whisper (`whisper.cpp`) Offline STT:** Managed under `%LOCALAPPDATA%\FlowingPen\local_whisper\` — streams official Hugging Face GGML models atomically (`.part` → `.bin`) with live progress events, runs `whisper-server.exe` strictly on `127.0.0.1:<port>` (`CREATE_NO_WINDOW`) with automatic cleanup on exit, and requires no cloud API key.
+- **Local Offline STT Preset:** Loopback HTTP (`localhost`, `127.0.0.1`, `[::1]`) endpoints also work with any external offline `whisper.cpp` / Faster-Whisper server without requiring an API key in Credential Manager.
 - **Multilingual / Hinglish Code-Switch Mode:** `off`, `preserve` (Hinglish), `translate_en`, and `multilingual_preserve` (keeps primary language natural while preserving English API names, Git branches, identifiers, URLs, and numbers verbatim).
 - **Smart Diff Guard:** Flags dropped URLs, numbers, `camelCase`, and `snake_case` tokens after Dictation LLM cleanup, emits an amber warning pill, logs count only, and adds **Copy Raw Transcript** to the tray menu.
 - **Structured Output Templates:** `plain`, `bullets`, `commit_message`, and `pr_summary` (Dictation LLM cleanup only; excluded from Edit Mode).
@@ -87,7 +88,7 @@ npx tauri build
 
 Release artifacts are written to:
 - `src-tauri\target\release\flowing-pen.exe`
-- `src-tauri\target\release\bundle\msi\Flowing Pen_1.4.0_x64_en-US.msi`
-- `src-tauri\target\release\bundle\nsis\Flowing Pen_1.4.0_x64-setup.exe`
+- `src-tauri\target\release\bundle\msi\Flowing Pen_1.5.0_x64_en-US.msi`
+- `src-tauri\target\release\bundle\nsis\Flowing Pen_1.5.0_x64-setup.exe`
 
 See [docs/architecture.md](docs/architecture.md) for backend module responsibilities and IPC commands, and [CHANGELOG.md](CHANGELOG.md) for full release history.

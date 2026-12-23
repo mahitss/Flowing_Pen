@@ -2,24 +2,24 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 
 PackageIdentifier: MahitSaxena.FlowingPen
-PackageVersion: 1.4.0
+PackageVersion: 1.5.0
 InstallerLocale: en-US
 InstallModes:
   - interactive
   - silent
   - silentWithProgress
 UpgradeBehavior: install
-ReleaseDate: 2026-12-23
+ReleaseDate: 2026-12-24
 Installers:
   - Architecture: x64
     InstallerType: nullsoft
     Scope: user
-    InstallerUrl: https://github.com/mahitss/Flowing_Pen/releases/download/v1.4.0/Flowing.Pen_1.4.0_x64-setup.exe
-    InstallerSha256: E14200BE928BE2538225BF762308CB5F31FDA5F86223F178C1DE628EF819B8C3
+    InstallerUrl: https://github.com/mahitss/Flowing_Pen/releases/download/v1.5.0/Flowing.Pen_1.5.0_x64-setup.exe
+    InstallerSha256: 8BCDC939FA1AEF0457CABDD20D5B98A48469B583B77A4F559692D3142D83D6AA
   - Architecture: x64
     InstallerType: msi
     Scope: machine
-    InstallerUrl: https://github.com/mahitss/Flowing_Pen/releases/download/v1.4.0/Flowing.Pen_1.4.0_x64_en-US.msi
-    InstallerSha256: 2E5ACA611DBA27E7A687910E06364875B703EAA214EE53C7ABC60E94082C6870
+    InstallerUrl: https://github.com/mahitss/Flowing_Pen/releases/download/v1.5.0/Flowing.Pen_1.5.0_x64_en-US.msi
+    InstallerSha256: 5D5F30500766A0F8220491009A955EEE1F0221E52D6A3DA0E69E2C1AC97D2B75
 ManifestType: installer
 ManifestVersion: 1.6.0

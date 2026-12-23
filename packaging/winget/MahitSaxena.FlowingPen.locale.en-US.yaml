@@ -2,7 +2,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 
 PackageIdentifier: MahitSaxena.FlowingPen
-PackageVersion: 1.4.0
+PackageVersion: 1.5.0
 PackageLocale: en-US
 Publisher: Mahit Saxena
 PublisherUrl: https://github.com/mahitss
@@ -31,9 +31,10 @@ Tags:
   - whisper
   - windows
 ReleaseNotes: >-
-  Developer polish release adding terminal-safe paste modes per app
-  (ctrl_v, shift_insert, copy_only), a RAM-only Last-Dictation latency
-  mini-panel, and an on-demand GitHub Releases update checker.
-ReleaseNotesUrl: https://github.com/mahitss/Flowing_Pen/releases/tag/v1.4.0
+  Adds an optional, one-click Local Whisper (whisper.cpp) offline STT manager
+  running strictly on 127.0.0.1 with atomic GGML model downloads, live progress
+  events, CREATE_NO_WINDOW background execution, and zero cloud API key
+  required.
+ReleaseNotesUrl: https://github.com/mahitss/Flowing_Pen/releases/tag/v1.5.0
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0

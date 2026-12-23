@@ -4,17 +4,25 @@ import {
   LOCAL_WHISPER_PRESET,
   OLLAMA_PRESET,
   checkForUpdates,
+  downloadLocalWhisperModel,
   getLastDictationMetrics,
+  getLocalWhisperStatus,
   listInputDevices,
   onAudioLevel,
   onDictationMetrics,
+  onLocalWhisperProgress,
   setDockPillVisible,
+  startLocalWhisper,
+  stopLocalWhisper,
   validateEndpointUrl,
   type ApiKeySlot,
   type AppConfig,
   type AppRule,
   type HinglishMode,
   type LastDictationMetrics,
+  type LocalWhisperModel,
+  type LocalWhisperProgress,
+  type LocalWhisperStatus,
   type OutputTemplate,
   type PasteMode,
   type ProjectDictionary,
@@ -171,6 +179,9 @@ export function SettingsForm({
     auto_capture_selection: config.auto_capture_selection ?? true,
     auto_stop_silence_enabled: config.auto_stop_silence_enabled ?? false,
     auto_stop_silence_ms: config.auto_stop_silence_ms ?? 1800,
+    local_whisper_enabled: config.local_whisper_enabled ?? false,
+    local_whisper_model: config.local_whisper_model ?? "base.en",
+    local_whisper_port: config.local_whisper_port ?? 8178,
     app_rules: (config.app_rules ?? []).map((r) => ({
       ...r,
       paste_mode: r.paste_mode ?? "ctrl_v",
@@ -182,6 +193,10 @@ export function SettingsForm({
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [whisperStatus, setWhisperStatus] = useState<LocalWhisperStatus | null>(null);
+  const [whisperProgress, setWhisperProgress] = useState<LocalWhisperProgress | null>(null);
+  const [whisperBusy, setWhisperBusy] = useState(false);
+  const [whisperError, setWhisperError] = useState<string | null>(null);
   const [vocabInput, setVocabInput] = useState("");
   const [projDictName, setProjDictName] = useState("");
   const [projDictMatch, setProjDictMatch] = useState("");
@@ -223,6 +238,69 @@ export function SettingsForm({
       unlisten?.();
     };
   }, [tauriAvailable, section]);
+
+  useEffect(() => {
+    if (!tauriAvailable || section !== "general") return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void getLocalWhisperStatus()
+      .then((s) => {
+        if (!disposed) setWhisperStatus(s);
+      })
+      .catch(() => {});
+    void onLocalWhisperProgress((p) => {
+      if (!disposed) setWhisperProgress(p);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [tauriAvailable, section]);
+
+  async function handleDownloadWhisperModel() {
+    if (!tauriAvailable) return;
+    setWhisperBusy(true);
+    setWhisperError(null);
+    setWhisperProgress({
+      model: draft.local_whisper_model,
+      downloaded_bytes: 0,
+      total_bytes: 0,
+      percent: 0,
+    });
+    try {
+      const next = await downloadLocalWhisperModel(draft.local_whisper_model);
+      setWhisperStatus(next);
+    } catch (err) {
+      setWhisperError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setWhisperBusy(false);
+      setWhisperProgress(null);
+    }
+  }
+
+  async function handleToggleWhisperServer() {
+    if (!tauriAvailable) return;
+    setWhisperBusy(true);
+    setWhisperError(null);
+    try {
+      const next = whisperStatus?.running
+        ? await stopLocalWhisper()
+        : await startLocalWhisper();
+      setWhisperStatus(next);
+    } catch (err) {
+      setWhisperError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setWhisperBusy(false);
+    }
+  }
 
   async function handleCheckForUpdates() {
     if (!tauriAvailable) return;
@@ -608,6 +686,160 @@ export function SettingsForm({
           onSaveKey={onSaveKey}
           onDeleteKey={onDeleteKey}
         />
+
+        <div className="space-y-3 border-t border-zinc-800/80 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold text-zinc-200">
+                Local Offline STT (whisper.cpp)
+              </h3>
+              <p className="text-[11px] text-zinc-500">
+                Runs on <code className="font-mono">127.0.0.1</code> with no cloud API key required.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs text-zinc-200">
+              <input
+                type="checkbox"
+                aria-label="Use Local Whisper (Offline, No API Key)"
+                checked={draft.local_whisper_enabled}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    local_whisper_enabled: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 accent-emerald-500"
+              />
+              Use Local Whisper (Offline)
+            </label>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-[1.4fr_0.8fr]">
+            <div className="space-y-1">
+              <label htmlFor="local-whisper-model" className="text-xs font-medium text-zinc-300">
+                Model
+              </label>
+              <select
+                id="local-whisper-model"
+                value={draft.local_whisper_model}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    local_whisper_model: e.target.value as LocalWhisperModel,
+                  }))
+                }
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+              >
+                <option value="tiny.en">tiny.en (~75 MB, English fastest)</option>
+                <option value="base.en">base.en (~142 MB, English balanced)</option>
+                <option value="small.en">small.en (~466 MB, English accurate)</option>
+                <option value="base">base (~142 MB, Multilingual)</option>
+                <option value="small">small (~466 MB, Multilingual accurate)</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="local-whisper-port" className="text-xs font-medium text-zinc-300">
+                Loopback Port
+              </label>
+              <input
+                id="local-whisper-port"
+                type="number"
+                min={1024}
+                max={65535}
+                value={draft.local_whisper_port}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    local_whisper_port: Number(e.target.value),
+                  }))
+                }
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <span
+              className={`rounded-full border px-2 py-0.5 ${
+                whisperStatus?.binary_installed
+                  ? "border-emerald-500/40 bg-emerald-950/60 text-emerald-300"
+                  : "border-zinc-700 bg-zinc-950 text-zinc-400"
+              }`}
+            >
+              Binary: {whisperStatus?.binary_installed ? "Installed" : "Missing"}
+            </span>
+            <span
+              className={`rounded-full border px-2 py-0.5 ${
+                whisperStatus?.model_installed
+                  ? "border-emerald-500/40 bg-emerald-950/60 text-emerald-300"
+                  : "border-zinc-700 bg-zinc-950 text-zinc-400"
+              }`}
+            >
+              Model: {whisperStatus?.model_installed ? "Ready" : "Not Downloaded"}
+            </span>
+            <span
+              className={`rounded-full border px-2 py-0.5 ${
+                whisperStatus?.running
+                  ? "border-emerald-500/40 bg-emerald-950/60 text-emerald-300"
+                  : "border-zinc-700 bg-zinc-950 text-zinc-400"
+              }`}
+            >
+              Server: {whisperStatus?.running ? "Running" : "Stopped"}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!tauriAvailable || whisperBusy}
+              onClick={() => void handleDownloadWhisperModel()}
+              className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-45"
+            >
+              {whisperBusy && whisperProgress ? "Downloading..." : "Download Model"}
+            </button>
+            <button
+              type="button"
+              disabled={
+                !tauriAvailable ||
+                whisperBusy ||
+                (!whisperStatus?.running &&
+                  (!whisperStatus?.binary_installed || !whisperStatus?.model_installed))
+              }
+              onClick={() => void handleToggleWhisperServer()}
+              className="rounded-lg border border-emerald-600/60 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-950/50 disabled:opacity-45"
+            >
+              {whisperStatus?.running ? "Stop Server" : "Start Server"}
+            </button>
+          </div>
+
+          {whisperProgress && (
+            <div className="space-y-1">
+              <div className="flex justify-between font-mono text-[10px] text-zinc-400">
+                <span>Downloading {whisperProgress.model}...</span>
+                <span>{whisperProgress.percent}%</span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  style={{ width: `${whisperProgress.percent}%` }}
+                  className="h-full bg-emerald-500 transition-[width] duration-100"
+                />
+              </div>
+            </div>
+          )}
+
+          {whisperError && (
+            <p className="text-[11px] text-rose-300">{whisperError}</p>
+          )}
+
+          <p className="text-[11px] text-zinc-500">
+            Place <code className="font-mono text-zinc-400">whisper-server.exe</code> in{" "}
+            <code className="font-mono text-zinc-400">
+              {whisperStatus?.install_dir || "%LOCALAPPDATA%\\FlowingPen\\local_whisper\\"}
+            </code>{" "}
+            if not already installed. Save Settings after changing model or port.
+          </p>
+        </div>
       </section>
 
       <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-4">

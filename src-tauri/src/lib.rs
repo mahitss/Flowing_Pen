@@ -19,7 +19,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
@@ -31,6 +31,59 @@ pub const PIPELINE_CONTEXT_EVENT: &str = "pipeline-context";
 pub const PIPELINE_SUCCESS_EVENT: &str = "pipeline-success";
 pub const AUDIO_LEVEL_EVENT: &str = "audio-level";
 pub const HISTORY_UPDATED_EVENT: &str = "history-updated";
+pub const DICTATION_METRICS_EVENT: &str = "dictation-metrics";
+
+/// RAM-only latency and routing telemetry for the most recent dictation/edit run.
+/// Never persisted or logged; contains zero transcript text.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LastDictationMetrics {
+    pub stt_ms: u64,
+    pub llm_ms: u64,
+    pub total_ms: u64,
+    pub route: String,
+    pub diff_guard_triggered: bool,
+    pub paste_mode: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UpdateCheckResult {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub release_url: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GitHubReleaseResponse {
+    tag_name: String,
+    html_url: String,
+}
+
+/// Parses a `major.minor.patch` version string (optionally prefixed with `v`/`V`).
+fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let mut parts = trimmed.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch_part = parts.next()?;
+    let patch = patch_part
+        .split(['-', '+'])
+        .next()?
+        .parse::<u64>()
+        .ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+/// Returns `true` when `latest` is strictly newer than `current` using semver ordering.
+pub fn is_newer_version(current: &str, latest: &str) -> bool {
+    match (parse_semver(current), parse_semver(latest)) {
+        (Some(cur), Some(lat)) => lat > cur,
+        _ => false,
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DiagnosticsSummary {
@@ -130,6 +183,7 @@ pub struct AppState {
     pub pending_window_title: Mutex<Option<String>>,
     pub history: Mutex<HistoryBuffer>,
     pub last_raw_transcript: Mutex<Option<String>>,
+    pub last_metrics: Mutex<Option<LastDictationMetrics>>,
     pub user_requested_quit: AtomicBool,
 }
 
@@ -144,6 +198,7 @@ impl AppState {
             pending_window_title: Mutex::new(None),
             history: Mutex::new(HistoryBuffer::default()),
             last_raw_transcript: Mutex::new(None),
+            last_metrics: Mutex::new(None),
             user_requested_quit: AtomicBool::new(false),
         }
     }
@@ -394,6 +449,56 @@ fn copy_history_item(index: usize, state: State<'_, AppState>) -> Result<(), Str
     clipboard::write_clipboard_text(&entry).map_err(|e| e.to_string())?;
     log_diagnostic(&format!("Copied history entry (chars={})", entry.chars().count()));
     Ok(())
+}
+
+#[tauri::command]
+fn get_last_dictation_metrics(state: State<'_, AppState>) -> Option<LastDictationMetrics> {
+    state.last_metrics.lock().ok().and_then(|g| g.clone())
+}
+
+#[tauri::command]
+async fn check_for_updates() -> Result<UpdateCheckResult, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
+
+    let resp = client
+        .get("https://api.github.com/repos/mahitss/Flowing_Pen/releases/latest")
+        .header("User-Agent", "FlowingPen")
+        .send()
+        .await
+        .map_err(|e| format!("Update check failed: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("GitHub API returned HTTP {}", resp.status()));
+    }
+
+    let parsed: GitHubReleaseResponse = resp
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse release response: {e}"))?;
+
+    let latest = parsed.tag_name.trim().trim_start_matches(['v', 'V']).to_string();
+    let update_available = is_newer_version(&current, &parsed.tag_name);
+
+    Ok(UpdateCheckResult {
+        current_version: current,
+        latest_version: latest,
+        update_available,
+        release_url: parsed.html_url,
+    })
+}
+
+fn record_and_emit_metrics(app: &AppHandle, metrics: LastDictationMetrics) {
+    {
+        let app_state = app.state::<AppState>();
+        if let Ok(mut guard) = app_state.last_metrics.lock() {
+            *guard = Some(metrics.clone());
+        };
+    }
+    let _ = app.emit(DICTATION_METRICS_EVENT, metrics);
 }
 
 #[tauri::command]
@@ -803,10 +908,13 @@ async fn stop_and_process_internal(
         } else {
             secrets::get_api_key(ApiKeySlot::Stt).map_err(|e| e.to_string())?
         };
+        let pipeline_start = Instant::now();
+        let stt_start = Instant::now();
         let raw_transcript =
             providers::transcribe_audio(capture.wav_bytes, &effective_cfg, stt_key.as_deref())
                 .await
                 .map_err(|e| e.to_string())?;
+        let stt_ms = stt_start.elapsed().as_millis() as u64;
 
         log_diagnostic(&format!(
             "STT succeeded: model='{}' chars={}",
@@ -830,6 +938,16 @@ async fn stop_and_process_internal(
             .map(str::trim)
             .is_some_and(|s| !s.is_empty());
 
+        let matched_rule = if is_edit_mode {
+            None
+        } else {
+            providers::find_matching_app_rule(current_app.as_deref(), &cfg.app_rules)
+        };
+        let paste_mode = matched_rule
+            .map(|r| r.paste_mode.trim().to_ascii_lowercase())
+            .filter(|m| matches!(m.as_str(), "ctrl_v" | "shift_insert" | "copy_only"))
+            .unwrap_or_else(|| config::DEFAULT_PASTE_MODE.to_string());
+
         if !is_edit_mode {
             if let Some(expansion) =
                 providers::match_voice_macro(&raw_transcript, &cfg.voice_macros)
@@ -844,30 +962,40 @@ async fn stop_and_process_internal(
                     let _ = app.emit(HISTORY_UPDATED_EVENT, ());
 
                     let text_for_paste = expanded.clone();
-                    tauri::async_runtime::spawn_blocking(move || {
-                        clipboard::paste_and_restore(&text_for_paste)
+                    let pm = paste_mode.clone();
+                    let action_label = tauri::async_runtime::spawn_blocking(move || {
+                        clipboard::paste_with_mode(&text_for_paste, &pm)
                     })
                     .await
                     .map_err(|e| format!("Clipboard task failed: {e}"))?
                     .map_err(|e| e.to_string())?;
                     log_diagnostic("Clipboard paste & restore succeeded");
                     maybe_play_cue(&app, audio::AudioCue::Success);
-                    let _ = app.emit(PIPELINE_SUCCESS_EVENT, ());
+                    let _ = app.emit(PIPELINE_SUCCESS_EVENT, action_label);
                     if let Some(pill) = app.get_webview_window("pill") {
                         position_pill_bottom_center(&app);
                         let _ = pill.show();
                     }
                 }
+                record_and_emit_metrics(
+                    &app,
+                    LastDictationMetrics {
+                        stt_ms,
+                        llm_ms: 0,
+                        total_ms: pipeline_start.elapsed().as_millis() as u64,
+                        route: "voice_macro".to_string(),
+                        diff_guard_triggered: false,
+                        paste_mode,
+                    },
+                );
                 return Ok::<Option<String>, String>(Some(expanded));
             }
         }
 
-        let matched_rule = if is_edit_mode {
-            None
-        } else {
-            providers::find_matching_app_rule(current_app.as_deref(), &cfg.app_rules)
-        };
         let skip_llm_by_rule = matched_rule.is_some_and(|r| r.skip_llm_cleanup);
+        let mut llm_ms = 0u64;
+        let mut diff_guard_triggered = false;
+        let route: String;
 
         let raw_final_text = if skip_llm_by_rule
             || providers::should_use_short_phrase_fast_path(
@@ -876,6 +1004,7 @@ async fn stop_and_process_internal(
                 cfg.fast_path_short_phrases,
             )
         {
+            route = "fast_path".to_string();
             let trimmed = raw_transcript.trim();
             let expanded = providers::apply_voice_snippets(trimmed, &cfg.voice_snippets);
             let words = trimmed.split_whitespace().count();
@@ -891,6 +1020,11 @@ async fn stop_and_process_internal(
             ));
             expanded
         } else {
+            route = if is_edit_mode {
+                "edit_mode".to_string()
+            } else {
+                "llm".to_string()
+            };
             let clipboard_ctx = if !is_edit_mode && cfg.clipboard_context_enabled {
                 clipboard::snapshot_clipboard_text()
                     .and_then(|t| providers::sanitize_clipboard_context(&t))
@@ -898,6 +1032,7 @@ async fn stop_and_process_internal(
                 None
             };
             let llm_key = secrets::get_api_key(ApiKeySlot::Llm).map_err(|e| e.to_string())?;
+            let llm_start = Instant::now();
             let llm_result = providers::cleanup_transcript_with_rule_and_clipboard(
                 &raw_transcript,
                 selected_text.as_deref(),
@@ -909,6 +1044,7 @@ async fn stop_and_process_internal(
             )
             .await
             .map_err(|e| e.to_string());
+            llm_ms = llm_start.elapsed().as_millis() as u64;
 
             let llm_err_note = llm_result.as_ref().err().cloned();
             let (text, used_fallback) = resolve_dictation_output(
@@ -938,6 +1074,7 @@ async fn stop_and_process_internal(
                 if !is_edit_mode {
                     let dropped = providers::detect_dropped_tokens(&raw_transcript, &text);
                     if !dropped.is_empty() {
+                        diff_guard_triggered = true;
                         log_diagnostic(&format!(
                             "diff_guard_triggered: dropped_count={}",
                             dropped.len()
@@ -968,20 +1105,33 @@ async fn stop_and_process_internal(
 
         let text_for_paste = final_text.clone();
         if !text_for_paste.is_empty() {
-            tauri::async_runtime::spawn_blocking(move || {
-                clipboard::paste_and_restore(&text_for_paste)
+            let pm = paste_mode.clone();
+            let action_label = tauri::async_runtime::spawn_blocking(move || {
+                clipboard::paste_with_mode(&text_for_paste, &pm)
             })
             .await
             .map_err(|e| format!("Clipboard task failed: {e}"))?
             .map_err(|e| e.to_string())?;
             log_diagnostic("Clipboard paste & restore succeeded");
             maybe_play_cue(&app, audio::AudioCue::Success);
-            let _ = app.emit(PIPELINE_SUCCESS_EVENT, ());
+            let _ = app.emit(PIPELINE_SUCCESS_EVENT, action_label);
             if let Some(pill) = app.get_webview_window("pill") {
                 position_pill_bottom_center(&app);
                 let _ = pill.show();
             }
         }
+
+        record_and_emit_metrics(
+            &app,
+            LastDictationMetrics {
+                stt_ms,
+                llm_ms,
+                total_ms: pipeline_start.elapsed().as_millis() as u64,
+                route,
+                diff_guard_triggered,
+                paste_mode,
+            },
+        );
 
         Ok::<Option<String>, String>(Some(final_text))
     }
@@ -1444,6 +1594,8 @@ pub fn run() {
             clear_history,
             copy_history_item,
             copy_text_to_clipboard,
+            get_last_dictation_metrics,
+            check_for_updates,
             get_diagnostics_summary,
             get_launch_on_startup,
             set_launch_on_startup,
@@ -1553,5 +1705,18 @@ mod tests {
             "flowing-pen.exe",
             "--other",
         ]));
+    }
+
+    #[test]
+    fn is_newer_version_compares_semver_safely() {
+        assert!(is_newer_version("1.3.0", "1.3.1"));
+        assert!(is_newer_version("1.3.0", "v1.4.0"));
+        assert!(is_newer_version("v1.3.0", "V2.0.0"));
+        assert!(!is_newer_version("1.3.0", "1.3.0"));
+        assert!(!is_newer_version("1.3.0", "v1.3.0"));
+        assert!(!is_newer_version("1.4.0", "1.3.9"));
+        assert!(!is_newer_version("1.3.0", "invalid"));
+        assert!(!is_newer_version("1.3.0", "1.3"));
+        assert!(!is_newer_version("", "1.4.0"));
     }
 }

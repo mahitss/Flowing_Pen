@@ -3,18 +3,24 @@ import {
   GROQ_PRESET,
   LOCAL_WHISPER_PRESET,
   OLLAMA_PRESET,
+  checkForUpdates,
+  getLastDictationMetrics,
   listInputDevices,
   onAudioLevel,
+  onDictationMetrics,
   setDockPillVisible,
   validateEndpointUrl,
   type ApiKeySlot,
   type AppConfig,
   type AppRule,
   type HinglishMode,
+  type LastDictationMetrics,
   type OutputTemplate,
+  type PasteMode,
   type ProjectDictionary,
   type RecordingMode,
   type SttLanguage,
+  type UpdateCheckResult,
   type VoiceMacro,
 } from "../lib/tauri";
 
@@ -165,10 +171,17 @@ export function SettingsForm({
     auto_capture_selection: config.auto_capture_selection ?? true,
     auto_stop_silence_enabled: config.auto_stop_silence_enabled ?? false,
     auto_stop_silence_ms: config.auto_stop_silence_ms ?? 1800,
-    app_rules: config.app_rules ?? [],
+    app_rules: (config.app_rules ?? []).map((r) => ({
+      ...r,
+      paste_mode: r.paste_mode ?? "ctrl_v",
+    })),
   });
   const [inputDevices, setInputDevices] = useState<string[]>([]);
   const [micLevel, setMicLevel] = useState(0);
+  const [lastMetrics, setLastMetrics] = useState<LastDictationMetrics | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [vocabInput, setVocabInput] = useState("");
   const [projDictName, setProjDictName] = useState("");
   const [projDictMatch, setProjDictMatch] = useState("");
@@ -182,7 +195,48 @@ export function SettingsForm({
   const [ruleLowercase, setRuleLowercase] = useState(false);
   const [ruleSkipLlm, setRuleSkipLlm] = useState(false);
   const [ruleStyleHint, setRuleStyleHint] = useState("");
+  const [rulePasteMode, setRulePasteMode] = useState<PasteMode>("ctrl_v");
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!tauriAvailable || section !== "general") return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void getLastDictationMetrics()
+      .then((m) => {
+        if (!disposed) setLastMetrics(m);
+      })
+      .catch(() => {});
+    void onDictationMetrics((m) => {
+      if (!disposed) setLastMetrics(m);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [tauriAvailable, section]);
+
+  async function handleCheckForUpdates() {
+    if (!tauriAvailable) return;
+    setCheckingUpdate(true);
+    setUpdateError(null);
+    try {
+      const res = await checkForUpdates();
+      setUpdateInfo(res);
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }
 
   useEffect(() => {
     if (!tauriAvailable || section !== "general") return;
@@ -310,6 +364,7 @@ export function SettingsForm({
       force_lowercase: ruleLowercase,
       skip_llm_cleanup: ruleSkipLlm,
       style_hint: ruleStyleHint.trim() ? ruleStyleHint.trim() : null,
+      paste_mode: rulePasteMode,
     };
     setDraft((prev) => ({
       ...prev,
@@ -325,6 +380,16 @@ export function SettingsForm({
     setRuleLowercase(false);
     setRuleSkipLlm(false);
     setRuleStyleHint("");
+    setRulePasteMode("ctrl_v");
+  }
+
+  function updateAppRulePasteMode(exe_name: string, paste_mode: PasteMode) {
+    setDraft((prev) => ({
+      ...prev,
+      app_rules: prev.app_rules.map((r) =>
+        r.exe_name === exe_name ? { ...r, paste_mode } : r,
+      ),
+    }));
   }
 
   function toggleAppRuleFlag(
@@ -1069,6 +1134,89 @@ export function SettingsForm({
           </div>
         </div>
 
+        <div className="grid gap-3 border-t border-zinc-800/80 pt-3 sm:grid-cols-2">
+          <div className="space-y-1.5 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-zinc-200">Last Dictation</span>
+              {lastMetrics && (
+                <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                  {lastMetrics.route}
+                </span>
+              )}
+            </div>
+            {lastMetrics ? (
+              <div className="space-y-1 font-mono text-[11px] text-zinc-400">
+                <p>
+                  STT <span className="text-zinc-100">{lastMetrics.stt_ms}ms</span>{" "}
+                  &middot; LLM <span className="text-zinc-100">{lastMetrics.llm_ms}ms</span>{" "}
+                  &middot; Total <span className="text-zinc-100">{lastMetrics.total_ms}ms</span>
+                </p>
+                <p>
+                  Paste: <span className="text-zinc-200">{lastMetrics.paste_mode}</span>{" "}
+                  &middot; Diff Guard:{" "}
+                  <span
+                    className={
+                      lastMetrics.diff_guard_triggered
+                        ? "text-amber-300"
+                        : "text-emerald-300"
+                    }
+                  >
+                    {lastMetrics.diff_guard_triggered ? "Triggered" : "OK"}
+                  </span>
+                </p>
+              </div>
+            ) : (
+              <p className="text-[11px] text-zinc-500">
+                No runs recorded yet in this session (RAM-only).
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-medium text-zinc-200">Updates</p>
+                <p className="text-[11px] text-zinc-500">
+                  On-demand check against GitHub Releases.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={!tauriAvailable || checkingUpdate}
+                onClick={() => void handleCheckForUpdates()}
+                className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                {checkingUpdate ? "Checking..." : "Check for Updates"}
+              </button>
+            </div>
+            {updateError && (
+              <p className="text-[11px] text-rose-300">{updateError}</p>
+            )}
+            {updateInfo && !updateError && (
+              <p className="text-[11px] text-zinc-300">
+                {updateInfo.update_available ? (
+                  <>
+                    Update available:{" "}
+                    <a
+                      href={updateInfo.release_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-emerald-300 underline hover:text-emerald-200"
+                    >
+                      v{updateInfo.latest_version}
+                    </a>{" "}
+                    (current v{updateInfo.current_version})
+                  </>
+                ) : (
+                  <span className="text-emerald-300">
+                    Up to date (v{updateInfo.current_version})
+                  </span>
+                )}
+              </p>
+            )}
+          </div>
+        </div>
+
         <div className="space-y-1 border-t border-zinc-800/80 pt-3">
           <label
             htmlFor="cleanup-prompt"
@@ -1305,7 +1453,7 @@ export function SettingsForm({
               Add Rule
             </button>
           </div>
-          <div className="flex flex-wrap gap-4 text-[11px] text-zinc-300">
+          <div className="flex flex-wrap items-center gap-4 text-[11px] text-zinc-300">
             <label className="inline-flex items-center gap-1.5">
               <input
                 type="checkbox"
@@ -1333,6 +1481,18 @@ export function SettingsForm({
               />
               Skip LLM cleanup
             </label>
+            <label className="inline-flex items-center gap-1.5">
+              <span>Paste Mode:</span>
+              <select
+                value={rulePasteMode}
+                onChange={(e) => setRulePasteMode(e.target.value as PasteMode)}
+                className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-100 focus:border-zinc-400 focus:outline-none"
+              >
+                <option value="ctrl_v">Ctrl+V</option>
+                <option value="shift_insert">Shift+Insert (Terminal)</option>
+                <option value="copy_only">Copy Only</option>
+              </select>
+            </label>
           </div>
 
           {draft.app_rules.length > 0 ? (
@@ -1354,7 +1514,7 @@ export function SettingsForm({
                       Remove
                     </button>
                   </div>
-                  <div className="flex flex-wrap gap-3 text-[11px] text-zinc-400">
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
                     <label className="inline-flex items-center gap-1">
                       <input
                         type="checkbox"
@@ -1387,6 +1547,23 @@ export function SettingsForm({
                         className="accent-emerald-500"
                       />
                       Skip LLM
+                    </label>
+                    <label className="inline-flex items-center gap-1">
+                      <span>Paste:</span>
+                      <select
+                        value={rule.paste_mode ?? "ctrl_v"}
+                        onChange={(e) =>
+                          updateAppRulePasteMode(
+                            rule.exe_name,
+                            e.target.value as PasteMode,
+                          )
+                        }
+                        className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-200 focus:border-zinc-400 focus:outline-none"
+                      >
+                        <option value="ctrl_v">Ctrl+V</option>
+                        <option value="shift_insert">Shift+Insert</option>
+                        <option value="copy_only">Copy Only</option>
+                      </select>
                     </label>
                   </div>
                   {rule.style_hint && (

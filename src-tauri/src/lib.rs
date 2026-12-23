@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem, Submenu};
@@ -129,6 +130,7 @@ pub struct AppState {
     pub pending_window_title: Mutex<Option<String>>,
     pub history: Mutex<HistoryBuffer>,
     pub last_raw_transcript: Mutex<Option<String>>,
+    pub user_requested_quit: AtomicBool,
 }
 
 impl AppState {
@@ -142,6 +144,7 @@ impl AppState {
             pending_window_title: Mutex::new(None),
             history: Mutex::new(HistoryBuffer::default()),
             last_raw_transcript: Mutex::new(None),
+            user_requested_quit: AtomicBool::new(false),
         }
     }
 }
@@ -316,8 +319,19 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
         .map_err(|e| format!("Failed to schedule hotkey update on main thread: {e}"))?;
 
     match rx.recv() {
-        Ok(Ok(())) => {}
-        Ok(Err(err)) => return Err(err),
+        Ok(Ok(())) => {
+            log_diagnostic(&format!(
+                "hotkey_reregistered: dictate='{}' edit='{}'",
+                new_config.hotkey, new_config.edit_mode_hotkey
+            ));
+        }
+        Ok(Err(err)) => {
+            log_diagnostic(&format!(
+                "hotkey_reregister_failed: dictate='{}' edit='{}' err={err} (previous hotkeys restored)",
+                new_config.hotkey, new_config.edit_mode_hotkey
+            ));
+            return Err(err);
+        }
         Err(_) => return Err("Main thread dropped hotkey update channel".to_string()),
     }
 
@@ -1242,7 +1256,12 @@ fn setup_tray(app: &mut tauri::App, initial_config: &AppConfig) -> tauri::Result
                         }
                     }
                 }
-                TRAY_QUIT_ID => app.exit(0),
+                TRAY_QUIT_ID => {
+                    let app_state = app.state::<AppState>();
+                    app_state.user_requested_quit.store(true, Ordering::SeqCst);
+                    log_diagnostic("tray_quit_requested");
+                    app.exit(0);
+                }
                 _ => {}
             }
         })
@@ -1282,8 +1301,13 @@ pub fn run() {
     let tray_config = initial_config.clone();
     let start_hidden = should_start_hidden_from_args(std::env::args());
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if should_start_hidden_from_args(args) {
+                log_diagnostic("single_instance_ignored_autostart");
+                return;
+            }
+            log_diagnostic("single_instance_focus_existing");
             show_main_window(app);
         }))
         .manage(AppState::new(initial_config))
@@ -1292,6 +1316,7 @@ pub fn run() {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
+                    log_diagnostic("main_window_hidden_to_tray");
                 }
             }
         })
@@ -1310,14 +1335,25 @@ pub fn run() {
             let dictate_handle = app.handle().clone();
             let edit_handle = app.handle().clone();
             let cancel_handle = app.handle().clone();
-            if let Err(err) = hotkey::register_hotkeys(
+            match hotkey::register_hotkeys(
                 &initial_hotkey,
                 &initial_edit_hotkey,
                 move |key_state| handle_hotkey_event(dictate_handle.clone(), key_state),
                 move |key_state| handle_edit_mode_event(edit_handle.clone(), key_state),
                 move || cancel_recording_via_esc(&cancel_handle),
             ) {
-                emit_pipeline_error(app.handle(), err.to_string());
+                Ok(()) => {
+                    log_diagnostic(&format!(
+                        "hotkey_registered: dictate='{initial_hotkey}' edit='{initial_edit_hotkey}'"
+                    ));
+                }
+                Err(err) => {
+                    let msg = format!(
+                        "Hotkey registration failed (dictate='{initial_hotkey}', edit='{initial_edit_hotkey}'): {err}"
+                    );
+                    log_diagnostic(&format!("hotkey_registration_failed: {msg}"));
+                    emit_pipeline_error(app.handle(), msg);
+                }
             }
             Ok(())
         })
@@ -1344,8 +1380,21 @@ pub fn run() {
             start_recording,
             stop_and_process,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::ExitRequested { api, .. } = event {
+            let allow_exit = app_handle
+                .state::<AppState>()
+                .user_requested_quit
+                .load(Ordering::SeqCst);
+            if !allow_exit {
+                api.prevent_exit();
+                log_diagnostic("prevented_unexpected_exit");
+            }
+        }
+    });
 }
 
 #[cfg(test)]

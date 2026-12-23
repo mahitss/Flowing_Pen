@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v1.4.0
+
+Developer polish release adding terminal-safe paste modes per app, a RAM-only latency mini-panel, and an on-demand GitHub Releases update checker while preserving Credential Manager hygiene, RAM-only audio/history, and all existing dictation/edit features.
+
+### What's New
+- **Terminal-Safe Paste Modes per App:** Added `paste_mode` (`"ctrl_v"` default, `"shift_insert"` for terminals/PowerShell, `"copy_only"` for sensitive apps) to `AppRule`, with dynamic `✓ Copied` / `✓ Pasted` feedback in `StatusPill.tsx`.
+- **Last-Dictation Latency Mini-Panel (RAM-Only):** Tracks `stt_ms`, `llm_ms`, `total_ms`, `route`, `diff_guard_triggered`, and `paste_mode` in RAM (no transcript text stored/logged), exposed via `get_last_dictation_metrics` and `dictation-metrics`.
+- **On-Demand In-App Update Checker:** Queries GitHub Releases (`User-Agent: FlowingPen`, 8s timeout) with `is_newer_version()` semver comparison and shows up-to-date status or a release link in Settings → **General**.
+
+### Verification
+- 38/38 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v1.3.0
 
 Adds hands-free Toggle-mode silence auto-stop (VAD) and smoother throttled live pill feedback while preserving Credential Manager hygiene, RAM-only audio/history, `Esc` cancel, Hold-to-Talk, silent `--autostart`, exit guard, hotkey logging, per-app rules, Smart Diff Guard, Multilingual Preserve, Project Dictionaries, Selection-Aware Edit Mode, Voice Macros, Clipboard Context, and non-secret config backups.

@@ -62,6 +62,8 @@ export interface AppConfig {
   voice_macros: VoiceMacro[];
   clipboard_context_enabled: boolean;
   auto_capture_selection: boolean;
+  auto_stop_silence_enabled: boolean;
+  auto_stop_silence_ms: number;
   app_rules: AppRule[];
   cleanup_prompt: string;
   max_record_seconds: number;
@@ -118,6 +120,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   voice_macros: [],
   clipboard_context_enabled: false,
   auto_capture_selection: true,
+  auto_stop_silence_enabled: false,
+  auto_stop_silence_ms: 1800,
   app_rules: [],
   cleanup_prompt:
     "Clean up the transcribed speech. Remove filler words (um, uh, like, you know), fix grammar, spelling, and punctuation, and preserve the speaker's original meaning and tone. Return only the cleaned text with no extra commentary.",

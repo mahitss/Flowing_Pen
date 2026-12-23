@@ -16,9 +16,21 @@ pub const DEFAULT_RECORDING_MODE: &str = "toggle";
 pub const DEFAULT_HINGLISH_MODE: &str = "off";
 pub const DEFAULT_OUTPUT_TEMPLATE: &str = "plain";
 pub const DEFAULT_MAX_RECORD_SECONDS: u64 = 120;
+pub const DEFAULT_AUTO_STOP_SILENCE_MS: u64 = 1800;
+pub const MIN_AUTO_STOP_SILENCE_MS: u64 = 800;
+pub const MAX_AUTO_STOP_SILENCE_MS: u64 = 5000;
 
 fn default_true() -> bool {
     true
+}
+
+fn default_auto_stop_silence_ms() -> u64 {
+    DEFAULT_AUTO_STOP_SILENCE_MS
+}
+
+/// Clamps the Toggle-mode silence auto-stop timeout into `800..=5000` ms.
+pub fn clamp_auto_stop_silence_ms(ms: u64) -> u64 {
+    ms.clamp(MIN_AUTO_STOP_SILENCE_MS, MAX_AUTO_STOP_SILENCE_MS)
 }
 
 fn default_stt_language() -> String {
@@ -112,6 +124,10 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub auto_capture_selection: bool,
     #[serde(default)]
+    pub auto_stop_silence_enabled: bool,
+    #[serde(default = "default_auto_stop_silence_ms")]
+    pub auto_stop_silence_ms: u64,
+    #[serde(default)]
     pub app_rules: Vec<AppRule>,
     pub cleanup_prompt: String,
     pub max_record_seconds: u64,
@@ -141,6 +157,8 @@ impl Default for AppConfig {
             voice_macros: Vec::new(),
             clipboard_context_enabled: false,
             auto_capture_selection: true,
+            auto_stop_silence_enabled: false,
+            auto_stop_silence_ms: DEFAULT_AUTO_STOP_SILENCE_MS,
             app_rules: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
             max_record_seconds: DEFAULT_MAX_RECORD_SECONDS,
@@ -273,8 +291,9 @@ pub fn load_or_create_config_at(path: &Path) -> Result<AppConfig> {
 
     let contents = fs::read_to_string(path)
         .with_context(|| format!("Failed to read config file at {}", path.display()))?;
-    let cfg: AppConfig = serde_json::from_str(&contents)
+    let mut cfg: AppConfig = serde_json::from_str(&contents)
         .with_context(|| format!("Failed to parse config file at {}", path.display()))?;
+    cfg.auto_stop_silence_ms = clamp_auto_stop_silence_ms(cfg.auto_stop_silence_ms);
     cfg.validate()?;
     Ok(cfg)
 }
@@ -335,20 +354,23 @@ pub fn parse_and_validate_backup_json(json: &str) -> Result<AppConfig> {
     if contains_secret_key_names(&value) {
         bail!("Config backup rejected: secret or API key fields are not allowed");
     }
-    let cfg: AppConfig =
+    let mut cfg: AppConfig =
         serde_json::from_value(value).context("Backup JSON does not match AppConfig schema")?;
+    cfg.auto_stop_silence_ms = clamp_auto_stop_silence_ms(cfg.auto_stop_silence_ms);
     cfg.validate()?;
     Ok(cfg)
 }
 
 /// Validates and persists `config.json` to an explicit path.
 pub fn save_config_at(path: &Path, cfg: &AppConfig) -> Result<()> {
-    cfg.validate()?;
+    let mut normalized = cfg.clone();
+    normalized.auto_stop_silence_ms = clamp_auto_stop_silence_ms(normalized.auto_stop_silence_ms);
+    normalized.validate()?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("Failed to create config directory {}", parent.display()))?;
     }
-    let json = serde_json::to_string_pretty(cfg).context("Failed to serialize config JSON")?;
+    let json = serde_json::to_string_pretty(&normalized).context("Failed to serialize config JSON")?;
     fs::write(path, json)
         .with_context(|| format!("Failed to write config file at {}", path.display()))?;
     Ok(())
@@ -406,6 +428,8 @@ mod tests {
         assert!(created.voice_macros.is_empty());
         assert!(!created.clipboard_context_enabled);
         assert!(created.auto_capture_selection);
+        assert!(!created.auto_stop_silence_enabled);
+        assert_eq!(created.auto_stop_silence_ms, DEFAULT_AUTO_STOP_SILENCE_MS);
         assert_eq!(created.input_device_name, None);
         assert!(path.exists());
 
@@ -440,6 +464,8 @@ mod tests {
         }];
         updated.clipboard_context_enabled = true;
         updated.auto_capture_selection = false;
+        updated.auto_stop_silence_enabled = true;
+        updated.auto_stop_silence_ms = 2400;
         updated.app_rules = vec![AppRule {
             exe_name: "Code.exe".to_string(),
             no_trailing_period: true,
@@ -466,7 +492,23 @@ mod tests {
         assert_eq!(reloaded.voice_macros[0].trigger, "my github");
         assert!(reloaded.clipboard_context_enabled);
         assert!(!reloaded.auto_capture_selection);
+        assert!(reloaded.auto_stop_silence_enabled);
+        assert_eq!(reloaded.auto_stop_silence_ms, 2400);
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
+
+        // Out-of-range auto_stop_silence_ms is clamped into 800..=5000.
+        updated.auto_stop_silence_ms = 100;
+        save_config_at(&path, &updated).expect("clamp low");
+        assert_eq!(
+            load_or_create_config_at(&path).expect("reload low").auto_stop_silence_ms,
+            MIN_AUTO_STOP_SILENCE_MS
+        );
+        updated.auto_stop_silence_ms = 99_999;
+        save_config_at(&path, &updated).expect("clamp high");
+        assert_eq!(
+            load_or_create_config_at(&path).expect("reload high").auto_stop_silence_ms,
+            MAX_AUTO_STOP_SILENCE_MS
+        );
 
         updated.stt_language = "hi".to_string();
         updated.hinglish_mode = "multilingual_preserve".to_string();
@@ -494,6 +536,8 @@ mod tests {
         assert!(legacy.voice_macros.is_empty());
         assert!(!legacy.clipboard_context_enabled);
         assert!(legacy.auto_capture_selection);
+        assert!(!legacy.auto_stop_silence_enabled);
+        assert_eq!(legacy.auto_stop_silence_ms, DEFAULT_AUTO_STOP_SILENCE_MS);
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());

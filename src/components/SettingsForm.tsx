@@ -163,6 +163,8 @@ export function SettingsForm({
     voice_macros: config.voice_macros ?? [],
     clipboard_context_enabled: config.clipboard_context_enabled ?? false,
     auto_capture_selection: config.auto_capture_selection ?? true,
+    auto_stop_silence_enabled: config.auto_stop_silence_enabled ?? false,
+    auto_stop_silence_ms: config.auto_stop_silence_ms ?? 1800,
     app_rules: config.app_rules ?? [],
   });
   const [inputDevices, setInputDevices] = useState<string[]>([]);
@@ -896,6 +898,57 @@ export function SettingsForm({
               }
               className="h-4 w-4 accent-emerald-500"
             />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                Auto-Stop on Silence (Toggle Mode)
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Stops after speaking pauses (ignored in Hold-to-Talk).
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Auto-Stop on Silence (Toggle Mode)"
+              checked={draft.auto_stop_silence_enabled}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  auto_stop_silence_enabled: e.target.checked,
+                }))
+              }
+              className="h-4 w-4 accent-emerald-500"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="auto-stop-ms"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Silence Timeout (ms)
+            </label>
+            <input
+              id="auto-stop-ms"
+              type="number"
+              min={800}
+              max={5000}
+              step={100}
+              disabled={!draft.auto_stop_silence_enabled}
+              value={draft.auto_stop_silence_ms}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  auto_stop_silence_ms: Number(e.target.value),
+                }))
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
+            />
+            <p className="text-[11px] text-zinc-500">
+              Range: 800&ndash;5000 ms (default 1800 ms).
+            </p>
           </div>
 
           <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2">

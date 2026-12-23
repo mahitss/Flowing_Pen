@@ -344,8 +344,11 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
         .config
         .lock()
         .map_err(|_| "Config state lock poisoned".to_string())?;
-    *guard = new_config.clone();
-    Ok(new_config)
+    let mut normalized = new_config;
+    normalized.auto_stop_silence_ms =
+        config::clamp_auto_stop_silence_ms(normalized.auto_stop_silence_ms);
+    *guard = normalized.clone();
+    Ok(normalized)
 }
 
 #[tauri::command]
@@ -560,7 +563,7 @@ fn start_recording(app: AppHandle) -> Result<(), String> {
 fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> Result<(), String> {
     let app_state = app.state::<AppState>();
 
-    let (max_record_seconds, preferred_device) = {
+    let (max_record_seconds, preferred_device, vad_silence_ms) = {
         let current = *app_state
             .pipeline_state
             .lock()
@@ -572,7 +575,13 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
             .config
             .lock()
             .map_err(|_| "Config state lock poisoned".to_string())?;
-        (cfg.max_record_seconds, cfg.input_device_name.clone())
+        let is_hold = cfg.recording_mode.trim().eq_ignore_ascii_case("hold");
+        let vad_ms = if cfg.auto_stop_silence_enabled && !is_hold {
+            Some(config::clamp_auto_stop_silence_ms(cfg.auto_stop_silence_ms))
+        } else {
+            None
+        };
+        (cfg.max_record_seconds, cfg.input_device_name.clone(), vad_ms)
     };
 
     let app_name = detect_foreground_process().filter(|n| !n.eq_ignore_ascii_case("flowing-pen.exe"));
@@ -587,11 +596,25 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
         .unwrap_or(app_context::AppCategory::General);
     let _ = app.emit(PIPELINE_CONTEXT_EVENT, format!("{start_category:?}"));
     let app_for_levels = app.clone();
-    let recorder = AudioRecorder::start_with_device_and_level_callback(
+    let app_for_vad = app.clone();
+    let recorder = AudioRecorder::start_with_options(
         max_record_seconds,
         preferred_device,
+        vad_silence_ms,
         move |level| {
             let _ = app_for_levels.emit(AUDIO_LEVEL_EVENT, AudioLevelPayload { level });
+        },
+        move || {
+            let app_clone = app_for_vad.clone();
+            tauri::async_runtime::spawn(async move {
+                if current_pipeline_state(&app_clone) != Some(PipelineState::Recording) {
+                    return;
+                }
+                log_diagnostic("vad_auto_stop_triggered");
+                if let Err(err) = stop_and_process_internal(app_clone.clone(), None).await {
+                    emit_pipeline_error(&app_clone, err);
+                }
+            });
         },
     )
     .map_err(|e| e.to_string())?;

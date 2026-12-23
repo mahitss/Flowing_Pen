@@ -282,11 +282,11 @@ export default function App() {
               Flowing Pen
             </h1>
             <p className="text-xs text-zinc-400">
-              Private voice dictation &amp; edit engine &middot; v1.1.1
+              Private voice dictation &amp; edit engine &middot; v1.2.0
             </p>
           </div>
           <span className="font-mono text-[11px] text-zinc-500">
-            M015.2 &middot; Local / BYOK
+            M016.1 &middot; Local / BYOK
           </span>
         </header>
 

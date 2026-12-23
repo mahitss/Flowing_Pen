@@ -29,6 +29,7 @@ export function StatusPill() {
   const [contextCategory, setContextCategory] =
     useState<AppContextCategory>("General");
   const [showSuccess, setShowSuccess] = useState(false);
+  const [successLabel, setSuccessLabel] = useState("Pasted");
   const [bars, setBars] = useState<number[]>(IDLE_BARS);
 
   useEffect(() => {
@@ -117,11 +118,12 @@ export function StatusPill() {
           onPipelineContext((category) => {
             if (!disposed) setContextCategory(category);
           }),
-          onPipelineSuccess(() => {
+          onPipelineSuccess((label) => {
             if (disposed) return;
             setBars(IDLE_BARS);
             setErrorText(null);
             setWarningText(null);
+            setSuccessLabel(label || "Pasted");
             setShowSuccess(true);
             if (successTimer !== null) {
               window.clearTimeout(successTimer);
@@ -209,7 +211,7 @@ export function StatusPill() {
           <span aria-hidden="true" className="text-emerald-400">
             &#10003;
           </span>
-          <span>Pasted</span>
+          <span>{successLabel}</span>
         </div>
       </div>
     );

@@ -32,12 +32,31 @@ export interface ProjectDictionary {
   terms: string[];
 }
 
+export type PasteMode = "ctrl_v" | "shift_insert" | "copy_only";
+
 export interface AppRule {
   exe_name: string;
   no_trailing_period: boolean;
   force_lowercase: boolean;
   skip_llm_cleanup: boolean;
   style_hint: string | null;
+  paste_mode: PasteMode;
+}
+
+export interface LastDictationMetrics {
+  stt_ms: number;
+  llm_ms: number;
+  total_ms: number;
+  route: string;
+  diff_guard_triggered: boolean;
+  paste_mode: string;
+}
+
+export interface UpdateCheckResult {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_url: string;
 }
 
 export interface AppConfig {
@@ -76,6 +95,7 @@ export const PIPELINE_CONTEXT_EVENT = "pipeline-context";
 export const PIPELINE_SUCCESS_EVENT = "pipeline-success";
 export const AUDIO_LEVEL_EVENT = "audio-level";
 export const HISTORY_UPDATED_EVENT = "history-updated";
+export const DICTATION_METRICS_EVENT = "dictation-metrics";
 
 export interface AudioLevelPayload {
   level: number;
@@ -223,6 +243,22 @@ export async function copyTextToClipboard(text: string): Promise<void> {
   return invoke<void>("copy_text_to_clipboard", { text });
 }
 
+export async function getLastDictationMetrics(): Promise<LastDictationMetrics | null> {
+  return invoke<LastDictationMetrics | null>("get_last_dictation_metrics");
+}
+
+export async function checkForUpdates(): Promise<UpdateCheckResult> {
+  return invoke<UpdateCheckResult>("check_for_updates");
+}
+
+export async function onDictationMetrics(
+  handler: (metrics: LastDictationMetrics) => void,
+): Promise<UnlistenFn> {
+  return listen<LastDictationMetrics>(DICTATION_METRICS_EVENT, (event) => {
+    handler(event.payload);
+  });
+}
+
 export async function getDiagnosticsSummary(): Promise<DiagnosticsSummary> {
   return invoke<DiagnosticsSummary>("get_diagnostics_summary");
 }
@@ -307,8 +343,10 @@ export async function onPipelineContext(
   });
 }
 
-export async function onPipelineSuccess(handler: () => void): Promise<UnlistenFn> {
-  return listen<void>(PIPELINE_SUCCESS_EVENT, () => {
-    handler();
+export async function onPipelineSuccess(
+  handler: (label?: string) => void,
+): Promise<UnlistenFn> {
+  return listen<string | null>(PIPELINE_SUCCESS_EVENT, (event) => {
+    handler(typeof event.payload === "string" && event.payload ? event.payload : "Pasted");
   });
 }

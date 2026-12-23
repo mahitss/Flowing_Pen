@@ -19,9 +19,14 @@ pub const DEFAULT_MAX_RECORD_SECONDS: u64 = 120;
 pub const DEFAULT_AUTO_STOP_SILENCE_MS: u64 = 1800;
 pub const MIN_AUTO_STOP_SILENCE_MS: u64 = 800;
 pub const MAX_AUTO_STOP_SILENCE_MS: u64 = 5000;
+pub const DEFAULT_PASTE_MODE: &str = "ctrl_v";
 
 fn default_true() -> bool {
     true
+}
+
+fn default_paste_mode() -> String {
+    DEFAULT_PASTE_MODE.to_string()
 }
 
 fn default_auto_stop_silence_ms() -> u64 {
@@ -84,6 +89,8 @@ pub struct AppRule {
     pub skip_llm_cleanup: bool,
     #[serde(default)]
     pub style_hint: Option<String>,
+    #[serde(default = "default_paste_mode")]
+    pub paste_mode: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -234,6 +241,18 @@ impl AppConfig {
                 "max_record_seconds must be between 1 and {}",
                 MAX_ALLOWED_RECORD_SECONDS
             );
+        }
+        for rule in &self.app_rules {
+            if !matches!(
+                rule.paste_mode.trim().to_ascii_lowercase().as_str(),
+                "ctrl_v" | "shift_insert" | "copy_only"
+            ) {
+                bail!(
+                    "Invalid paste_mode '{}' for rule '{}'; expected 'ctrl_v', 'shift_insert', or 'copy_only'",
+                    rule.paste_mode,
+                    rule.exe_name
+                );
+            }
         }
 
         Ok(())
@@ -466,13 +485,24 @@ mod tests {
         updated.auto_capture_selection = false;
         updated.auto_stop_silence_enabled = true;
         updated.auto_stop_silence_ms = 2400;
-        updated.app_rules = vec![AppRule {
-            exe_name: "Code.exe".to_string(),
-            no_trailing_period: true,
-            force_lowercase: true,
-            skip_llm_cleanup: false,
-            style_hint: Some("Keep git flags verbatim.".to_string()),
-        }];
+        updated.app_rules = vec![
+            AppRule {
+                exe_name: "Code.exe".to_string(),
+                no_trailing_period: true,
+                force_lowercase: true,
+                skip_llm_cleanup: false,
+                style_hint: Some("Keep git flags verbatim.".to_string()),
+                paste_mode: "shift_insert".to_string(),
+            },
+            AppRule {
+                exe_name: "WindowsTerminal.exe".to_string(),
+                no_trailing_period: true,
+                force_lowercase: false,
+                skip_llm_cleanup: true,
+                style_hint: None,
+                paste_mode: "copy_only".to_string(),
+            },
+        ];
         save_config_at(&path, &updated).expect("should save updated config");
 
         let reloaded = load_or_create_config_at(&path).expect("should reload updated config");
@@ -483,8 +513,15 @@ mod tests {
         assert!(!reloaded.fast_path_short_phrases);
         assert!(!reloaded.sound_cues_enabled);
         assert!(reloaded.dock_pill_enabled);
-        assert_eq!(reloaded.app_rules.len(), 1);
+        assert_eq!(reloaded.app_rules.len(), 2);
         assert_eq!(reloaded.app_rules[0].exe_name, "Code.exe");
+        assert_eq!(reloaded.app_rules[0].paste_mode, "shift_insert");
+        assert_eq!(reloaded.app_rules[1].paste_mode, "copy_only");
+
+        // Legacy AppRule without paste_mode defaults to "ctrl_v".
+        let legacy_rule: AppRule =
+            serde_json::from_str(r#"{"exe_name":"Notepad.exe"}"#).expect("legacy AppRule");
+        assert_eq!(legacy_rule.paste_mode, DEFAULT_PASTE_MODE);
         assert_eq!(reloaded.project_dictionaries.len(), 1);
         assert_eq!(reloaded.project_dictionaries[0].name, "Veil402");
         assert_eq!(reloaded.active_project_dictionary.as_deref(), Some("Veil402"));

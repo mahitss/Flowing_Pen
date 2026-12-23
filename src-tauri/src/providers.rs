@@ -873,6 +873,7 @@ mod tests {
             force_lowercase: true,
             skip_llm_cleanup: true,
             style_hint: Some("keep flags intact".to_string()),
+            paste_mode: "ctrl_v".to_string(),
         }];
 
         let matched = find_matching_app_rule(Some(r"C:\Program Files\VSCode\code.exe"), &rules);

@@ -109,6 +109,68 @@ pub fn paste_and_restore(text: &str) -> Result<()> {
     paste_result
 }
 
+/// Safely snapshots the current clipboard text, writes `text`, simulates `Shift+Insert`,
+/// waits briefly (~150ms), and restores the original clipboard snapshot even on errors.
+pub fn shift_insert_and_restore(text: &str) -> Result<()> {
+    let mut clipboard = Clipboard::new().context("Failed to open system clipboard")?;
+    let snapshot = clipboard.get_text().ok();
+    let mut guard = ClipboardRestoreGuard::new(clipboard, snapshot);
+
+    guard
+        .clipboard
+        .set_text(text.to_string())
+        .context("Failed to write text to clipboard")?;
+
+    let paste_result = simulate_shift_insert();
+
+    thread::sleep(PASTE_SETTLE_DELAY);
+    guard.restore_now();
+
+    paste_result
+}
+
+/// Dispatches clipboard output according to the resolved `paste_mode`:
+/// - `"copy_only"`: writes to clipboard without simulating paste; returns `"Copied"`.
+/// - `"shift_insert"`: pastes via `Shift+Insert` (terminal-safe); returns `"Pasted"`.
+/// - `"ctrl_v"` (default): pastes via `Ctrl+V`; returns `"Pasted"`.
+pub fn paste_with_mode(text: &str, paste_mode: &str) -> Result<&'static str> {
+    match paste_mode.trim().to_ascii_lowercase().as_str() {
+        "copy_only" => {
+            write_clipboard_text(text)?;
+            Ok("Copied")
+        }
+        "shift_insert" => {
+            shift_insert_and_restore(text)?;
+            Ok("Pasted")
+        }
+        _ => {
+            paste_and_restore(text)?;
+            Ok("Pasted")
+        }
+    }
+}
+
+fn simulate_shift_insert() -> Result<()> {
+    let mut enigo =
+        Enigo::new(&Settings::default()).context("Failed to initialize keyboard simulator")?;
+
+    enigo
+        .key(Key::Shift, Direction::Press)
+        .context("Failed to press Shift key")?;
+
+    let click_result = enigo
+        .key(Key::Insert, Direction::Click)
+        .context("Failed to send Insert key click");
+
+    let release_result = enigo
+        .key(Key::Shift, Direction::Release)
+        .context("Failed to release Shift key");
+
+    click_result?;
+    release_result?;
+    Ok(())
+}
+
 fn simulate_ctrl_key(ch: char) -> Result<()> {
     let mut enigo =
         Enigo::new(&Settings::default()).context("Failed to initialize keyboard simulator")?;

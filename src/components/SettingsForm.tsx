@@ -12,6 +12,7 @@ import {
   type AppRule,
   type HinglishMode,
   type OutputTemplate,
+  type ProjectDictionary,
   type RecordingMode,
   type SttLanguage,
 } from "../lib/tauri";
@@ -155,12 +156,17 @@ export function SettingsForm({
     sound_cues_enabled: config.sound_cues_enabled ?? true,
     dock_pill_enabled: config.dock_pill_enabled ?? false,
     input_device_name: config.input_device_name ?? null,
+    project_dictionaries: config.project_dictionaries ?? [],
+    active_project_dictionary: config.active_project_dictionary ?? null,
     voice_snippets: config.voice_snippets ?? [],
     app_rules: config.app_rules ?? [],
   });
   const [inputDevices, setInputDevices] = useState<string[]>([]);
   const [micLevel, setMicLevel] = useState(0);
   const [vocabInput, setVocabInput] = useState("");
+  const [projDictName, setProjDictName] = useState("");
+  const [projDictMatch, setProjDictMatch] = useState("");
+  const [projDictTerms, setProjDictTerms] = useState("");
   const [snippetTrigger, setSnippetTrigger] = useState("");
   const [snippetReplacement, setSnippetReplacement] = useState("");
   const [ruleExe, setRuleExe] = useState("");
@@ -304,6 +310,52 @@ export function SettingsForm({
     setDraft((prev) => ({
       ...prev,
       app_rules: prev.app_rules.filter((r) => r.exe_name !== exe_name),
+    }));
+  }
+
+  function addProjectDictionary() {
+    const name = projDictName.trim();
+    if (!name) return;
+    const terms = projDictTerms
+      .split(",")
+      .map((t) => t.trim())
+      .filter((t) => t.length > 0);
+    const entry: ProjectDictionary = {
+      name,
+      window_title_match: projDictMatch.trim() ? projDictMatch.trim() : null,
+      terms,
+    };
+    setDraft((prev) => ({
+      ...prev,
+      project_dictionaries: [
+        ...prev.project_dictionaries.filter(
+          (d) => d.name.toLowerCase() !== name.toLowerCase(),
+        ),
+        entry,
+      ],
+    }));
+    setProjDictName("");
+    setProjDictMatch("");
+    setProjDictTerms("");
+  }
+
+  function setActiveProjectDict(name: string | null) {
+    setDraft((prev) => ({
+      ...prev,
+      active_project_dictionary: name,
+    }));
+  }
+
+  function removeProjectDictionary(name: string) {
+    setDraft((prev) => ({
+      ...prev,
+      project_dictionaries: prev.project_dictionaries.filter(
+        (d) => d.name !== name,
+      ),
+      active_project_dictionary:
+        prev.active_project_dictionary === name
+          ? null
+          : prev.active_project_dictionary,
     }));
   }
 
@@ -654,7 +706,7 @@ export function SettingsForm({
               htmlFor="hinglish-mode"
               className="text-xs font-medium text-zinc-300"
             >
-              Language / Hinglish Mode
+              Language / Code-Switch Mode
             </label>
             <select
               id="hinglish-mode"
@@ -670,9 +722,12 @@ export function SettingsForm({
               <option value="off">Off</option>
               <option value="preserve">Preserve Hinglish</option>
               <option value="translate_en">Translate Hinglish to English</option>
+              <option value="multilingual_preserve">
+                Multilingual Preserve (Any Language + Tech Terms)
+              </option>
             </select>
             <p className="text-[11px] text-zinc-500">
-              Keeps technical terms, identifiers, and numbers verbatim.
+              Keeps API names, Git branches, identifiers, and numbers verbatim.
             </p>
           </div>
 
@@ -1149,6 +1204,119 @@ export function SettingsForm({
             </ul>
           ) : (
             <p className="text-[11px] text-zinc-500">No per-app rules configured.</p>
+          )}
+        </div>
+
+        <div className="space-y-2 border-t border-zinc-800/80 pt-3">
+          <div>
+            <h3 className="text-xs font-medium text-zinc-300">Project Dictionaries</h3>
+            <p className="text-[11px] text-zinc-500">
+              Named profiles merged with your global dictionary. Auto-matches foreground
+              window title substring first, or falls back to the active profile (also
+              switchable from the system tray).
+            </p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <input
+              type="text"
+              value={projDictName}
+              onChange={(e) => setProjDictName(e.target.value)}
+              placeholder="Profile name (e.g., Veil402)"
+              className="min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            <input
+              type="text"
+              value={projDictMatch}
+              onChange={(e) => setProjDictMatch(e.target.value)}
+              placeholder="Window title match (optional, e.g., Flowing_Pen)"
+              className="min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={projDictTerms}
+              onChange={(e) => setProjDictTerms(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addProjectDictionary();
+                }
+              }}
+              placeholder="Comma-separated terms (e.g., x402, Facilitator, feat/)"
+              className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={addProjectDictionary}
+              className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
+            >
+              Add Profile
+            </button>
+          </div>
+
+          {draft.project_dictionaries.length > 0 ? (
+            <ul className="space-y-1.5 pt-1">
+              {draft.project_dictionaries.map((dict) => {
+                const isActive =
+                  draft.active_project_dictionary?.toLowerCase() ===
+                  dict.name.toLowerCase();
+                return (
+                  <li
+                    key={dict.name}
+                    className={`space-y-1 rounded-lg border px-3 py-2 text-xs ${
+                      isActive
+                        ? "border-emerald-500/50 bg-emerald-950/20 text-zinc-100"
+                        : "border-zinc-800 bg-zinc-950/80 text-zinc-200"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-medium text-zinc-100">
+                          {dict.name}
+                        </span>
+                        {dict.window_title_match && (
+                          <span className="ml-2 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                            title: {dict.window_title_match}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveProjectDict(isActive ? null : dict.name)
+                          }
+                          className={`rounded border px-2 py-0.5 ${
+                            isActive
+                              ? "border-emerald-500/50 bg-emerald-900/40 text-emerald-200"
+                              : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+                          }`}
+                        >
+                          {isActive ? "Active" : "Set Active"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeProjectDictionary(dict.name)}
+                          className="text-zinc-400 hover:text-rose-300"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                    {dict.terms.length > 0 && (
+                      <p className="text-[11px] text-zinc-400">
+                        {dict.terms.join(", ")}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-[11px] text-zinc-500">
+              No project dictionaries configured.
+            </p>
           )}
         </div>
       </section>

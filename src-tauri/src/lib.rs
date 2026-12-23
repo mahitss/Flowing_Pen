@@ -6,7 +6,9 @@ pub mod hotkey;
 pub mod providers;
 pub mod secrets;
 
-use app_context::{classify_process_name, detect_foreground_process};
+use app_context::{
+    classify_process_name, detect_foreground_process, detect_foreground_window_title,
+};
 use audio::AudioRecorder;
 use config::AppConfig;
 use global_hotkey::HotKeyState;
@@ -17,7 +19,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::sync::{mpsc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
 
@@ -46,6 +48,8 @@ const TRAY_OPEN_ID: &str = "open";
 const TRAY_TOGGLE_ID: &str = "toggle";
 const TRAY_COPY_LAST_ID: &str = "copy-last";
 const TRAY_COPY_RAW_ID: &str = "copy-raw";
+const TRAY_PROJ_DICT_NONE_ID: &str = "proj-dict-none";
+const TRAY_PROJ_DICT_PREFIX: &str = "proj-dict:";
 const TRAY_QUIT_ID: &str = "quit";
 const MAX_DIAGNOSTIC_LOG_BYTES: u64 = 256 * 1024;
 pub const HISTORY_CAPACITY: usize = 15;
@@ -122,6 +126,7 @@ pub struct AppState {
     pub recorder: Mutex<Option<AudioRecorder>>,
     pub pending_selected_text: Mutex<Option<String>>,
     pub pending_app_name: Mutex<Option<String>>,
+    pub pending_window_title: Mutex<Option<String>>,
     pub history: Mutex<HistoryBuffer>,
     pub last_raw_transcript: Mutex<Option<String>>,
 }
@@ -134,6 +139,7 @@ impl AppState {
             recorder: Mutex::new(None),
             pending_selected_text: Mutex::new(None),
             pending_app_name: Mutex::new(None),
+            pending_window_title: Mutex::new(None),
             history: Mutex::new(HistoryBuffer::default()),
             last_raw_transcript: Mutex::new(None),
         }
@@ -317,6 +323,7 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
 
     config::save_config(&new_config).map_err(|e| e.to_string())?;
     sync_dock_visibility(&app, new_config.dock_pill_enabled);
+    rebuild_tray_menu(&app, &new_config);
 
     let app_state = app.state::<AppState>();
     let mut guard = app_state
@@ -555,6 +562,11 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
     };
 
     let app_name = detect_foreground_process().filter(|n| !n.eq_ignore_ascii_case("flowing-pen.exe"));
+    let window_title = if app_name.is_some() {
+        detect_foreground_window_title()
+    } else {
+        None
+    };
     let start_category = app_name
         .as_deref()
         .map(classify_process_name)
@@ -590,6 +602,13 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
             .map_err(|_| "App context lock poisoned".to_string())?;
         *app_guard = app_name;
     }
+    {
+        let mut title_guard = app_state
+            .pending_window_title
+            .lock()
+            .map_err(|_| "Window title lock poisoned".to_string())?;
+        *title_guard = window_title;
+    }
 
     log_diagnostic("Recording started");
     maybe_play_cue(app, audio::AudioCue::Start);
@@ -616,6 +635,9 @@ fn cancel_recording_via_esc(app: &AppHandle) {
         }
         if let Ok(mut app_guard) = app_state.pending_app_name.lock() {
             *app_guard = None;
+        }
+        if let Ok(mut title_guard) = app_state.pending_window_title.lock() {
+            *title_guard = None;
         }
 
         app_state
@@ -647,7 +669,7 @@ async fn stop_and_process_internal(
     app: AppHandle,
     explicit_selected_text: Option<String>,
 ) -> Result<String, String> {
-    let (recorder, cfg, pending_selected, pending_app) = {
+    let (recorder, cfg, pending_selected, pending_app, pending_title) = {
         let app_state = app.state::<AppState>();
         let current = *app_state
             .pipeline_state
@@ -682,15 +704,34 @@ async fn stop_and_process_internal(
             .map_err(|_| "App context lock poisoned".to_string())?
             .take();
 
-        (rec, cfg, pending, pending_app)
+        let pending_title = app_state
+            .pending_window_title
+            .lock()
+            .map_err(|_| "Window title lock poisoned".to_string())?
+            .take();
+
+        (rec, cfg, pending, pending_app, pending_title)
     };
 
     set_cancel_hotkey_enabled(&app, false);
 
     let selected_text = explicit_selected_text.or(pending_selected);
-    let current_app = detect_foreground_process()
+    let current_app_raw = detect_foreground_process();
+    let current_is_self = current_app_raw
+        .as_deref()
+        .is_some_and(|n| n.eq_ignore_ascii_case("flowing-pen.exe"));
+    let current_app = current_app_raw
         .filter(|n| !n.eq_ignore_ascii_case("flowing-pen.exe"))
         .or(pending_app);
+    let current_window_title = if !current_is_self {
+        detect_foreground_window_title().or(pending_title)
+    } else {
+        pending_title
+    };
+    let effective_vocab =
+        providers::resolve_effective_vocabulary(&cfg, current_window_title.as_deref());
+    let mut effective_cfg = cfg.clone();
+    effective_cfg.custom_vocabulary = effective_vocab;
     let app_category = current_app.as_deref().map(classify_process_name);
     maybe_play_cue(&app, audio::AudioCue::Stop);
     set_pipeline_state(&app, PipelineState::Processing);
@@ -726,7 +767,7 @@ async fn stop_and_process_internal(
             secrets::get_api_key(ApiKeySlot::Stt).map_err(|e| e.to_string())?
         };
         let raw_transcript =
-            providers::transcribe_audio(capture.wav_bytes, &cfg, stt_key.as_deref())
+            providers::transcribe_audio(capture.wav_bytes, &effective_cfg, stt_key.as_deref())
                 .await
                 .map_err(|e| e.to_string())?;
 
@@ -787,7 +828,7 @@ async fn stop_and_process_internal(
                 selected_text.as_deref(),
                 app_category,
                 matched_rule,
-                &cfg,
+                &effective_cfg,
                 llm_key.as_deref(),
             )
             .await
@@ -1052,7 +1093,7 @@ fn handle_edit_mode_toggle(app: AppHandle) {
     }
 }
 
-fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
+fn build_tray_menu(app: &AppHandle, cfg: &AppConfig) -> tauri::Result<Menu<tauri::Wry>> {
     let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Open Settings", true, None::<&str>)?;
     let toggle_item =
         MenuItem::with_id(app, TRAY_TOGGLE_ID, "Start/Stop Recording", true, None::<&str>)?;
@@ -1060,63 +1101,150 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
         MenuItem::with_id(app, TRAY_COPY_LAST_ID, "Copy Last Dictation", true, None::<&str>)?;
     let copy_raw_item =
         MenuItem::with_id(app, TRAY_COPY_RAW_ID, "Copy Raw Transcript", true, None::<&str>)?;
+
+    let active_lower = cfg
+        .active_project_dictionary
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase());
+    let none_label = if active_lower.is_none() {
+        "• None (Global Only)"
+    } else {
+        "None (Global Only)"
+    };
+    let none_item = MenuItem::with_id(app, TRAY_PROJ_DICT_NONE_ID, none_label, true, None::<&str>)?;
+    let proj_submenu = Submenu::with_id(app, "proj-dict-menu", "Project Dictionary", true)?;
+    proj_submenu.append(&none_item)?;
+
+    for dict in &cfg.project_dictionaries {
+        let name = dict.name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let is_active = active_lower
+            .as_deref()
+            .is_some_and(|a| a == name.to_ascii_lowercase());
+        let label = if is_active {
+            format!("• {name}")
+        } else {
+            name.to_string()
+        };
+        let item = MenuItem::with_id(
+            app,
+            format!("{TRAY_PROJ_DICT_PREFIX}{name}"),
+            label,
+            true,
+            None::<&str>,
+        )?;
+        proj_submenu.append(&item)?;
+    }
+
     let quit_item = MenuItem::with_id(app, TRAY_QUIT_ID, "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(
+    Menu::with_items(
         app,
-        &[&open_item, &toggle_item, &copy_last_item, &copy_raw_item, &quit_item],
-    )?;
+        &[
+            &open_item,
+            &toggle_item,
+            &proj_submenu,
+            &copy_last_item,
+            &copy_raw_item,
+            &quit_item,
+        ],
+    )
+}
+
+fn rebuild_tray_menu(app: &AppHandle, cfg: &AppConfig) {
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        if let Ok(menu) = build_tray_menu(app, cfg) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+}
+
+fn set_active_project_dictionary_from_tray(app: &AppHandle, next: Option<String>) {
+    let updated_cfg = {
+        let app_state = app.state::<AppState>();
+        let Ok(mut guard) = app_state.config.lock() else {
+            return;
+        };
+        guard.active_project_dictionary = next.clone();
+        guard.clone()
+    };
+    let _ = config::save_config(&updated_cfg);
+    rebuild_tray_menu(app, &updated_cfg);
+    log_diagnostic(&format!(
+        "active_project_dictionary_changed: active={}",
+        next.is_some()
+    ));
+}
+
+fn setup_tray(app: &mut tauri::App, initial_config: &AppConfig) -> tauri::Result<()> {
+    let menu = build_tray_menu(app.handle(), initial_config)?;
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            TRAY_OPEN_ID => show_main_window(app),
-            TRAY_TOGGLE_ID => handle_hotkey_toggle(app.clone()),
-            TRAY_COPY_LAST_ID => {
-                let latest = {
-                    let app_state = app.state::<AppState>();
-                    let guard = app_state.history.lock().ok();
-                    guard.and_then(|h| h.latest())
-                };
-                match latest {
-                    Some(text) => match clipboard::write_clipboard_text(&text) {
-                        Ok(()) => {
-                            log_diagnostic(&format!(
-                                "Copied last dictation to clipboard (chars={})",
-                                text.chars().count()
-                            ));
-                        }
-                        Err(err) => {
-                            emit_pipeline_error(app, err.to_string());
-                        }
-                    },
-                    None => {
-                        emit_pipeline_error(app, "No dictation history available yet.".to_string());
-                    }
-                }
+        .on_menu_event(|app, event| {
+            let id = event.id().as_ref();
+            if id == TRAY_PROJ_DICT_NONE_ID {
+                set_active_project_dictionary_from_tray(app, None);
+                return;
             }
-            TRAY_COPY_RAW_ID => {
-                let raw = {
-                    let app_state = app.state::<AppState>();
-                    let guard = app_state.last_raw_transcript.lock().ok();
-                    guard.and_then(|r| r.clone())
-                };
-                if let Some(text) = raw {
-                    match clipboard::write_clipboard_text(&text) {
-                        Ok(()) => {
-                            log_diagnostic(&format!(
-                                "Copied raw transcript to clipboard (chars={})",
-                                text.chars().count()
-                            ));
-                        }
-                        Err(err) => {
-                            emit_pipeline_error(app, err.to_string());
+            if let Some(name) = id.strip_prefix(TRAY_PROJ_DICT_PREFIX) {
+                set_active_project_dictionary_from_tray(app, Some(name.to_string()));
+                return;
+            }
+            match id {
+                TRAY_OPEN_ID => show_main_window(app),
+                TRAY_TOGGLE_ID => handle_hotkey_toggle(app.clone()),
+                TRAY_COPY_LAST_ID => {
+                    let latest = {
+                        let app_state = app.state::<AppState>();
+                        let guard = app_state.history.lock().ok();
+                        guard.and_then(|h| h.latest())
+                    };
+                    match latest {
+                        Some(text) => match clipboard::write_clipboard_text(&text) {
+                            Ok(()) => {
+                                log_diagnostic(&format!(
+                                    "Copied last dictation to clipboard (chars={})",
+                                    text.chars().count()
+                                ));
+                            }
+                            Err(err) => {
+                                emit_pipeline_error(app, err.to_string());
+                            }
+                        },
+                        None => {
+                            emit_pipeline_error(
+                                app,
+                                "No dictation history available yet.".to_string(),
+                            );
                         }
                     }
                 }
+                TRAY_COPY_RAW_ID => {
+                    let raw = {
+                        let app_state = app.state::<AppState>();
+                        let guard = app_state.last_raw_transcript.lock().ok();
+                        guard.and_then(|r| r.clone())
+                    };
+                    if let Some(text) = raw {
+                        match clipboard::write_clipboard_text(&text) {
+                            Ok(()) => {
+                                log_diagnostic(&format!(
+                                    "Copied raw transcript to clipboard (chars={})",
+                                    text.chars().count()
+                                ));
+                            }
+                            Err(err) => {
+                                emit_pipeline_error(app, err.to_string());
+                            }
+                        }
+                    }
+                }
+                TRAY_QUIT_ID => app.exit(0),
+                _ => {}
             }
-            TRAY_QUIT_ID => app.exit(0),
-            _ => {}
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -1151,6 +1279,7 @@ pub fn run() {
     let initial_hotkey = initial_config.hotkey.clone();
     let initial_edit_hotkey = initial_config.edit_mode_hotkey.clone();
     let initial_dock_enabled = initial_config.dock_pill_enabled;
+    let tray_config = initial_config.clone();
     let start_hidden = should_start_hidden_from_args(std::env::args());
 
     tauri::Builder::default()
@@ -1167,7 +1296,7 @@ pub fn run() {
             }
         })
         .setup(move |app| {
-            setup_tray(app)?;
+            setup_tray(app, &tray_config)?;
 
             if start_hidden {
                 if let Some(win) = app.get_webview_window("main") {

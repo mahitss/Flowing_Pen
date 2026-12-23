@@ -121,6 +121,43 @@ pub fn detect_foreground_process() -> Option<String> {
     None
 }
 
+/// Reads the foreground window title in memory on Windows strictly for local
+/// `ProjectDictionary.window_title_match` selection. Never log or persist this value.
+#[cfg(windows)]
+pub fn detect_foreground_window_title() -> Option<String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW,
+    };
+
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+        let len = GetWindowTextLengthW(hwnd);
+        if len <= 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; (len as usize) + 1];
+        let copied = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if copied <= 0 {
+            return None;
+        }
+        let title = String::from_utf16_lossy(&buf[..copied as usize]);
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn detect_foreground_window_title() -> Option<String> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

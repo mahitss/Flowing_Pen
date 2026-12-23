@@ -66,7 +66,60 @@ pub fn detect_dropped_tokens(raw: &str, cleaned: &str) -> Vec<String> {
         .collect()
 }
 
-/// Returns optional prompt instructions for Hinglish / code-switch handling.
+/// Resolves the effective vocabulary by merging global `custom_vocabulary` with
+/// the best matching `ProjectDictionary`:
+/// 1. Prefers the first dictionary whose `window_title_match` is a case-insensitive
+///    substring of `window_title`.
+/// 2. Falls back to `config.active_project_dictionary` if set.
+/// Deduplicates terms case-insensitively while preserving order.
+pub fn resolve_effective_vocabulary(config: &AppConfig, window_title: Option<&str>) -> Vec<String> {
+    let title_lower = window_title
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(|t| t.to_ascii_lowercase());
+
+    let matched_by_title = title_lower.as_deref().and_then(|title| {
+        config.project_dictionaries.iter().find(|dict| {
+            dict.window_title_match
+                .as_deref()
+                .map(str::trim)
+                .filter(|needle| !needle.is_empty())
+                .is_some_and(|needle| title.contains(&needle.to_ascii_lowercase()))
+        })
+    });
+
+    let matched_dict = matched_by_title.or_else(|| {
+        let active = config
+            .active_project_dictionary
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        config
+            .project_dictionaries
+            .iter()
+            .find(|dict| dict.name.trim().eq_ignore_ascii_case(active))
+    });
+
+    let mut merged: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+
+    let extra_terms = matched_dict.map(|d| d.terms.as_slice()).unwrap_or(&[]);
+    for raw in config.custom_vocabulary.iter().chain(extra_terms.iter()) {
+        let term = raw.trim();
+        if term.is_empty() {
+            continue;
+        }
+        let key = term.to_ascii_lowercase();
+        if !seen.contains(&key) {
+            seen.push(key);
+            merged.push(term.to_string());
+        }
+    }
+
+    merged
+}
+
+/// Returns optional prompt instructions for Hinglish / multilingual code-switch handling.
 pub fn hinglish_instruction(mode: &str) -> Option<&'static str> {
     match mode.trim().to_ascii_lowercase().as_str() {
         "preserve" => Some(
@@ -74,6 +127,9 @@ pub fn hinglish_instruction(mode: &str) -> Option<&'static str> {
         ),
         "translate_en" => Some(
             "Translate spoken Hindi/Hinglish into crisp, natural English prose while preserving technical terms, identifiers, and numbers verbatim.",
+        ),
+        "multilingual_preserve" => Some(
+            "Preserve the speaker's primary language naturally (e.g., Portuguese, Spanish, Hindi, or mixed speech) while keeping English API names, Git branch names, camelCase/snake_case identifiers, URLs, and numbers verbatim.",
         ),
         _ => None,
     }
@@ -770,5 +826,46 @@ mod tests {
             build_cleanup_prompts_with_context("shorten", Some("text"), None, &cfg);
         assert!(!edit_sys.contains("Output format:"));
         assert!(edit_sys.contains("Translate spoken Hindi/Hinglish"));
+
+        cfg.hinglish_mode = "multilingual_preserve".to_string();
+        cfg.output_template = "plain".to_string();
+        let (multi_sys, _) =
+            build_cleanup_prompts_with_context("cria a branch feat/login", None, None, &cfg);
+        assert!(multi_sys.contains("Preserve the speaker's primary language naturally"));
+        assert!(multi_sys.contains("Git branch names"));
+    }
+
+    #[test]
+    fn resolve_effective_vocabulary_prefers_window_title_then_active_and_dedups() {
+        use crate::config::ProjectDictionary;
+
+        let mut cfg = AppConfig::default();
+        cfg.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
+        cfg.project_dictionaries = vec![
+            ProjectDictionary {
+                name: "Flowing Pen".to_string(),
+                window_title_match: Some("Flowing_Pen".to_string()),
+                terms: vec!["tauri".to_string(), "cpal".to_string(), "hound".to_string()],
+            },
+            ProjectDictionary {
+                name: "Veil402".to_string(),
+                window_title_match: Some("veil402".to_string()),
+                terms: vec!["x402".to_string(), "Facilitator".to_string()],
+            },
+        ];
+        cfg.active_project_dictionary = Some("Veil402".to_string());
+
+        // Window title match overrides manual active profile and deduplicates case-insensitively.
+        let by_title = resolve_effective_vocabulary(&cfg, Some("config.rs - Flowing_Pen - Visual Studio Code"));
+        assert_eq!(by_title, vec!["Flowing Pen", "Tauri", "cpal", "hound"]);
+
+        // Without matching window title, falls back to manual active profile.
+        let by_active = resolve_effective_vocabulary(&cfg, Some("Notepad"));
+        assert_eq!(by_active, vec!["Flowing Pen", "Tauri", "x402", "Facilitator"]);
+
+        // With neither match nor active profile, uses global vocabulary only.
+        cfg.active_project_dictionary = None;
+        let global_only = resolve_effective_vocabulary(&cfg, Some("Notepad"));
+        assert_eq!(global_only, vec!["Flowing Pen", "Tauri"]);
     }
 }

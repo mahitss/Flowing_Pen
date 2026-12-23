@@ -4,7 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 export type PipelineState = "Idle" | "Recording" | "Processing";
 export type ApiKeySlot = "stt_api_key" | "llm_api_key";
 export type SttLanguage = "en" | "auto" | "hi";
-export type HinglishMode = "off" | "preserve" | "translate_en";
+export type HinglishMode = "off" | "preserve" | "translate_en" | "multilingual_preserve";
 export type OutputTemplate = "plain" | "bullets" | "commit_message" | "pr_summary";
 export type RecordingMode = "toggle" | "hold";
 export type AppContextCategory = "CodeTerminal" | "Chat" | "EmailPro" | "General";
@@ -19,6 +19,12 @@ export interface DiagnosticsSummary {
 export interface VoiceSnippet {
   trigger: string;
   replacement: string;
+}
+
+export interface ProjectDictionary {
+  name: string;
+  window_title_match: string | null;
+  terms: string[];
 }
 
 export interface AppRule {
@@ -45,6 +51,8 @@ export interface AppConfig {
   dock_pill_enabled: boolean;
   input_device_name: string | null;
   custom_vocabulary: string[];
+  project_dictionaries: ProjectDictionary[];
+  active_project_dictionary: string | null;
   voice_snippets: VoiceSnippet[];
   app_rules: AppRule[];
   cleanup_prompt: string;
@@ -96,6 +104,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   dock_pill_enabled: false,
   input_device_name: null,
   custom_vocabulary: [],
+  project_dictionaries: [],
+  active_project_dictionary: null,
   voice_snippets: [],
   app_rules: [],
   cleanup_prompt:

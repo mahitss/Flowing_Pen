@@ -47,6 +47,15 @@ pub struct Snippet {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProjectDictionary {
+    pub name: String,
+    #[serde(default)]
+    pub window_title_match: Option<String>,
+    #[serde(default)]
+    pub terms: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AppRule {
     pub exe_name: String,
     #[serde(default)]
@@ -85,6 +94,10 @@ pub struct AppConfig {
     #[serde(default)]
     pub input_device_name: Option<String>,
     pub custom_vocabulary: Vec<String>,
+    #[serde(default)]
+    pub project_dictionaries: Vec<ProjectDictionary>,
+    #[serde(default)]
+    pub active_project_dictionary: Option<String>,
     pub voice_snippets: Vec<Snippet>,
     #[serde(default)]
     pub app_rules: Vec<AppRule>,
@@ -110,6 +123,8 @@ impl Default for AppConfig {
             dock_pill_enabled: false,
             input_device_name: None,
             custom_vocabulary: Vec::new(),
+            project_dictionaries: Vec::new(),
+            active_project_dictionary: None,
             voice_snippets: Vec::new(),
             app_rules: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
@@ -156,10 +171,10 @@ impl AppConfig {
         }
         if !matches!(
             self.hinglish_mode.trim().to_ascii_lowercase().as_str(),
-            "off" | "preserve" | "translate_en"
+            "off" | "preserve" | "translate_en" | "multilingual_preserve"
         ) {
             bail!(
-                "Invalid hinglish_mode '{}'; expected 'off', 'preserve', or 'translate_en'",
+                "Invalid hinglish_mode '{}'; expected 'off', 'preserve', 'translate_en', or 'multilingual_preserve'",
                 self.hinglish_mode
             );
         }
@@ -371,6 +386,8 @@ mod tests {
         assert!(created.sound_cues_enabled);
         assert!(!created.dock_pill_enabled);
         assert!(created.app_rules.is_empty());
+        assert!(created.project_dictionaries.is_empty());
+        assert_eq!(created.active_project_dictionary, None);
         assert_eq!(created.input_device_name, None);
         assert!(path.exists());
 
@@ -389,6 +406,12 @@ mod tests {
         updated.dock_pill_enabled = true;
         updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
+        updated.project_dictionaries = vec![ProjectDictionary {
+            name: "Veil402".to_string(),
+            window_title_match: Some("veil402".to_string()),
+            terms: vec!["x402".to_string(), "Facilitator".to_string()],
+        }];
+        updated.active_project_dictionary = Some("Veil402".to_string());
         updated.voice_snippets = vec![Snippet {
             trigger: "my email".to_string(),
             replacement: "user@example.com".to_string(),
@@ -412,15 +435,18 @@ mod tests {
         assert!(reloaded.dock_pill_enabled);
         assert_eq!(reloaded.app_rules.len(), 1);
         assert_eq!(reloaded.app_rules[0].exe_name, "Code.exe");
+        assert_eq!(reloaded.project_dictionaries.len(), 1);
+        assert_eq!(reloaded.project_dictionaries[0].name, "Veil402");
+        assert_eq!(reloaded.active_project_dictionary.as_deref(), Some("Veil402"));
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
 
         updated.stt_language = "hi".to_string();
-        updated.hinglish_mode = "translate_en".to_string();
+        updated.hinglish_mode = "multilingual_preserve".to_string();
         updated.output_template = "pr_summary".to_string();
         save_config_at(&path, &updated).expect("should save hi language");
         let reloaded_hi = load_or_create_config_at(&path).expect("reload hi");
         assert_eq!(reloaded_hi.stt_language, "hi");
-        assert_eq!(reloaded_hi.hinglish_mode, "translate_en");
+        assert_eq!(reloaded_hi.hinglish_mode, "multilingual_preserve");
         assert_eq!(reloaded_hi.output_template, "pr_summary");
 
         // Backwards compatibility: older config.json without new fields loads defaults.
@@ -435,6 +461,8 @@ mod tests {
         assert!(legacy.sound_cues_enabled);
         assert!(!legacy.dock_pill_enabled);
         assert!(legacy.app_rules.is_empty());
+        assert!(legacy.project_dictionaries.is_empty());
+        assert_eq!(legacy.active_project_dictionary, None);
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());

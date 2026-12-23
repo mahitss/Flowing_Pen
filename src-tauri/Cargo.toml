@@ -1,6 +1,6 @@
 [package]
 name = "flowing-pen"
-version = "1.2.0"
+version = "1.3.0"
 description = "Windows-native, private, subscription-free voice dictation and voice-driven text-editing desktop app"
 authors = ["mahitss"]
 edition = "2021"

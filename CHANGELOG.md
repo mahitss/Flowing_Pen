@@ -1,5 +1,17 @@
 # Changelog
 
+## Flowing Pen v1.3.0
+
+Adds hands-free Toggle-mode silence auto-stop (VAD) and smoother throttled live pill feedback while preserving Credential Manager hygiene, RAM-only audio/history, `Esc` cancel, Hold-to-Talk, silent `--autostart`, exit guard, hotkey logging, per-app rules, Smart Diff Guard, Multilingual Preserve, Project Dictionaries, Selection-Aware Edit Mode, Voice Macros, Clipboard Context, and non-secret config backups.
+
+### What's New
+- **Smart Silence Auto-Stop (VAD, Toggle Mode):** Opt-in `auto_stop_silence_enabled` (default `false`) and `auto_stop_silence_ms` (default `1800`, clamped `800–5000 ms`) using `SilenceTracker` (`VAD_SPEECH_RMS_THRESHOLD = 0.015`) so Toggle mode automatically stops, transcribes, and pastes after a pause once speech has been detected; explicitly disabled in Hold-to-Talk mode.
+- **Throttled Live Pill Feedback:** Audio-level emission throttled to `~12.5 Hz` (`80 ms`) to smoothly drive the 7-bar reactive waveform in `StatusPill.tsx`.
+
+### Verification
+- 37/37 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v1.2.0
 
 Adds selection-aware Edit Mode control, zero-latency local voice macros, and opt-in secret-filtered clipboard context while preserving Credential Manager hygiene, RAM-only audio/history, `Esc` cancel, Hold-to-Talk, silent `--autostart`, exit guard, hotkey logging, per-app rules, Smart Diff Guard, Multilingual Preserve, Project Dictionaries, and non-secret config backups.

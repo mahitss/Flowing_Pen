@@ -47,6 +47,12 @@ pub struct Snippet {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct VoiceMacro {
+    pub trigger: String,
+    pub expansion: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProjectDictionary {
     pub name: String,
     #[serde(default)]
@@ -100,6 +106,12 @@ pub struct AppConfig {
     pub active_project_dictionary: Option<String>,
     pub voice_snippets: Vec<Snippet>,
     #[serde(default)]
+    pub voice_macros: Vec<VoiceMacro>,
+    #[serde(default)]
+    pub clipboard_context_enabled: bool,
+    #[serde(default = "default_true")]
+    pub auto_capture_selection: bool,
+    #[serde(default)]
     pub app_rules: Vec<AppRule>,
     pub cleanup_prompt: String,
     pub max_record_seconds: u64,
@@ -126,6 +138,9 @@ impl Default for AppConfig {
             project_dictionaries: Vec::new(),
             active_project_dictionary: None,
             voice_snippets: Vec::new(),
+            voice_macros: Vec::new(),
+            clipboard_context_enabled: false,
+            auto_capture_selection: true,
             app_rules: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
             max_record_seconds: DEFAULT_MAX_RECORD_SECONDS,
@@ -388,6 +403,9 @@ mod tests {
         assert!(created.app_rules.is_empty());
         assert!(created.project_dictionaries.is_empty());
         assert_eq!(created.active_project_dictionary, None);
+        assert!(created.voice_macros.is_empty());
+        assert!(!created.clipboard_context_enabled);
+        assert!(created.auto_capture_selection);
         assert_eq!(created.input_device_name, None);
         assert!(path.exists());
 
@@ -416,6 +434,12 @@ mod tests {
             trigger: "my email".to_string(),
             replacement: "user@example.com".to_string(),
         }];
+        updated.voice_macros = vec![VoiceMacro {
+            trigger: "my github".to_string(),
+            expansion: "https://github.com/mahitss".to_string(),
+        }];
+        updated.clipboard_context_enabled = true;
+        updated.auto_capture_selection = false;
         updated.app_rules = vec![AppRule {
             exe_name: "Code.exe".to_string(),
             no_trailing_period: true,
@@ -438,6 +462,10 @@ mod tests {
         assert_eq!(reloaded.project_dictionaries.len(), 1);
         assert_eq!(reloaded.project_dictionaries[0].name, "Veil402");
         assert_eq!(reloaded.active_project_dictionary.as_deref(), Some("Veil402"));
+        assert_eq!(reloaded.voice_macros.len(), 1);
+        assert_eq!(reloaded.voice_macros[0].trigger, "my github");
+        assert!(reloaded.clipboard_context_enabled);
+        assert!(!reloaded.auto_capture_selection);
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
 
         updated.stt_language = "hi".to_string();
@@ -463,6 +491,9 @@ mod tests {
         assert!(legacy.app_rules.is_empty());
         assert!(legacy.project_dictionaries.is_empty());
         assert_eq!(legacy.active_project_dictionary, None);
+        assert!(legacy.voice_macros.is_empty());
+        assert!(!legacy.clipboard_context_enabled);
+        assert!(legacy.auto_capture_selection);
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());

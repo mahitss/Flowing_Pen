@@ -15,6 +15,7 @@ import {
   type ProjectDictionary,
   type RecordingMode,
   type SttLanguage,
+  type VoiceMacro,
 } from "../lib/tauri";
 
 interface SettingsFormProps {
@@ -159,6 +160,9 @@ export function SettingsForm({
     project_dictionaries: config.project_dictionaries ?? [],
     active_project_dictionary: config.active_project_dictionary ?? null,
     voice_snippets: config.voice_snippets ?? [],
+    voice_macros: config.voice_macros ?? [],
+    clipboard_context_enabled: config.clipboard_context_enabled ?? false,
+    auto_capture_selection: config.auto_capture_selection ?? true,
     app_rules: config.app_rules ?? [],
   });
   const [inputDevices, setInputDevices] = useState<string[]>([]);
@@ -169,6 +173,8 @@ export function SettingsForm({
   const [projDictTerms, setProjDictTerms] = useState("");
   const [snippetTrigger, setSnippetTrigger] = useState("");
   const [snippetReplacement, setSnippetReplacement] = useState("");
+  const [macroTrigger, setMacroTrigger] = useState("");
+  const [macroExpansion, setMacroExpansion] = useState("");
   const [ruleExe, setRuleExe] = useState("");
   const [ruleNoPeriod, setRuleNoPeriod] = useState(false);
   const [ruleLowercase, setRuleLowercase] = useState(false);
@@ -265,6 +271,31 @@ export function SettingsForm({
     setDraft((prev) => ({
       ...prev,
       voice_snippets: prev.voice_snippets.filter((s) => s.trigger !== trigger),
+    }));
+  }
+
+  function addMacro() {
+    const trigger = macroTrigger.trim();
+    const expansion = macroExpansion;
+    if (!trigger || !expansion.trim()) return;
+    const entry: VoiceMacro = { trigger, expansion };
+    setDraft((prev) => ({
+      ...prev,
+      voice_macros: [
+        ...prev.voice_macros.filter(
+          (m) => m.trigger.toLowerCase() !== trigger.toLowerCase(),
+        ),
+        entry,
+      ],
+    }));
+    setMacroTrigger("");
+    setMacroExpansion("");
+  }
+
+  function removeMacro(trigger: string) {
+    setDraft((prev) => ({
+      ...prev,
+      voice_macros: prev.voice_macros.filter((m) => m.trigger !== trigger),
     }));
   }
 
@@ -870,6 +901,52 @@ export function SettingsForm({
           <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2">
             <div>
               <p className="text-xs font-medium text-zinc-200">
+                Auto-Capture Selected Text (Edit Mode)
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Snapshots clipboard, sends Ctrl+C, and restores safely.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Auto-Capture Selected Text (Edit Mode)"
+              checked={draft.auto_capture_selection}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  auto_capture_selection: e.target.checked,
+                }))
+              }
+              className="h-4 w-4 accent-emerald-500"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                Include Clipboard Context (Dictation)
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                RAM-only read-only reference; skips secrets &amp; &gt;4,000 chars.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Include Clipboard Context (Dictation)"
+              checked={draft.clipboard_context_enabled}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  clipboard_context_enabled: e.target.checked,
+                }))
+              }
+              className="h-4 w-4 accent-emerald-500"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
                 Floating Edge Dock Pill
               </p>
               <p className="text-[11px] text-zinc-500">
@@ -1076,6 +1153,71 @@ export function SettingsForm({
             </ul>
           ) : (
             <p className="text-[11px] text-zinc-500">No voice snippets configured.</p>
+          )}
+        </div>
+
+        <div className="space-y-2 border-t border-zinc-800/80 pt-3">
+          <div>
+            <h3 className="text-xs font-medium text-zinc-300">Instant Voice Macros</h3>
+            <p className="text-[11px] text-zinc-500">
+              Matched against the raw transcript before any LLM call for zero-latency paste.
+            </p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+            <input
+              type="text"
+              value={macroTrigger}
+              onChange={(e) => setMacroTrigger(e.target.value)}
+              placeholder="Trigger (e.g., my github)"
+              className="min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            <input
+              type="text"
+              value={macroExpansion}
+              onChange={(e) => setMacroExpansion(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addMacro();
+                }
+              }}
+              placeholder="Expansion (e.g., https://github.com/mahitss)"
+              className="min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={addMacro}
+              className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
+            >
+              Add Macro
+            </button>
+          </div>
+
+          {draft.voice_macros.length > 0 ? (
+            <ul className="space-y-1.5 pt-1">
+              {draft.voice_macros.map((macro) => (
+                <li
+                  key={macro.trigger}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-1.5 text-xs text-zinc-200"
+                >
+                  <div className="min-w-0 truncate">
+                    <span className="font-mono text-zinc-300">{macro.trigger}</span>
+                    <span className="mx-2 text-zinc-500">&rarr;</span>
+                    <span className="text-zinc-100">{macro.expansion}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeMacro(macro.trigger)}
+                    aria-label={`Remove macro ${macro.trigger}`}
+                    className="shrink-0 text-zinc-400 hover:text-rose-300"
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[11px] text-zinc-500">No voice macros configured.</p>
           )}
         </div>
 

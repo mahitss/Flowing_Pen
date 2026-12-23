@@ -21,6 +21,11 @@ export interface VoiceSnippet {
   replacement: string;
 }
 
+export interface VoiceMacro {
+  trigger: string;
+  expansion: string;
+}
+
 export interface ProjectDictionary {
   name: string;
   window_title_match: string | null;
@@ -54,6 +59,9 @@ export interface AppConfig {
   project_dictionaries: ProjectDictionary[];
   active_project_dictionary: string | null;
   voice_snippets: VoiceSnippet[];
+  voice_macros: VoiceMacro[];
+  clipboard_context_enabled: boolean;
+  auto_capture_selection: boolean;
   app_rules: AppRule[];
   cleanup_prompt: string;
   max_record_seconds: number;
@@ -107,6 +115,9 @@ export const DEFAULT_CONFIG: AppConfig = {
   project_dictionaries: [],
   active_project_dictionary: null,
   voice_snippets: [],
+  voice_macros: [],
+  clipboard_context_enabled: false,
+  auto_capture_selection: true,
   app_rules: [],
   cleanup_prompt:
     "Clean up the transcribed speech. Remove filler words (um, uh, like, you know), fix grammar, spelling, and punctuation, and preserve the speaker's original meaning and tone. Return only the cleaned text with no extra commentary.",

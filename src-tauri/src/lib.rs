@@ -807,6 +807,38 @@ async fn stop_and_process_internal(
             .map(str::trim)
             .is_some_and(|s| !s.is_empty());
 
+        if !is_edit_mode {
+            if let Some(expansion) =
+                providers::match_voice_macro(&raw_transcript, &cfg.voice_macros)
+            {
+                let expanded = expansion.to_string();
+                log_diagnostic("voice_macro_triggered");
+                if !expanded.trim().is_empty() {
+                    let app_state = app.state::<AppState>();
+                    if let Ok(mut guard) = app_state.history.lock() {
+                        guard.push(expanded.clone());
+                    };
+                    let _ = app.emit(HISTORY_UPDATED_EVENT, ());
+
+                    let text_for_paste = expanded.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        clipboard::paste_and_restore(&text_for_paste)
+                    })
+                    .await
+                    .map_err(|e| format!("Clipboard task failed: {e}"))?
+                    .map_err(|e| e.to_string())?;
+                    log_diagnostic("Clipboard paste & restore succeeded");
+                    maybe_play_cue(&app, audio::AudioCue::Success);
+                    let _ = app.emit(PIPELINE_SUCCESS_EVENT, ());
+                    if let Some(pill) = app.get_webview_window("pill") {
+                        position_pill_bottom_center(&app);
+                        let _ = pill.show();
+                    }
+                }
+                return Ok::<Option<String>, String>(Some(expanded));
+            }
+        }
+
         let matched_rule = if is_edit_mode {
             None
         } else {
@@ -836,12 +868,19 @@ async fn stop_and_process_internal(
             ));
             expanded
         } else {
+            let clipboard_ctx = if !is_edit_mode && cfg.clipboard_context_enabled {
+                clipboard::snapshot_clipboard_text()
+                    .and_then(|t| providers::sanitize_clipboard_context(&t))
+            } else {
+                None
+            };
             let llm_key = secrets::get_api_key(ApiKeySlot::Llm).map_err(|e| e.to_string())?;
-            let llm_result = providers::cleanup_transcript_with_rule(
+            let llm_result = providers::cleanup_transcript_with_rule_and_clipboard(
                 &raw_transcript,
                 selected_text.as_deref(),
                 app_category,
                 matched_rule,
+                clipboard_ctx.as_deref(),
                 &effective_cfg,
                 llm_key.as_deref(),
             )
@@ -1067,11 +1106,23 @@ fn handle_edit_mode_toggle(app: AppHandle) {
 
     match current {
         PipelineState::Idle => {
+            let auto_capture = app
+                .state::<AppState>()
+                .config
+                .lock()
+                .map(|c| c.auto_capture_selection)
+                .unwrap_or(true);
             let app_clone = app.clone();
             tauri::async_runtime::spawn(async move {
-                let captured = tauri::async_runtime::spawn_blocking(
-                    clipboard::capture_selected_text_and_restore,
-                )
+                let captured = tauri::async_runtime::spawn_blocking(move || {
+                    if auto_capture {
+                        clipboard::capture_selected_text_and_restore()
+                    } else {
+                        Ok(clipboard::snapshot_clipboard_text()
+                            .map(|t| t.trim().to_string())
+                            .filter(|t| !t.is_empty()))
+                    }
+                })
                 .await
                 .map_err(|e| format!("Clipboard capture task failed: {e}"))
                 .and_then(|res| res.map_err(|e| e.to_string()));

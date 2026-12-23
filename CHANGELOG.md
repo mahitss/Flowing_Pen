@@ -1,5 +1,17 @@
 # Changelog
 
+## Flowing Pen v1.1.0
+
+Adds multi-project dictionary profiles and generalized multilingual code-switching while preserving Credential Manager hygiene, RAM-only audio/history, `Esc` cancel, Hold-to-Talk, silent `--autostart`, per-app rules, Smart Diff Guard, and non-secret config backups.
+
+### What's New
+- **Per-Project Dictionaries:** Named dictionary profiles (`project_dictionaries`) with optional foreground window-title substring auto-matching via RAM-only `detect_foreground_window_title()` (never logged or persisted), a live **Project Dictionary** system tray submenu, and case-insensitive deduplicated merge with global `custom_vocabulary`. Automatically included in non-secret Export/Import backups.
+- **Multilingual Code-Switch Mode:** Adds `"multilingual_preserve"` to **Language / Code-Switch Mode** so speakers of Portuguese, Spanish, Hindi, or any mixed language keep their primary language natural while preserving English API names, Git branch names, `camelCase`/`snake_case` identifiers, URLs, and numbers verbatim.
+
+### Verification
+- 34/34 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v1.0.0
 
 First stable **v1.0.0** milestone release of Flowing Pen — a private, Windows-native, subscription-free voice dictation and voice-driven text-editing desktop suite.

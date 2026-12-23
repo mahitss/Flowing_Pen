@@ -12,12 +12,61 @@ pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 pub const TARGET_CHANNELS: u16 = 1;
 pub const TARGET_BITS_PER_SAMPLE: u16 = 16;
 
-/// Interval between emitted live RMS level updates (~25 Hz).
-const LEVEL_EMIT_INTERVAL: Duration = Duration::from_millis(40);
+/// Interval between emitted live RMS level updates (~12.5 Hz).
+const LEVEL_EMIT_INTERVAL: Duration = Duration::from_millis(80);
 /// Typical speech RMS ceiling used to normalize levels into `0.0..=1.0`.
 const RMS_FULL_SCALE: f32 = 0.25;
 /// Conservative peak-RMS threshold below which a recording is treated as silent / no mic input.
 pub const SILENCE_RMS_THRESHOLD: f32 = 0.005;
+/// Speech RMS threshold used to arm and reset Toggle-mode VAD silence auto-stop.
+pub const VAD_SPEECH_RMS_THRESHOLD: f32 = 0.015;
+
+/// Lightweight VAD silence tracker for Toggle-mode hands-free auto-stop.
+/// Does NOT trigger until speech has been observed at least once, and resets
+/// whenever speech resumes.
+#[derive(Debug, Clone)]
+pub struct SilenceTracker {
+    threshold_rms: f32,
+    silence_timeout_ms: u64,
+    speech_detected: bool,
+    silence_accum_ms: u64,
+}
+
+impl SilenceTracker {
+    pub fn new(threshold_rms: f32, silence_timeout_ms: u64) -> Self {
+        Self {
+            threshold_rms,
+            silence_timeout_ms,
+            speech_detected: false,
+            silence_accum_ms: 0,
+        }
+    }
+
+    /// Feeds the latest frame RMS and elapsed milliseconds since the previous tick.
+    /// Returns `true` when speech was previously detected and continuous silence
+    /// has reached or exceeded `silence_timeout_ms`.
+    pub fn observe(&mut self, rms: f32, dt_ms: u64) -> bool {
+        if rms.is_finite() && rms >= self.threshold_rms {
+            self.speech_detected = true;
+            self.silence_accum_ms = 0;
+            return false;
+        }
+        if !self.speech_detected {
+            return false;
+        }
+        self.silence_accum_ms = self.silence_accum_ms.saturating_add(dt_ms);
+        self.silence_accum_ms >= self.silence_timeout_ms
+    }
+
+    pub fn reset(&mut self) {
+        self.speech_detected = false;
+        self.silence_accum_ms = 0;
+    }
+
+    pub fn speech_detected(&self) -> bool {
+        self.speech_detected
+    }
+}
 
 /// Short, synthesized in-memory feedback tones for recording state transitions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -273,7 +322,7 @@ impl AudioRecorder {
     }
 
     /// Starts capturing microphone audio from `preferred_device` (falling back to the
-    /// system default input device if `None` or unavailable) and invokes `on_level` at ~25 Hz.
+    /// system default input device if `None` or unavailable) and invokes `on_level` at ~12.5 Hz.
     pub fn start_with_device_and_level_callback<F>(
         max_record_seconds: u64,
         preferred_device: Option<String>,
@@ -281,6 +330,21 @@ impl AudioRecorder {
     ) -> Result<Self>
     where
         F: Fn(f32) + Send + 'static,
+    {
+        Self::start_with_options(max_record_seconds, preferred_device, None, on_level, || {})
+    }
+
+    /// Starts capturing microphone audio with optional Toggle-mode VAD silence auto-stop.
+    pub fn start_with_options<F, A>(
+        max_record_seconds: u64,
+        preferred_device: Option<String>,
+        vad_silence_ms: Option<u64>,
+        on_level: F,
+        on_auto_stop: A,
+    ) -> Result<Self>
+    where
+        F: Fn(f32) + Send + 'static,
+        A: FnOnce() + Send + 'static,
     {
         let stop_flag = Arc::new(AtomicBool::new(false));
         let cancel_flag = Arc::new(AtomicBool::new(false));
@@ -294,10 +358,12 @@ impl AudioRecorder {
                 capture_loop(
                     max_record_seconds,
                     preferred_device,
+                    vad_silence_ms,
                     stop_clone,
                     cancel_clone,
                     ready_tx,
                     on_level,
+                    on_auto_stop,
                 )
             })
             .context("Failed to spawn audio capture thread")?;
@@ -363,16 +429,19 @@ fn select_input_device(host: &cpal::Host, preferred: Option<&str>) -> Option<cpa
     host.default_input_device()
 }
 
-fn capture_loop<F>(
+fn capture_loop<F, A>(
     max_record_seconds: u64,
     preferred_device: Option<String>,
+    vad_silence_ms: Option<u64>,
     stop_flag: Arc<AtomicBool>,
     cancel_flag: Arc<AtomicBool>,
     ready_tx: std::sync::mpsc::Sender<Result<()>>,
     on_level: F,
+    on_auto_stop: A,
 ) -> Result<AudioCaptureResult>
 where
     F: Fn(f32) + Send + 'static,
+    A: FnOnce() + Send + 'static,
 {
     let host = cpal::default_host();
     let device = match select_input_device(&host, preferred_device.as_deref()) {
@@ -408,6 +477,8 @@ where
     let stop_cb = Arc::clone(&stop_flag);
     let latest_level_bits = Arc::new(AtomicU32::new(0.0f32.to_bits()));
     let latest_level_cb = Arc::clone(&latest_level_bits);
+    let latest_rms_bits = Arc::new(AtomicU32::new(0.0f32.to_bits()));
+    let latest_rms_cb = Arc::clone(&latest_rms_bits);
     let peak_rms_bits = Arc::new(AtomicU32::new(0.0f32.to_bits()));
     let peak_rms_cb = Arc::clone(&peak_rms_bits);
 
@@ -424,6 +495,7 @@ where
             move |data: &[f32], _| {
                 let (_, rms) = compute_amplitude_stats(data);
                 update_max_f32(&peak_rms_cb, rms);
+                latest_rms_cb.store(rms.to_bits(), Ordering::Relaxed);
                 latest_level_cb.store(normalize_rms_level(rms).to_bits(), Ordering::Relaxed);
                 push_samples(&buffer_cb, &stop_cb, max_input_samples, data.iter().copied());
             },
@@ -437,6 +509,7 @@ where
                     data.iter().map(|&s| s as f32 / i16::MAX as f32).collect();
                 let (_, rms) = compute_amplitude_stats(&normalized);
                 update_max_f32(&peak_rms_cb, rms);
+                latest_rms_cb.store(rms.to_bits(), Ordering::Relaxed);
                 latest_level_cb.store(normalize_rms_level(rms).to_bits(), Ordering::Relaxed);
                 push_samples(&buffer_cb, &stop_cb, max_input_samples, normalized.into_iter());
             },
@@ -452,6 +525,7 @@ where
                     .collect();
                 let (_, rms) = compute_amplitude_stats(&normalized);
                 update_max_f32(&peak_rms_cb, rms);
+                latest_rms_cb.store(rms.to_bits(), Ordering::Relaxed);
                 latest_level_cb.store(normalize_rms_level(rms).to_bits(), Ordering::Relaxed);
                 push_samples(&buffer_cb, &stop_cb, max_input_samples, normalized.into_iter());
             },
@@ -482,6 +556,10 @@ where
 
     let _ = ready_tx.send(Ok(()));
 
+    let mut tracker = vad_silence_ms.map(|ms| SilenceTracker::new(VAD_SPEECH_RMS_THRESHOLD, ms));
+    let mut auto_stop_cb = Some(on_auto_stop);
+    let tick_ms = LEVEL_EMIT_INTERVAL.as_millis() as u64;
+
     while !stop_flag.load(Ordering::SeqCst) {
         thread::sleep(LEVEL_EMIT_INTERVAL);
         if stop_flag.load(Ordering::Relaxed) {
@@ -489,6 +567,16 @@ where
         }
         let level = f32::from_bits(latest_level_bits.load(Ordering::Relaxed));
         on_level(level.clamp(0.0, 1.0));
+
+        if let Some(ref mut vad) = tracker {
+            let rms = f32::from_bits(latest_rms_bits.load(Ordering::Relaxed));
+            if vad.observe(rms, tick_ms) {
+                if let Some(cb) = auto_stop_cb.take() {
+                    cb();
+                }
+                break;
+            }
+        }
     }
 
     on_level(0.0);
@@ -746,5 +834,33 @@ mod tests {
             assert!(samples[0].abs() < 1e-4);
         }
         assert!(generate_cue_samples(AudioCue::Start, 0).is_empty());
+    }
+
+    #[test]
+    fn silence_tracker_requires_speech_resets_and_triggers_on_timeout() {
+        let mut tracker = SilenceTracker::new(0.015, 1800);
+
+        // Long silence before any speech must NOT trigger auto-stop.
+        assert!(!tracker.observe(0.002, 5000));
+        assert!(!tracker.speech_detected());
+
+        // Speech arms the tracker.
+        assert!(!tracker.observe(0.04, 80));
+        assert!(tracker.speech_detected());
+
+        // Partial silence below timeout does not trigger.
+        assert!(!tracker.observe(0.002, 1000));
+
+        // Resuming speech resets the accumulated silence timer.
+        assert!(!tracker.observe(0.03, 80));
+        assert!(!tracker.observe(0.002, 1700));
+
+        // Crossing timeout triggers auto-stop.
+        assert!(tracker.observe(0.002, 100));
+
+        // Reset disarms the tracker cleanly.
+        tracker.reset();
+        assert!(!tracker.speech_detected());
+        assert!(!tracker.observe(0.001, 5000));
     }
 }

@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v1.2.0
+
+Adds selection-aware Edit Mode control, zero-latency local voice macros, and opt-in secret-filtered clipboard context while preserving Credential Manager hygiene, RAM-only audio/history, `Esc` cancel, Hold-to-Talk, silent `--autostart`, exit guard, hotkey logging, per-app rules, Smart Diff Guard, Multilingual Preserve, Project Dictionaries, and non-secret config backups.
+
+### What's New
+- **Selection-Aware Edit Mode Toggle:** Auto-captures highlighted text via `Ctrl+C` (snapshot/restore clipboard in RAM) when `auto_capture_selection` is enabled (default `true`).
+- **Instant Local Voice Macros:** Zero-LLM-latency trigger → expansion snippets matched right after STT (`match_voice_macro`), pasting immediately and logging `voice_macro_triggered` without content.
+- **Opt-in Clipboard-Aware Dictation:** Optional `clipboard_context_enabled` (default `false`) passes sanitized RAM-only reference text in `<clipboard_context>` during Dictation LLM cleanup, automatically skipping empty, >4,000-char, or secret-like content (`sk-`, `gsk_`, `nvapi-`, `ghp_`, `AIza`, `Bearer`).
+
+### Verification
+- 36/36 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v1.1.1
 
 Patch release hardening Windows background daemon persistence and global hotkey lifecycle diagnostics.

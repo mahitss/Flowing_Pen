@@ -1,5 +1,17 @@
 # Changelog
 
+## Flowing Pen v1.5.0
+
+Adds an optional, one-click Local Whisper (`whisper.cpp`) offline STT manager on `127.0.0.1` so users can dictate offline without any cloud API key—while preserving Windows Credential Manager hygiene, RAM-only audio/history, and all existing dictation/edit features.
+
+### What's New
+- **One-Click Local Whisper (`whisper.cpp`) Offline STT:** Added `local_whisper.rs` managing models and `whisper-server.exe` strictly under `%LOCALAPPDATA%\FlowingPen\local_whisper\`, streaming official Hugging Face GGML models atomically (`.part` → `.bin`) with live `local-whisper-progress` events, loopback-only `127.0.0.1:<port>` execution (`CREATE_NO_WINDOW`), automatic cleanup on tray Quit/Drop, and zero cloud API key required when running.
+- **Config & Settings UI:** Added `local_whisper_enabled` (default `false`), `local_whisper_model` (default `"base.en"`), and `local_whisper_port` (default `8178`, clamped `1024..=65535`), plus a **Local Offline STT (whisper.cpp)** card in Settings with status badges, download progress bar, and Start/Stop controls.
+
+### Verification
+- 41/41 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v1.4.0
 
 Developer polish release adding terminal-safe paste modes per app, a RAM-only latency mini-panel, and an on-demand GitHub Releases update checker while preserving Credential Manager hygiene, RAM-only audio/history, and all existing dictation/edit features.

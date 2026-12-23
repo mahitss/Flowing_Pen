@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v1.1.1
+
+Patch release hardening Windows background daemon persistence and global hotkey lifecycle diagnostics.
+
+### Fixes & Hardening
+- **Daemon Exit Guard:** Added `user_requested_quit` guard on `RunEvent::ExitRequested` so unexpected close/exit events call `api.prevent_exit()` unless the user explicitly clicks **Quit** in the tray menu.
+- **Single-Instance & Startup Hardening:** Duplicate `--autostart` launches are ignored without popping up Settings, and `main_window_hidden_to_tray` is logged on close-to-tray.
+- **Explicit Hotkey Registration Logging:** Logs `hotkey_registered`, `hotkey_registration_failed`, `hotkey_reregistered`, and `hotkey_reregister_failed` (with rollback to previous hotkeys) and surfaces startup registration errors on the status pill.
+
+### Verification
+- 34/34 Rust unit tests passing; 0 warnings across `cargo check` and `tsc`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v1.1.0
 
 Adds multi-project dictionary profiles and generalized multilingual code-switching while preserving Credential Manager hygiene, RAM-only audio/history, `Esc` cancel, Hold-to-Talk, silent `--autostart`, per-app rules, Smart Diff Guard, and non-secret config backups.

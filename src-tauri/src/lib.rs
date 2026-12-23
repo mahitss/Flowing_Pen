@@ -3,6 +3,7 @@ pub mod audio;
 pub mod clipboard;
 pub mod config;
 pub mod hotkey;
+pub mod local_whisper;
 pub mod providers;
 pub mod secrets;
 
@@ -184,6 +185,7 @@ pub struct AppState {
     pub history: Mutex<HistoryBuffer>,
     pub last_raw_transcript: Mutex<Option<String>>,
     pub last_metrics: Mutex<Option<LastDictationMetrics>>,
+    pub local_whisper: local_whisper::LocalWhisperManager,
     pub user_requested_quit: AtomicBool,
 }
 
@@ -199,6 +201,7 @@ impl AppState {
             history: Mutex::new(HistoryBuffer::default()),
             last_raw_transcript: Mutex::new(None),
             last_metrics: Mutex::new(None),
+            local_whisper: local_whisper::LocalWhisperManager::default(),
             user_requested_quit: AtomicBool::new(false),
         }
     }
@@ -449,6 +452,72 @@ fn copy_history_item(index: usize, state: State<'_, AppState>) -> Result<(), Str
     clipboard::write_clipboard_text(&entry).map_err(|e| e.to_string())?;
     log_diagnostic(&format!("Copied history entry (chars={})", entry.chars().count()));
     Ok(())
+}
+
+#[tauri::command]
+fn get_local_whisper_status(
+    state: State<'_, AppState>,
+) -> Result<local_whisper::LocalWhisperStatus, String> {
+    let (model, port) = state
+        .config
+        .lock()
+        .map(|c| (c.local_whisper_model.clone(), c.local_whisper_port))
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    Ok(state.local_whisper.status(&model, port))
+}
+
+#[tauri::command]
+async fn download_local_whisper_model(
+    app: AppHandle,
+    model: String,
+) -> Result<local_whisper::LocalWhisperStatus, String> {
+    let app_for_emit = app.clone();
+    local_whisper::download_model(&model, move |progress| {
+        let _ = app_for_emit.emit(local_whisper::LOCAL_WHISPER_PROGRESS_EVENT, progress);
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    log_diagnostic("local_whisper_download_done");
+    let app_state = app.state::<AppState>();
+    let port = app_state
+        .config
+        .lock()
+        .map(|c| c.local_whisper_port)
+        .unwrap_or(local_whisper::DEFAULT_LOCAL_WHISPER_PORT);
+    Ok(app_state.local_whisper.status(&model, port))
+}
+
+#[tauri::command]
+fn start_local_whisper(
+    state: State<'_, AppState>,
+) -> Result<local_whisper::LocalWhisperStatus, String> {
+    let (model, port) = state
+        .config
+        .lock()
+        .map(|c| (c.local_whisper_model.clone(), c.local_whisper_port))
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    state
+        .local_whisper
+        .start(&model, port)
+        .map_err(|e| e.to_string())?;
+    log_diagnostic("local_whisper_started");
+    Ok(state.local_whisper.status(&model, port))
+}
+
+#[tauri::command]
+fn stop_local_whisper(
+    state: State<'_, AppState>,
+) -> Result<local_whisper::LocalWhisperStatus, String> {
+    let (model, port) = state
+        .config
+        .lock()
+        .map(|c| (c.local_whisper_model.clone(), c.local_whisper_port))
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    if state.local_whisper.stop() {
+        log_diagnostic("local_whisper_stopped");
+    }
+    Ok(state.local_whisper.status(&model, port))
 }
 
 #[tauri::command]
@@ -903,7 +972,35 @@ async fn stop_and_process_internal(
             return Ok::<Option<String>, String>(None);
         }
 
-        let stt_key = if providers::is_local_endpoint(&cfg.stt_base_url) {
+        let stt_key = if cfg.local_whisper_enabled {
+            let status = app
+                .state::<AppState>()
+                .local_whisper
+                .status(&cfg.local_whisper_model, cfg.local_whisper_port);
+            if !status.binary_installed {
+                emit_pipeline_warning(
+                    &app,
+                    "Local Whisper binary missing — check Settings".to_string(),
+                );
+                return Ok::<Option<String>, String>(None);
+            }
+            if !status.model_installed {
+                emit_pipeline_warning(
+                    &app,
+                    "Local Whisper model not downloaded — check Settings".to_string(),
+                );
+                return Ok::<Option<String>, String>(None);
+            }
+            if !status.running {
+                emit_pipeline_warning(
+                    &app,
+                    "Local Whisper not running — start it in Settings".to_string(),
+                );
+                return Ok::<Option<String>, String>(None);
+            }
+            effective_cfg.stt_base_url = status.endpoint_url;
+            None
+        } else if providers::is_local_endpoint(&cfg.stt_base_url) {
             secrets::get_api_key(ApiKeySlot::Stt).ok().flatten()
         } else {
             secrets::get_api_key(ApiKeySlot::Stt).map_err(|e| e.to_string())?
@@ -1596,6 +1693,10 @@ pub fn run() {
             copy_text_to_clipboard,
             get_last_dictation_metrics,
             check_for_updates,
+            get_local_whisper_status,
+            download_local_whisper_model,
+            start_local_whisper,
+            stop_local_whisper,
             get_diagnostics_summary,
             get_launch_on_startup,
             set_launch_on_startup,

@@ -33,6 +33,24 @@ export interface ProjectDictionary {
 }
 
 export type PasteMode = "ctrl_v" | "shift_insert" | "copy_only";
+export type LocalWhisperModel = "tiny.en" | "base.en" | "small.en" | "base" | "small";
+
+export interface LocalWhisperStatus {
+  binary_installed: boolean;
+  model_installed: boolean;
+  running: boolean;
+  model: string;
+  port: number;
+  endpoint_url: string;
+  install_dir: string;
+}
+
+export interface LocalWhisperProgress {
+  model: string;
+  downloaded_bytes: number;
+  total_bytes: number;
+  percent: number;
+}
 
 export interface AppRule {
   exe_name: string;
@@ -83,6 +101,9 @@ export interface AppConfig {
   auto_capture_selection: boolean;
   auto_stop_silence_enabled: boolean;
   auto_stop_silence_ms: number;
+  local_whisper_enabled: boolean;
+  local_whisper_model: LocalWhisperModel;
+  local_whisper_port: number;
   app_rules: AppRule[];
   cleanup_prompt: string;
   max_record_seconds: number;
@@ -96,6 +117,7 @@ export const PIPELINE_SUCCESS_EVENT = "pipeline-success";
 export const AUDIO_LEVEL_EVENT = "audio-level";
 export const HISTORY_UPDATED_EVENT = "history-updated";
 export const DICTATION_METRICS_EVENT = "dictation-metrics";
+export const LOCAL_WHISPER_PROGRESS_EVENT = "local-whisper-progress";
 
 export interface AudioLevelPayload {
   level: number;
@@ -142,6 +164,9 @@ export const DEFAULT_CONFIG: AppConfig = {
   auto_capture_selection: true,
   auto_stop_silence_enabled: false,
   auto_stop_silence_ms: 1800,
+  local_whisper_enabled: false,
+  local_whisper_model: "base.en",
+  local_whisper_port: 8178,
   app_rules: [],
   cleanup_prompt:
     "Clean up the transcribed speech. Remove filler words (um, uh, like, you know), fix grammar, spelling, and punctuation, and preserve the speaker's original meaning and tone. Return only the cleaned text with no extra commentary.",
@@ -249,6 +274,32 @@ export async function getLastDictationMetrics(): Promise<LastDictationMetrics | 
 
 export async function checkForUpdates(): Promise<UpdateCheckResult> {
   return invoke<UpdateCheckResult>("check_for_updates");
+}
+
+export async function getLocalWhisperStatus(): Promise<LocalWhisperStatus> {
+  return invoke<LocalWhisperStatus>("get_local_whisper_status");
+}
+
+export async function downloadLocalWhisperModel(
+  model: LocalWhisperModel,
+): Promise<LocalWhisperStatus> {
+  return invoke<LocalWhisperStatus>("download_local_whisper_model", { model });
+}
+
+export async function startLocalWhisper(): Promise<LocalWhisperStatus> {
+  return invoke<LocalWhisperStatus>("start_local_whisper");
+}
+
+export async function stopLocalWhisper(): Promise<LocalWhisperStatus> {
+  return invoke<LocalWhisperStatus>("stop_local_whisper");
+}
+
+export async function onLocalWhisperProgress(
+  handler: (progress: LocalWhisperProgress) => void,
+): Promise<UnlistenFn> {
+  return listen<LocalWhisperProgress>(LOCAL_WHISPER_PROGRESS_EVENT, (event) => {
+    handler(event.payload);
+  });
 }
 
 export async function onDictationMetrics(

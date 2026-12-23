@@ -20,6 +20,8 @@ pub const DEFAULT_AUTO_STOP_SILENCE_MS: u64 = 1800;
 pub const MIN_AUTO_STOP_SILENCE_MS: u64 = 800;
 pub const MAX_AUTO_STOP_SILENCE_MS: u64 = 5000;
 pub const DEFAULT_PASTE_MODE: &str = "ctrl_v";
+pub const DEFAULT_LOCAL_WHISPER_MODEL: &str = "base.en";
+pub const DEFAULT_LOCAL_WHISPER_PORT: u16 = 8178;
 
 fn default_true() -> bool {
     true
@@ -27,6 +29,14 @@ fn default_true() -> bool {
 
 fn default_paste_mode() -> String {
     DEFAULT_PASTE_MODE.to_string()
+}
+
+fn default_local_whisper_model() -> String {
+    DEFAULT_LOCAL_WHISPER_MODEL.to_string()
+}
+
+fn default_local_whisper_port() -> u16 {
+    DEFAULT_LOCAL_WHISPER_PORT
 }
 
 fn default_auto_stop_silence_ms() -> u64 {
@@ -135,6 +145,12 @@ pub struct AppConfig {
     #[serde(default = "default_auto_stop_silence_ms")]
     pub auto_stop_silence_ms: u64,
     #[serde(default)]
+    pub local_whisper_enabled: bool,
+    #[serde(default = "default_local_whisper_model")]
+    pub local_whisper_model: String,
+    #[serde(default = "default_local_whisper_port")]
+    pub local_whisper_port: u16,
+    #[serde(default)]
     pub app_rules: Vec<AppRule>,
     pub cleanup_prompt: String,
     pub max_record_seconds: u64,
@@ -166,6 +182,9 @@ impl Default for AppConfig {
             auto_capture_selection: true,
             auto_stop_silence_enabled: false,
             auto_stop_silence_ms: DEFAULT_AUTO_STOP_SILENCE_MS,
+            local_whisper_enabled: false,
+            local_whisper_model: default_local_whisper_model(),
+            local_whisper_port: default_local_whisper_port(),
             app_rules: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
             max_record_seconds: DEFAULT_MAX_RECORD_SECONDS,
@@ -242,6 +261,12 @@ impl AppConfig {
                 MAX_ALLOWED_RECORD_SECONDS
             );
         }
+        if !crate::local_whisper::validate_local_whisper_model(&self.local_whisper_model) {
+            bail!(
+                "Invalid local_whisper_model '{}'; expected 'tiny.en', 'base.en', 'small.en', 'base', or 'small'",
+                self.local_whisper_model
+            );
+        }
         for rule in &self.app_rules {
             if !matches!(
                 rule.paste_mode.trim().to_ascii_lowercase().as_str(),
@@ -313,6 +338,7 @@ pub fn load_or_create_config_at(path: &Path) -> Result<AppConfig> {
     let mut cfg: AppConfig = serde_json::from_str(&contents)
         .with_context(|| format!("Failed to parse config file at {}", path.display()))?;
     cfg.auto_stop_silence_ms = clamp_auto_stop_silence_ms(cfg.auto_stop_silence_ms);
+    cfg.local_whisper_port = crate::local_whisper::clamp_local_whisper_port(cfg.local_whisper_port);
     cfg.validate()?;
     Ok(cfg)
 }
@@ -376,6 +402,7 @@ pub fn parse_and_validate_backup_json(json: &str) -> Result<AppConfig> {
     let mut cfg: AppConfig =
         serde_json::from_value(value).context("Backup JSON does not match AppConfig schema")?;
     cfg.auto_stop_silence_ms = clamp_auto_stop_silence_ms(cfg.auto_stop_silence_ms);
+    cfg.local_whisper_port = crate::local_whisper::clamp_local_whisper_port(cfg.local_whisper_port);
     cfg.validate()?;
     Ok(cfg)
 }
@@ -384,6 +411,8 @@ pub fn parse_and_validate_backup_json(json: &str) -> Result<AppConfig> {
 pub fn save_config_at(path: &Path, cfg: &AppConfig) -> Result<()> {
     let mut normalized = cfg.clone();
     normalized.auto_stop_silence_ms = clamp_auto_stop_silence_ms(normalized.auto_stop_silence_ms);
+    normalized.local_whisper_port =
+        crate::local_whisper::clamp_local_whisper_port(normalized.local_whisper_port);
     normalized.validate()?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
@@ -449,6 +478,9 @@ mod tests {
         assert!(created.auto_capture_selection);
         assert!(!created.auto_stop_silence_enabled);
         assert_eq!(created.auto_stop_silence_ms, DEFAULT_AUTO_STOP_SILENCE_MS);
+        assert!(!created.local_whisper_enabled);
+        assert_eq!(created.local_whisper_model, DEFAULT_LOCAL_WHISPER_MODEL);
+        assert_eq!(created.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert_eq!(created.input_device_name, None);
         assert!(path.exists());
 
@@ -485,6 +517,9 @@ mod tests {
         updated.auto_capture_selection = false;
         updated.auto_stop_silence_enabled = true;
         updated.auto_stop_silence_ms = 2400;
+        updated.local_whisper_enabled = true;
+        updated.local_whisper_model = "small.en".to_string();
+        updated.local_whisper_port = 8199;
         updated.app_rules = vec![
             AppRule {
                 exe_name: "Code.exe".to_string(),
@@ -531,6 +566,9 @@ mod tests {
         assert!(!reloaded.auto_capture_selection);
         assert!(reloaded.auto_stop_silence_enabled);
         assert_eq!(reloaded.auto_stop_silence_ms, 2400);
+        assert!(reloaded.local_whisper_enabled);
+        assert_eq!(reloaded.local_whisper_model, "small.en");
+        assert_eq!(reloaded.local_whisper_port, 8199);
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
 
         // Out-of-range auto_stop_silence_ms is clamped into 800..=5000.
@@ -575,6 +613,9 @@ mod tests {
         assert!(legacy.auto_capture_selection);
         assert!(!legacy.auto_stop_silence_enabled);
         assert_eq!(legacy.auto_stop_silence_ms, DEFAULT_AUTO_STOP_SILENCE_MS);
+        assert!(!legacy.local_whisper_enabled);
+        assert_eq!(legacy.local_whisper_model, DEFAULT_LOCAL_WHISPER_MODEL);
+        assert_eq!(legacy.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());

@@ -19,7 +19,7 @@ use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
-use tauri::menu::{Menu, MenuItem, Submenu};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
 
@@ -106,7 +106,9 @@ pub struct AudioLevelPayload {
 const TRAY_OPEN_ID: &str = "open";
 const TRAY_TOGGLE_ID: &str = "toggle";
 const TRAY_COPY_LAST_ID: &str = "copy-last";
+const TRAY_REPASTE_LAST_ID: &str = "repaste-last";
 const TRAY_COPY_RAW_ID: &str = "copy-raw";
+const TRAY_SMART_MODES_ID: &str = "smart-modes-toggle";
 const TRAY_PROJ_DICT_NONE_ID: &str = "proj-dict-none";
 const TRAY_PROJ_DICT_PREFIX: &str = "proj-dict:";
 const TRAY_QUIT_ID: &str = "quit";
@@ -752,6 +754,99 @@ fn startup_shortcut_path() -> Result<std::path::PathBuf, String> {
         .join("Programs")
         .join("Startup")
         .join("Flowing Pen.lnk"))
+}
+
+/// Safely quotes the executable path for `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+/// so paths containing spaces launch silently with `--autostart`.
+pub fn format_autostart_run_value(exe_path: &str) -> String {
+    let trimmed = exe_path.trim().trim_matches('"');
+    format!("\"{trimmed}\" --autostart")
+}
+
+#[cfg(windows)]
+const AUTOSTART_RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(windows)]
+const AUTOSTART_VALUE_NAME: &str = "FlowingPen";
+
+#[cfg(windows)]
+pub fn is_autostart_enabled() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("reg")
+        .args(["query", AUTOSTART_RUN_KEY, "/v", AUTOSTART_VALUE_NAME])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+pub fn is_autostart_enabled() -> bool {
+    false
+}
+
+#[cfg(windows)]
+pub fn set_autostart_enabled(enabled: bool) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    if enabled {
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Failed to resolve current executable: {e}"))?;
+        let run_val = format_autostart_run_value(&exe.to_string_lossy());
+        let output = std::process::Command::new("reg")
+            .args([
+                "add",
+                AUTOSTART_RUN_KEY,
+                "/v",
+                AUTOSTART_VALUE_NAME,
+                "/t",
+                "REG_SZ",
+                "/d",
+                &run_val,
+                "/f",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Failed to invoke reg.exe: {e}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "Failed to enable autostart: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+    } else {
+        let output = std::process::Command::new("reg")
+            .args(["delete", AUTOSTART_RUN_KEY, "/v", AUTOSTART_VALUE_NAME, "/f"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Failed to invoke reg.exe: {e}"))?;
+        if !output.status.success() && is_autostart_enabled() {
+            return Err(format!(
+                "Failed to disable autostart: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn set_autostart_enabled(_enabled: bool) -> Result<(), String> {
+    Err("Windows Run-key autostart is only supported on Windows.".to_string())
+}
+
+#[tauri::command]
+fn get_autostart_status() -> bool {
+    is_autostart_enabled()
+}
+
+#[tauri::command]
+fn set_autostart_status(enabled: bool) -> Result<bool, String> {
+    set_autostart_enabled(enabled)?;
+    log_diagnostic(&format!("autostart_run_key_updated: enabled={enabled}"));
+    Ok(is_autostart_enabled())
 }
 
 #[tauri::command]
@@ -1691,8 +1786,23 @@ fn build_tray_menu(app: &AppHandle, cfg: &AppConfig) -> tauri::Result<Menu<tauri
         MenuItem::with_id(app, TRAY_TOGGLE_ID, "Start/Stop Recording", true, None::<&str>)?;
     let copy_last_item =
         MenuItem::with_id(app, TRAY_COPY_LAST_ID, "Copy Last Dictation", true, None::<&str>)?;
+    let repaste_last_item = MenuItem::with_id(
+        app,
+        TRAY_REPASTE_LAST_ID,
+        "Re-paste Last Dictation",
+        true,
+        None::<&str>,
+    )?;
     let copy_raw_item =
         MenuItem::with_id(app, TRAY_COPY_RAW_ID, "Copy Raw Transcript", true, None::<&str>)?;
+    let smart_modes_item = CheckMenuItem::with_id(
+        app,
+        TRAY_SMART_MODES_ID,
+        "Per-App Smart Modes",
+        true,
+        cfg.smart_modes_enabled,
+        None::<&str>,
+    )?;
 
     let active_lower = cfg
         .active_project_dictionary
@@ -1736,7 +1846,9 @@ fn build_tray_menu(app: &AppHandle, cfg: &AppConfig) -> tauri::Result<Menu<tauri
         &[
             &open_item,
             &toggle_item,
+            &smart_modes_item,
             &proj_submenu,
+            &repaste_last_item,
             &copy_last_item,
             &copy_raw_item,
             &quit_item,
@@ -1788,6 +1900,30 @@ fn setup_tray(app: &mut tauri::App, initial_config: &AppConfig) -> tauri::Result
             match id {
                 TRAY_OPEN_ID => show_main_window(app),
                 TRAY_TOGGLE_ID => handle_hotkey_toggle(app.clone()),
+                TRAY_REPASTE_LAST_ID => {
+                    let app_clone = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(err) = repaste_last_dictation(app_clone.clone()).await {
+                            emit_pipeline_error(&app_clone, err);
+                        }
+                    });
+                }
+                TRAY_SMART_MODES_ID => {
+                    let updated_cfg = {
+                        let app_state = app.state::<AppState>();
+                        let Ok(mut guard) = app_state.config.lock() else {
+                            return;
+                        };
+                        guard.smart_modes_enabled = !guard.smart_modes_enabled;
+                        guard.clone()
+                    };
+                    let _ = config::save_config(&updated_cfg);
+                    rebuild_tray_menu(app, &updated_cfg);
+                    log_diagnostic(&format!(
+                        "smart_modes_toggled: enabled={}",
+                        updated_cfg.smart_modes_enabled
+                    ));
+                }
                 TRAY_COPY_LAST_ID => {
                     let latest = {
                         let app_state = app.state::<AppState>();
@@ -1988,6 +2124,8 @@ pub fn run() {
             get_diagnostics_summary,
             get_launch_on_startup,
             set_launch_on_startup,
+            get_autostart_status,
+            set_autostart_status,
             list_input_devices,
             set_dock_pill_visible,
             toggle_recording,
@@ -2115,6 +2253,18 @@ mod tests {
                 .expect("edit mode ok should succeed");
         assert_eq!(edit_ok, "sig");
         assert!(!edit_fb);
+    }
+
+    #[test]
+    fn format_autostart_run_value_quotes_paths_with_spaces() {
+        assert_eq!(
+            format_autostart_run_value(r"C:\Program Files\Flowing Pen\flowing-pen.exe"),
+            r#""C:\Program Files\Flowing Pen\flowing-pen.exe" --autostart"#
+        );
+        assert_eq!(
+            format_autostart_run_value(r#""C:\Apps\Flowing Pen\flowing-pen.exe""#),
+            r#""C:\Apps\Flowing Pen\flowing-pen.exe" --autostart"#
+        );
     }
 
     #[test]

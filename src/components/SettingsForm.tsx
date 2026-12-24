@@ -7,6 +7,7 @@ import {
   clearRecentDictations,
   copyTextToClipboard,
   downloadLocalWhisperModel,
+  getAutostartStatus,
   getLastDictationMetrics,
   getLocalWhisperStatus,
   getRecentDictations,
@@ -18,6 +19,7 @@ import {
   onLocalWhisperDownloadProgress,
   onLocalWhisperProgress,
   repasteLastDictation,
+  setAutostartStatus,
   setDockPillVisible,
   startLocalWhisper,
   stopLocalWhisper,
@@ -205,6 +207,8 @@ export function SettingsForm({
   const [lastMetrics, setLastMetrics] = useState<LastDictationMetrics | null>(null);
   const [recentDictations, setRecentDictations] = useState<RecentDictation[]>([]);
   const [recentStatus, setRecentStatus] = useState<string | null>(null);
+  const [autostartEnabled, setAutostartEnabled] = useState(false);
+  const [autostartBusy, setAutostartBusy] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -231,6 +235,19 @@ export function SettingsForm({
   const [ruleStyleHint, setRuleStyleHint] = useState("");
   const [rulePasteMode, setRulePasteMode] = useState<PasteMode>("ctrl_v");
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!tauriAvailable || section !== "general") return;
+    let disposed = false;
+    void getAutostartStatus()
+      .then((enabled) => {
+        if (!disposed) setAutostartEnabled(enabled);
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+    };
+  }, [tauriAvailable, section]);
 
   useEffect(() => {
     if (!tauriAvailable || section !== "general") return;
@@ -1485,6 +1502,32 @@ export function SettingsForm({
               checked={launchOnStartup}
               disabled={!tauriAvailable || startupBusy}
               onChange={(e) => void onToggleStartup(e.target.checked)}
+              className="h-4 w-4 accent-emerald-500"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                Start with Windows
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Registers silent tray launch via HKCU Run key.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Start with Windows"
+              checked={autostartEnabled}
+              disabled={!tauriAvailable || autostartBusy}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setAutostartBusy(true);
+                void setAutostartStatus(next)
+                  .then((confirmed) => setAutostartEnabled(confirmed))
+                  .catch(() => {})
+                  .finally(() => setAutostartBusy(false));
+              }}
               className="h-4 w-4 accent-emerald-500"
             />
           </div>

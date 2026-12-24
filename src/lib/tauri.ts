@@ -389,6 +389,14 @@ export async function setLaunchOnStartup(enabled: boolean): Promise<void> {
   return invoke<void>("set_launch_on_startup", { enabled });
 }
 
+export async function getAutostartStatus(): Promise<boolean> {
+  return invoke<boolean>("get_autostart_status");
+}
+
+export async function setAutostartStatus(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>("set_autostart_status", { enabled });
+}
+
 export async function listInputDevices(): Promise<string[]> {
   return invoke<string[]>("list_input_devices");
 }

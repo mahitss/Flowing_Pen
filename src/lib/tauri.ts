@@ -35,6 +35,12 @@ export interface ProjectDictionary {
 export type PasteMode = "ctrl_v" | "shift_insert" | "copy_only";
 export type LocalWhisperModel = "tiny.en" | "base.en" | "small.en" | "base" | "small";
 
+export interface LocalWhisperModelInfo {
+  id: LocalWhisperModel;
+  filename: string;
+  installed: boolean;
+}
+
 export interface LocalWhisperStatus {
   binary_installed: boolean;
   model_installed: boolean;
@@ -43,6 +49,7 @@ export interface LocalWhisperStatus {
   port: number;
   endpoint_url: string;
   install_dir: string;
+  models: LocalWhisperModelInfo[];
 }
 
 export interface LocalWhisperProgress {
@@ -102,6 +109,7 @@ export interface AppConfig {
   auto_stop_silence_enabled: boolean;
   auto_stop_silence_ms: number;
   local_whisper_enabled: boolean;
+  local_whisper_auto_start: boolean;
   local_whisper_model: LocalWhisperModel;
   local_whisper_port: number;
   app_rules: AppRule[];
@@ -165,6 +173,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   auto_stop_silence_enabled: false,
   auto_stop_silence_ms: 1800,
   local_whisper_enabled: false,
+  local_whisper_auto_start: true,
   local_whisper_model: "base.en",
   local_whisper_port: 8178,
   app_rules: [],

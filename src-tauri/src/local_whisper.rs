@@ -13,13 +13,24 @@ pub const MIN_LOCAL_WHISPER_PORT: u16 = 1024;
 pub const MAX_LOCAL_WHISPER_PORT: u16 = 65535;
 pub const DEFAULT_LOCAL_WHISPER_PORT: u16 = 8178;
 pub const DEFAULT_LOCAL_WHISPER_MODEL: &str = "base.en";
+pub const SUPPORTED_LOCAL_WHISPER_MODELS: &[&str] =
+    &["tiny.en", "base.en", "small.en", "base", "small"];
 
 /// Returns `true` if `model` is one of the supported GGML Whisper models.
 pub fn validate_local_whisper_model(model: &str) -> bool {
-    matches!(
-        model.trim(),
-        "tiny.en" | "base.en" | "small.en" | "base" | "small"
-    )
+    SUPPORTED_LOCAL_WHISPER_MODELS.contains(&model.trim())
+}
+
+/// Normalizes a model identifier, falling back to `base.en` if unknown.
+pub fn normalize_local_whisper_model(model: &str) -> &'static str {
+    match model.trim() {
+        "tiny.en" => "tiny.en",
+        "base.en" => "base.en",
+        "small.en" => "small.en",
+        "base" => "base",
+        "small" => "small",
+        _ => DEFAULT_LOCAL_WHISPER_MODEL,
+    }
 }
 
 /// Clamps the local Whisper loopback server port into `1024..=65535`.
@@ -82,6 +93,13 @@ pub fn model_path(model: &str) -> Result<PathBuf> {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct LocalWhisperModelInfo {
+    pub id: String,
+    pub filename: String,
+    pub installed: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct LocalWhisperStatus {
     pub binary_installed: bool,
     pub model_installed: bool,
@@ -90,6 +108,7 @@ pub struct LocalWhisperStatus {
     pub port: u16,
     pub endpoint_url: String,
     pub install_dir: String,
+    pub models: Vec<LocalWhisperModelInfo>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -113,6 +132,27 @@ impl Default for LocalWhisperManager {
     }
 }
 
+/// Checks whether `127.0.0.1:<port>` is currently accepting TCP connections.
+pub fn is_server_reachable(port: u16, timeout: Duration) -> bool {
+    let clamped = clamp_local_whisper_port(port);
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], clamped));
+    std::net::TcpStream::connect_timeout(&addr, timeout).is_ok()
+}
+
+/// Polls `127.0.0.1:<port>` until reachable or `timeout` elapses.
+pub fn wait_for_server_ready(port: u16, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if is_server_reachable(port, Duration::from_millis(250)) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+}
+
 impl LocalWhisperManager {
     pub fn is_running(&self) -> bool {
         let Ok(mut guard) = self.child.lock() else {
@@ -130,6 +170,27 @@ impl LocalWhisperManager {
         }
     }
 
+    /// Ensures the loopback server is running and reachable.
+    /// If not reachable, attempts one clean restart and waits up to `wait_timeout`.
+    /// Returns `Ok(true)` if a start/restart was performed, or `Ok(false)` if already healthy.
+    pub fn ensure_running(&self, model: &str, port: u16, wait_timeout: Duration) -> Result<bool> {
+        let clamped_port = clamp_local_whisper_port(port);
+        if self.is_running() && is_server_reachable(clamped_port, Duration::from_millis(300)) {
+            return Ok(false);
+        }
+
+        let _ = self.stop();
+        self.start(model, clamped_port)?;
+        if wait_for_server_ready(clamped_port, wait_timeout) {
+            return Ok(true);
+        }
+
+        bail!(
+            "Local Whisper server did not become ready on 127.0.0.1:{clamped_port} within {}s.",
+            wait_timeout.as_secs().max(1)
+        )
+    }
+
     pub fn status(&self, model: &str, port: u16) -> LocalWhisperStatus {
         let clamped_port = clamp_local_whisper_port(port);
         let dir = local_whisper_dir().ok();
@@ -139,6 +200,18 @@ impl LocalWhisperManager {
             .unwrap_or_default();
         let binary_installed = binary_path().map(|p| p.exists()).unwrap_or(false);
         let model_installed = model_path(model).map(|p| p.exists()).unwrap_or(false);
+        let models = SUPPORTED_LOCAL_WHISPER_MODELS
+            .iter()
+            .map(|id| {
+                let filename = model_filename(id).unwrap_or_default().to_string();
+                let installed = model_path(id).map(|p| p.exists()).unwrap_or(false);
+                LocalWhisperModelInfo {
+                    id: (*id).to_string(),
+                    filename,
+                    installed,
+                }
+            })
+            .collect();
 
         LocalWhisperStatus {
             binary_installed,
@@ -148,6 +221,7 @@ impl LocalWhisperManager {
             port: clamped_port,
             endpoint_url: endpoint_url(clamped_port),
             install_dir,
+            models,
         }
     }
 
@@ -553,6 +627,18 @@ mod tests {
         let url = model_download_url("base.en").expect("base.en URL");
         assert!(url.starts_with("https://huggingface.co/ggerganov/whisper.cpp/"));
         assert!(url.ends_with("ggml-base.en.bin"));
+    }
+
+    #[test]
+    fn model_filename_and_normalize_fallback_to_base_en() {
+        assert_eq!(model_filename("tiny.en"), Some("ggml-tiny.en.bin"));
+        assert_eq!(model_filename("base.en"), Some("ggml-base.en.bin"));
+        assert_eq!(model_filename("small.en"), Some("ggml-small.en.bin"));
+        assert_eq!(model_filename("unknown"), None);
+        assert_eq!(normalize_local_whisper_model("tiny.en"), "tiny.en");
+        assert_eq!(normalize_local_whisper_model("small.en"), "small.en");
+        assert_eq!(normalize_local_whisper_model("unknown-model"), "base.en");
+        assert_eq!(normalize_local_whisper_model(""), "base.en");
     }
 
     #[test]

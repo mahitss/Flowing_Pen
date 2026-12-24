@@ -146,6 +146,8 @@ pub struct AppConfig {
     pub auto_stop_silence_ms: u64,
     #[serde(default)]
     pub local_whisper_enabled: bool,
+    #[serde(default = "default_true")]
+    pub local_whisper_auto_start: bool,
     #[serde(default = "default_local_whisper_model")]
     pub local_whisper_model: String,
     #[serde(default = "default_local_whisper_port")]
@@ -183,6 +185,7 @@ impl Default for AppConfig {
             auto_stop_silence_enabled: false,
             auto_stop_silence_ms: DEFAULT_AUTO_STOP_SILENCE_MS,
             local_whisper_enabled: false,
+            local_whisper_auto_start: true,
             local_whisper_model: default_local_whisper_model(),
             local_whisper_port: default_local_whisper_port(),
             app_rules: Vec::new(),
@@ -479,6 +482,7 @@ mod tests {
         assert!(!created.auto_stop_silence_enabled);
         assert_eq!(created.auto_stop_silence_ms, DEFAULT_AUTO_STOP_SILENCE_MS);
         assert!(!created.local_whisper_enabled);
+        assert!(created.local_whisper_auto_start);
         assert_eq!(created.local_whisper_model, DEFAULT_LOCAL_WHISPER_MODEL);
         assert_eq!(created.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert_eq!(created.input_device_name, None);
@@ -518,6 +522,7 @@ mod tests {
         updated.auto_stop_silence_enabled = true;
         updated.auto_stop_silence_ms = 2400;
         updated.local_whisper_enabled = true;
+        updated.local_whisper_auto_start = false;
         updated.local_whisper_model = "small.en".to_string();
         updated.local_whisper_port = 8199;
         updated.app_rules = vec![
@@ -567,6 +572,7 @@ mod tests {
         assert!(reloaded.auto_stop_silence_enabled);
         assert_eq!(reloaded.auto_stop_silence_ms, 2400);
         assert!(reloaded.local_whisper_enabled);
+        assert!(!reloaded.local_whisper_auto_start);
         assert_eq!(reloaded.local_whisper_model, "small.en");
         assert_eq!(reloaded.local_whisper_port, 8199);
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
@@ -614,6 +620,7 @@ mod tests {
         assert!(!legacy.auto_stop_silence_enabled);
         assert_eq!(legacy.auto_stop_silence_ms, DEFAULT_AUTO_STOP_SILENCE_MS);
         assert!(!legacy.local_whisper_enabled);
+        assert!(legacy.local_whisper_auto_start);
         assert_eq!(legacy.local_whisper_model, DEFAULT_LOCAL_WHISPER_MODEL);
         assert_eq!(legacy.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert_eq!(legacy.input_device_name, None);

@@ -181,6 +181,7 @@ export function SettingsForm({
     auto_stop_silence_enabled: config.auto_stop_silence_enabled ?? false,
     auto_stop_silence_ms: config.auto_stop_silence_ms ?? 1800,
     local_whisper_enabled: config.local_whisper_enabled ?? false,
+    local_whisper_auto_start: config.local_whisper_auto_start ?? true,
     local_whisper_model: config.local_whisper_model ?? "base.en",
     local_whisper_port: config.local_whisper_port ?? 8178,
     app_rules: (config.app_rules ?? []).map((r) => ({
@@ -604,6 +605,16 @@ export function SettingsForm({
         ? "Too quiet"
         : "Good level";
 
+  const selectedModelInstalled =
+    whisperStatus?.models?.find((m) => m.id === draft.local_whisper_model)?.installed ??
+    (whisperStatus?.model === draft.local_whisper_model ? whisperStatus.model_installed : false);
+
+  const modelBadgeSuffix = (id: LocalWhisperModel) => {
+    const info = whisperStatus?.models?.find((m) => m.id === id);
+    if (!info) return "";
+    return info.installed ? " — ✓ Installed" : " — Not downloaded";
+  };
+
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       {section === "general" && (
@@ -715,21 +726,38 @@ export function SettingsForm({
                 Runs on <code className="font-mono">127.0.0.1</code> with no cloud API key required.
               </p>
             </div>
-            <label className="inline-flex items-center gap-2 text-xs text-zinc-200">
-              <input
-                type="checkbox"
-                aria-label="Use Local Whisper (Offline, No API Key)"
-                checked={draft.local_whisper_enabled}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    local_whisper_enabled: e.target.checked,
-                  }))
-                }
-                className="h-4 w-4 accent-emerald-500"
-              />
-              Use Local Whisper (Offline)
-            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-200">
+                <input
+                  type="checkbox"
+                  aria-label="Use Local Whisper (Offline, No API Key)"
+                  checked={draft.local_whisper_enabled}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      local_whisper_enabled: e.target.checked,
+                    }))
+                  }
+                  className="h-4 w-4 accent-emerald-500"
+                />
+                Use Local Whisper (Offline)
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-300">
+                <input
+                  type="checkbox"
+                  aria-label="Auto-start server on launch"
+                  checked={draft.local_whisper_auto_start}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      local_whisper_auto_start: e.target.checked,
+                    }))
+                  }
+                  className="h-4 w-4 accent-emerald-500"
+                />
+                Auto-start server on launch
+              </label>
+            </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-[1.4fr_0.8fr]">
@@ -748,11 +776,11 @@ export function SettingsForm({
                 }
                 className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
               >
-                <option value="tiny.en">tiny.en (~75 MB, English fastest)</option>
-                <option value="base.en">base.en (~142 MB, English balanced)</option>
-                <option value="small.en">small.en (~466 MB, English accurate)</option>
-                <option value="base">base (~142 MB, Multilingual)</option>
-                <option value="small">small (~466 MB, Multilingual accurate)</option>
+                <option value="tiny.en">tiny.en (~75 MiB, Fast){modelBadgeSuffix("tiny.en")}</option>
+                <option value="base.en">base.en (~141 MiB, Balanced){modelBadgeSuffix("base.en")}</option>
+                <option value="small.en">small.en (~466 MiB, Accurate){modelBadgeSuffix("small.en")}</option>
+                <option value="base">base (~141 MiB, Multilingual){modelBadgeSuffix("base")}</option>
+                <option value="small">small (~466 MiB, Multilingual){modelBadgeSuffix("small")}</option>
               </select>
             </div>
 
@@ -789,12 +817,12 @@ export function SettingsForm({
             </span>
             <span
               className={`rounded-full border px-2 py-0.5 ${
-                whisperStatus?.model_installed
+                selectedModelInstalled
                   ? "border-emerald-500/40 bg-emerald-950/60 text-emerald-300"
                   : "border-zinc-700 bg-zinc-950 text-zinc-400"
               }`}
             >
-              Model: {whisperStatus?.model_installed ? "Ready" : "Not Downloaded"}
+              Model ({draft.local_whisper_model}): {selectedModelInstalled ? "Ready" : "Not Downloaded"}
             </span>
             <span
               className={`rounded-full border px-2 py-0.5 ${
@@ -856,6 +884,12 @@ export function SettingsForm({
                 />
               </div>
             </div>
+          )}
+
+          {whisperStatus?.running && whisperStatus.model !== draft.local_whisper_model && (
+            <p className="text-[11px] text-amber-300">
+              Model changed to <code className="font-mono">{draft.local_whisper_model}</code>. Save Settings, then stop and start the server to load the new model.
+            </p>
           )}
 
           {whisperError && (

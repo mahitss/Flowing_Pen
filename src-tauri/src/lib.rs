@@ -1015,12 +1015,38 @@ async fn stop_and_process_internal(
                 );
                 return Ok::<Option<String>, String>(None);
             }
-            if !status.running {
-                emit_pipeline_warning(
-                    &app,
-                    "Local Whisper not running — start it in Settings".to_string(),
-                );
-                return Ok::<Option<String>, String>(None);
+            if !status.running
+                || !local_whisper::is_server_reachable(
+                    cfg.local_whisper_port,
+                    std::time::Duration::from_millis(250),
+                )
+            {
+                let app_recover = app.clone();
+                let model_recover = cfg.local_whisper_model.clone();
+                let port_recover = cfg.local_whisper_port;
+                let recover = tokio::task::spawn_blocking(move || {
+                    app_recover.state::<AppState>().local_whisper.ensure_running(
+                        &model_recover,
+                        port_recover,
+                        std::time::Duration::from_secs(6),
+                    )
+                })
+                .await
+                .map_err(|e| format!("Local Whisper recovery task failed: {e}"))?;
+                match recover {
+                    Ok(true) => {
+                        log_diagnostic("local_whisper_recovered_restart");
+                    }
+                    Ok(false) => {}
+                    Err(err) => {
+                        log_diagnostic(&format!("local_whisper_recovery_failed: {err}"));
+                        emit_pipeline_warning(
+                            &app,
+                            format!("Local Whisper unreachable — {err}"),
+                        );
+                        return Ok::<Option<String>, String>(None);
+                    }
+                }
             }
             effective_cfg.stt_base_url = status.endpoint_url;
             None
@@ -1643,6 +1669,10 @@ pub fn run() {
     let initial_hotkey = initial_config.hotkey.clone();
     let initial_edit_hotkey = initial_config.edit_mode_hotkey.clone();
     let initial_dock_enabled = initial_config.dock_pill_enabled;
+    let initial_whisper_auto =
+        initial_config.local_whisper_enabled && initial_config.local_whisper_auto_start;
+    let initial_whisper_model = initial_config.local_whisper_model.clone();
+    let initial_whisper_port = initial_config.local_whisper_port;
     let tray_config = initial_config.clone();
     let start_hidden = should_start_hidden_from_args(std::env::args());
 
@@ -1676,6 +1706,29 @@ pub fn run() {
             }
 
             sync_dock_visibility(app.handle(), initial_dock_enabled);
+
+            if initial_whisper_auto {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let st = handle.state::<AppState>();
+                    let status = st
+                        .local_whisper
+                        .status(&initial_whisper_model, initial_whisper_port);
+                    if status.binary_installed && status.model_installed {
+                        match st
+                            .local_whisper
+                            .start(&initial_whisper_model, initial_whisper_port)
+                        {
+                            Ok(()) => log_diagnostic(&format!(
+                                "local_whisper_auto_started: model='{initial_whisper_model}' port={initial_whisper_port}"
+                            )),
+                            Err(err) => log_diagnostic(&format!(
+                                "local_whisper_auto_start_failed: {err}"
+                            )),
+                        }
+                    }
+                });
+            }
 
             let dictate_handle = app.handle().clone();
             let edit_handle = app.handle().clone();

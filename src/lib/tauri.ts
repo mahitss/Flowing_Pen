@@ -59,6 +59,19 @@ export interface LocalWhisperProgress {
   percent: number;
 }
 
+export interface DownloadProgress {
+  kind: "binary" | "model";
+  id: string;
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  percent: number | null;
+}
+
+export interface CustomAppRule {
+  process_name: string;
+  category: "code_terminal" | "chat" | "email_pro" | "general";
+}
+
 export interface AppRule {
   exe_name: string;
   no_trailing_period: boolean;
@@ -124,6 +137,7 @@ export interface AppConfig {
   local_whisper_model: LocalWhisperModel;
   local_whisper_port: number;
   smart_modes_enabled: boolean;
+  custom_app_rules: CustomAppRule[];
   app_rules: AppRule[];
   cleanup_prompt: string;
   max_record_seconds: number;
@@ -138,6 +152,7 @@ export const AUDIO_LEVEL_EVENT = "audio-level";
 export const HISTORY_UPDATED_EVENT = "history-updated";
 export const DICTATION_METRICS_EVENT = "dictation-metrics";
 export const LOCAL_WHISPER_PROGRESS_EVENT = "local-whisper-progress";
+export const LOCAL_WHISPER_DOWNLOAD_PROGRESS_EVENT = "local-whisper-download-progress";
 
 export interface AudioLevelPayload {
   level: number;
@@ -189,6 +204,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   local_whisper_model: "base.en",
   local_whisper_port: 8178,
   smart_modes_enabled: true,
+  custom_app_rules: [],
   app_rules: [],
   cleanup_prompt:
     "Clean up the transcribed speech. Remove filler words (um, uh, like, you know), fix grammar, spelling, and punctuation, and preserve the speaker's original meaning and tone. Return only the cleaned text with no extra commentary.",
@@ -340,6 +356,17 @@ export async function onLocalWhisperProgress(
   return listen<LocalWhisperProgress>(LOCAL_WHISPER_PROGRESS_EVENT, (event) => {
     handler(event.payload);
   });
+}
+
+export async function onLocalWhisperDownloadProgress(
+  handler: (progress: DownloadProgress) => void,
+): Promise<UnlistenFn> {
+  return listen<DownloadProgress>(
+    LOCAL_WHISPER_DOWNLOAD_PROGRESS_EVENT,
+    (event) => {
+      handler(event.payload);
+    },
+  );
 }
 
 export async function onDictationMetrics(

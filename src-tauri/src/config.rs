@@ -89,6 +89,12 @@ pub struct ProjectDictionary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CustomAppRule {
+    pub process_name: String,
+    pub category: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AppRule {
     pub exe_name: String,
     #[serde(default)]
@@ -155,6 +161,8 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub smart_modes_enabled: bool,
     #[serde(default)]
+    pub custom_app_rules: Vec<CustomAppRule>,
+    #[serde(default)]
     pub app_rules: Vec<AppRule>,
     pub cleanup_prompt: String,
     pub max_record_seconds: u64,
@@ -191,6 +199,7 @@ impl Default for AppConfig {
             local_whisper_model: default_local_whisper_model(),
             local_whisper_port: default_local_whisper_port(),
             smart_modes_enabled: true,
+            custom_app_rules: Vec::new(),
             app_rules: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
             max_record_seconds: DEFAULT_MAX_RECORD_SECONDS,
@@ -489,6 +498,7 @@ mod tests {
         assert_eq!(created.local_whisper_model, DEFAULT_LOCAL_WHISPER_MODEL);
         assert_eq!(created.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert!(created.smart_modes_enabled);
+        assert!(created.custom_app_rules.is_empty());
         assert_eq!(created.input_device_name, None);
         assert!(path.exists());
 
@@ -530,6 +540,10 @@ mod tests {
         updated.local_whisper_model = "small.en".to_string();
         updated.local_whisper_port = 8199;
         updated.smart_modes_enabled = false;
+        updated.custom_app_rules = vec![CustomAppRule {
+            process_name: "obsidian.exe".to_string(),
+            category: "email_pro".to_string(),
+        }];
         updated.app_rules = vec![
             AppRule {
                 exe_name: "Code.exe".to_string(),
@@ -581,6 +595,8 @@ mod tests {
         assert_eq!(reloaded.local_whisper_model, "small.en");
         assert_eq!(reloaded.local_whisper_port, 8199);
         assert!(!reloaded.smart_modes_enabled);
+        assert_eq!(reloaded.custom_app_rules.len(), 1);
+        assert_eq!(reloaded.custom_app_rules[0].process_name, "obsidian.exe");
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
 
         // Out-of-range auto_stop_silence_ms is clamped into 800..=5000.
@@ -630,6 +646,7 @@ mod tests {
         assert_eq!(legacy.local_whisper_model, DEFAULT_LOCAL_WHISPER_MODEL);
         assert_eq!(legacy.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert!(legacy.smart_modes_enabled);
+        assert!(legacy.custom_app_rules.is_empty());
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());

@@ -565,9 +565,15 @@ async fn install_local_whisper_server(
     app: AppHandle,
     force: Option<bool>,
 ) -> Result<local_whisper::LocalWhisperStatus, String> {
-    local_whisper::install_server_binary(force.unwrap_or(false))
-        .await
-        .map_err(|e| e.to_string())?;
+    let app_for_emit = app.clone();
+    local_whisper::install_server_binary_with_progress(force.unwrap_or(false), move |progress| {
+        let _ = app_for_emit.emit(
+            local_whisper::LOCAL_WHISPER_DOWNLOAD_PROGRESS_EVENT,
+            progress,
+        );
+    })
+    .await
+    .map_err(|e| e.to_string())?;
 
     log_diagnostic("local_whisper_server_installed");
     let app_state = app.state::<AppState>();
@@ -591,7 +597,25 @@ async fn download_local_whisper_model(
 ) -> Result<local_whisper::LocalWhisperStatus, String> {
     let app_for_emit = app.clone();
     local_whisper::download_model(&model, move |progress| {
-        let _ = app_for_emit.emit(local_whisper::LOCAL_WHISPER_PROGRESS_EVENT, progress);
+        let _ = app_for_emit.emit(local_whisper::LOCAL_WHISPER_PROGRESS_EVENT, &progress);
+        let _ = app_for_emit.emit(
+            local_whisper::LOCAL_WHISPER_DOWNLOAD_PROGRESS_EVENT,
+            local_whisper::DownloadProgress {
+                kind: "model".to_string(),
+                id: progress.model.clone(),
+                downloaded_bytes: progress.downloaded_bytes,
+                total_bytes: if progress.total_bytes > 0 {
+                    Some(progress.total_bytes)
+                } else {
+                    None
+                },
+                percent: if progress.total_bytes > 0 {
+                    Some(progress.percent)
+                } else {
+                    None
+                },
+            },
+        );
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -882,17 +906,21 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
     } else {
         None
     };
-    let smart_modes_enabled = app
+    let (smart_modes_enabled, custom_app_rules) = app
         .state::<AppState>()
         .config
         .lock()
-        .map(|c| c.smart_modes_enabled)
-        .unwrap_or(true);
+        .map(|c| (c.smart_modes_enabled, c.custom_app_rules.clone()))
+        .unwrap_or((true, Vec::new()));
     let start_category = if smart_modes_enabled {
         app_name
             .as_deref()
             .map(|proc| {
-                app_context::classify_window_context(proc, window_title.as_deref())
+                app_context::classify_window_context_with_rules(
+                    proc,
+                    window_title.as_deref(),
+                    &custom_app_rules,
+                )
             })
             .unwrap_or(app_context::AppCategory::General)
     } else {
@@ -1080,7 +1108,11 @@ async fn stop_and_process_internal(
     effective_cfg.custom_vocabulary = effective_vocab;
     let app_category = if cfg.smart_modes_enabled {
         current_app.as_deref().map(|proc| {
-            app_context::classify_window_context(proc, current_window_title.as_deref())
+            app_context::classify_window_context_with_rules(
+                proc,
+                current_window_title.as_deref(),
+                &cfg.custom_app_rules,
+            )
         })
     } else {
         None

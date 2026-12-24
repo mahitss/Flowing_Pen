@@ -15,6 +15,7 @@ import {
   onAudioLevel,
   onDictationMetrics,
   onHistoryUpdated,
+  onLocalWhisperDownloadProgress,
   onLocalWhisperProgress,
   repasteLastDictation,
   setDockPillVisible,
@@ -24,6 +25,8 @@ import {
   type ApiKeySlot,
   type AppConfig,
   type AppRule,
+  type CustomAppRule,
+  type DownloadProgress,
   type HinglishMode,
   type LastDictationMetrics,
   type LocalWhisperModel,
@@ -191,6 +194,7 @@ export function SettingsForm({
     local_whisper_model: config.local_whisper_model ?? "base.en",
     local_whisper_port: config.local_whisper_port ?? 8178,
     smart_modes_enabled: config.smart_modes_enabled ?? true,
+    custom_app_rules: (config.custom_app_rules ?? []).map((r) => ({ ...r })),
     app_rules: (config.app_rules ?? []).map((r) => ({
       ...r,
       paste_mode: r.paste_mode ?? "ctrl_v",
@@ -206,6 +210,9 @@ export function SettingsForm({
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [whisperStatus, setWhisperStatus] = useState<LocalWhisperStatus | null>(null);
   const [whisperProgress, setWhisperProgress] = useState<LocalWhisperProgress | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
+  const [customRuleProc, setCustomRuleProc] = useState("");
+  const [customRuleCategory, setCustomRuleCategory] = useState<CustomAppRule["category"]>("code_terminal");
   const [whisperBusy, setWhisperBusy] = useState(false);
   const [whisperInstallingServer, setWhisperInstallingServer] = useState(false);
   const [whisperError, setWhisperError] = useState<string | null>(null);
@@ -282,6 +289,7 @@ export function SettingsForm({
     if (!tauriAvailable || section !== "general") return;
     let disposed = false;
     let unlisten: (() => void) | null = null;
+    let unlistenDl: (() => void) | null = null;
     void getLocalWhisperStatus()
       .then((s) => {
         if (!disposed) setWhisperStatus(s);
@@ -298,9 +306,21 @@ export function SettingsForm({
         }
       })
       .catch(() => {});
+    void onLocalWhisperDownloadProgress((p) => {
+      if (!disposed) setDownloadProgress(p);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenDl = fn;
+        }
+      })
+      .catch(() => {});
     return () => {
       disposed = true;
       unlisten?.();
+      unlistenDl?.();
     };
   }, [tauriAvailable, section]);
 
@@ -309,6 +329,13 @@ export function SettingsForm({
     setWhisperBusy(true);
     setWhisperInstallingServer(true);
     setWhisperError(null);
+    setDownloadProgress({
+      kind: "binary",
+      id: "whisper-server.exe",
+      downloaded_bytes: 0,
+      total_bytes: null,
+      percent: 0,
+    });
     try {
       const next = await installLocalWhisperServer(false);
       setWhisperStatus(next);
@@ -317,6 +344,7 @@ export function SettingsForm({
     } finally {
       setWhisperInstallingServer(false);
       setWhisperBusy(false);
+      setDownloadProgress(null);
     }
   }
 
@@ -338,6 +366,7 @@ export function SettingsForm({
     } finally {
       setWhisperBusy(false);
       setWhisperProgress(null);
+      setDownloadProgress(null);
     }
   }
 
@@ -907,20 +936,40 @@ export function SettingsForm({
             </button>
           </div>
 
-          {whisperProgress && (
-            <div className="space-y-1">
-              <div className="flex justify-between font-mono text-[10px] text-zinc-400">
-                <span>Downloading {whisperProgress.model}...</span>
-                <span>{whisperProgress.percent}%</span>
+          {(downloadProgress || whisperProgress) && (() => {
+            const dl = downloadProgress;
+            const downloadedMiB = (
+              (dl ? dl.downloaded_bytes : whisperProgress?.downloaded_bytes ?? 0) /
+              (1024 * 1024)
+            ).toFixed(1);
+            const totalRaw = dl ? dl.total_bytes : whisperProgress?.total_bytes ?? 0;
+            const totalMiB = totalRaw && totalRaw > 0 ? (totalRaw / (1024 * 1024)).toFixed(1) : null;
+            const pct = dl ? dl.percent : whisperProgress?.percent ?? null;
+            const label = dl
+              ? dl.kind === "binary"
+                ? "Downloading whisper-server.exe..."
+                : `Downloading ${dl.id}...`
+              : `Downloading ${whisperProgress?.model ?? "model"}...`;
+            return (
+              <div className="space-y-1">
+                <div className="flex justify-between font-mono text-[10px] text-zinc-400">
+                  <span>{label}</span>
+                  <span>
+                    {pct !== null ? `${pct}% · ` : ""}
+                    {totalMiB ? `${downloadedMiB} / ${totalMiB} MiB` : `${downloadedMiB} MiB`}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                  <div
+                    style={{ width: `${pct ?? 20}%` }}
+                    className={`h-full bg-emerald-500 transition-[width] duration-100 ${
+                      pct === null ? "animate-pulse" : ""
+                    }`}
+                  />
+                </div>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                <div
-                  style={{ width: `${whisperProgress.percent}%` }}
-                  className="h-full bg-emerald-500 transition-[width] duration-100"
-                />
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {whisperStatus?.running && whisperStatus.model !== draft.local_whisper_model && (
             <p className="text-[11px] text-amber-300">
@@ -1667,30 +1716,108 @@ export function SettingsForm({
 
       {section === "dictionary" && (
         <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
-          <div>
-            <h3 className="text-xs font-semibold text-zinc-200">
-              Per-App Smart Modes
-            </h3>
-            <p className="text-[11px] text-zinc-500">
-              Auto-adapt tone for Code (VS Code, Antigravity, Terminal), Chat (Slack, Discord, WhatsApp), and Formal (Gmail, Docs, LinkedIn, Word, Notion).
-            </p>
+        <div className="space-y-2 border-b border-zinc-800/80 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold text-zinc-200">
+                Per-App Smart Modes
+              </h3>
+              <p className="text-[11px] text-zinc-500">
+                Auto-adapt tone for Code (VS Code, Antigravity, Terminal), Chat (Slack, Discord, WhatsApp), and Formal (Gmail, Docs, LinkedIn, Word, Notion).
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs text-zinc-200">
+              <input
+                type="checkbox"
+                aria-label="Auto-adapt tone for Code, Chat, and Formal apps"
+                checked={draft.smart_modes_enabled}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    smart_modes_enabled: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 accent-emerald-500"
+              />
+              Enabled
+            </label>
           </div>
-          <label className="inline-flex items-center gap-2 text-xs text-zinc-200">
-            <input
-              type="checkbox"
-              aria-label="Auto-adapt tone for Code, Chat, and Formal apps"
-              checked={draft.smart_modes_enabled}
-              onChange={(e) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  smart_modes_enabled: e.target.checked,
-                }))
-              }
-              className="h-4 w-4 accent-emerald-500"
-            />
-            Enabled
-          </label>
+
+          <div className="space-y-1.5 pt-1">
+            <span className="text-[11px] font-medium text-zinc-300">
+              Custom App Mode Overrides
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={customRuleProc}
+                onChange={(e) => setCustomRuleProc(e.target.value)}
+                placeholder="Process name (e.g., obsidian.exe, warp.exe)"
+                className="min-w-[180px] flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+              />
+              <select
+                value={customRuleCategory}
+                onChange={(e) =>
+                  setCustomRuleCategory(e.target.value as CustomAppRule["category"])
+                }
+                className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+              >
+                <option value="code_terminal">Code</option>
+                <option value="chat">Chat</option>
+                <option value="email_pro">Formal</option>
+                <option value="general">General</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const proc = customRuleProc.trim();
+                  if (!proc) return;
+                  setDraft((prev) => ({
+                    ...prev,
+                    custom_app_rules: [
+                      ...prev.custom_app_rules.filter(
+                        (r) => r.process_name.toLowerCase() !== proc.toLowerCase(),
+                      ),
+                      { process_name: proc, category: customRuleCategory },
+                    ],
+                  }));
+                  setCustomRuleProc("");
+                }}
+                className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
+              >
+                Add
+              </button>
+            </div>
+            {draft.custom_app_rules.length > 0 && (
+              <ul className="space-y-1">
+                {draft.custom_app_rules.map((rule) => (
+                  <li
+                    key={rule.process_name}
+                    className="flex items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-950/70 px-2.5 py-1 text-[11px]"
+                  >
+                    <span className="font-mono text-zinc-200">
+                      {rule.process_name} &rarr;{" "}
+                      <span className="text-emerald-300">{rule.category}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          custom_app_rules: prev.custom_app_rules.filter(
+                            (r) => r.process_name !== rule.process_name,
+                          ),
+                        }))
+                      }
+                      className="text-zinc-400 hover:text-rose-300"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
         <div className="space-y-2">
           <label htmlFor="vocab-input" className="text-xs font-medium text-zinc-300">

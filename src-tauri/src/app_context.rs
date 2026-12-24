@@ -17,6 +17,15 @@ impl AppCategory {
             Self::General => "general",
         }
     }
+
+    pub fn from_str_lossy(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "code_terminal" | "code" => Self::CodeTerminal,
+            "chat" => Self::Chat,
+            "email_pro" | "formal" | "email" => Self::EmailPro,
+            _ => Self::General,
+        }
+    }
 }
 
 /// Maps a foreground executable basename (e.g., `Code.exe`, `Discord.exe`) to an `AppCategory`.
@@ -53,6 +62,38 @@ pub fn classify_process_name(process_name: &str) -> AppCategory {
         | "notion.exe" => AppCategory::EmailPro,
         _ => AppCategory::General,
     }
+}
+
+/// Classifies the active window with user-defined `custom_rules` taking precedence
+/// over built-in executable and window-title heuristics.
+pub fn classify_window_context_with_rules(
+    process_name: &str,
+    window_title: Option<&str>,
+    custom_rules: &[crate::config::CustomAppRule],
+) -> AppCategory {
+    let normalized = process_name
+        .trim()
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    if !normalized.is_empty() {
+        for rule in custom_rules {
+            let rule_proc = rule
+                .process_name
+                .trim()
+                .rsplit(['\\', '/'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !rule_proc.is_empty() && rule_proc == normalized {
+                return AppCategory::from_str_lossy(&rule.category);
+            }
+        }
+    }
+
+    classify_window_context(process_name, window_title)
 }
 
 /// Classifies the active window using process basename first, then falling back
@@ -228,6 +269,34 @@ mod tests {
 
         assert_eq!(classify_process_name("notepad.exe"), AppCategory::General);
         assert_eq!(classify_process_name(""), AppCategory::General);
+    }
+
+    #[test]
+    fn custom_app_rule_overrides_built_in_heuristics() {
+        let rules = vec![
+            crate::config::CustomAppRule {
+                process_name: "NOTEPAD.EXE".to_string(),
+                category: "code_terminal".to_string(),
+            },
+            crate::config::CustomAppRule {
+                process_name: "obsidian.exe".to_string(),
+                category: "email_pro".to_string(),
+            },
+        ];
+
+        assert_eq!(
+            classify_window_context_with_rules("notepad.exe", None, &rules),
+            AppCategory::CodeTerminal
+        );
+        assert_eq!(
+            classify_window_context_with_rules(r"C:\Apps\Obsidian.exe", None, &rules),
+            AppCategory::EmailPro
+        );
+        // Unmatched process still falls back to built-in heuristics.
+        assert_eq!(
+            classify_window_context_with_rules("Discord.exe", None, &rules),
+            AppCategory::Chat
+        );
     }
 
     #[test]

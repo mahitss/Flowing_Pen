@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub const LOCAL_WHISPER_PROGRESS_EVENT: &str = "local-whisper-progress";
+pub const LOCAL_WHISPER_DOWNLOAD_PROGRESS_EVENT: &str = "local-whisper-download-progress";
 pub const MIN_LOCAL_WHISPER_PORT: u16 = 1024;
 pub const MAX_LOCAL_WHISPER_PORT: u16 = 65535;
 pub const DEFAULT_LOCAL_WHISPER_PORT: u16 = 8178;
@@ -117,6 +118,24 @@ pub struct LocalWhisperProgress {
     pub downloaded_bytes: u64,
     pub total_bytes: u64,
     pub percent: u8,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DownloadProgress {
+    pub kind: String,
+    pub id: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub percent: Option<u8>,
+}
+
+/// Computes download completion percentage (`0..=100`), or `None` when total size is unknown/zero.
+pub fn compute_download_percent(downloaded: u64, total: Option<u64>) -> Option<u8> {
+    let total = total?;
+    if total == 0 {
+        return None;
+    }
+    Some(((downloaded.saturating_mul(100)) / total).min(100) as u8)
 }
 
 /// Manages a single loopback-only `whisper-server.exe` background process.
@@ -465,9 +484,17 @@ fn extract_whisper_server_zip(zip_path: &Path, install_dir: &Path) -> Result<()>
 /// and required DLLs from `ggml-org/whisper.cpp` into `%LOCALAPPDATA%\FlowingPen\local_whisper\`.
 /// Returns early if already installed unless `force` is `true`.
 pub async fn install_server_binary(force: bool) -> Result<PathBuf> {
+    install_server_binary_with_progress(force, |_| {}).await
+}
+
+/// Same as `install_server_binary`, emitting throttled `DownloadProgress` updates (~10 Hz / 1%).
+pub async fn install_server_binary_with_progress<F>(force: bool, on_progress: F) -> Result<PathBuf>
+where
+    F: Fn(DownloadProgress),
+{
     #[cfg(not(windows))]
     {
-        let _ = force;
+        let _ = (force, on_progress);
         bail!("Automatic whisper-server installation is currently supported on Windows x64 only.");
     }
 
@@ -532,6 +559,19 @@ pub async fn install_server_binary(force: bool) -> Result<PathBuf> {
             );
         }
 
+        let total_bytes = zip_resp.content_length().filter(|&n| n > 0);
+        let mut downloaded_bytes = 0u64;
+        let mut last_emit = Instant::now();
+        let mut last_pct: Option<u8> = Some(0);
+
+        on_progress(DownloadProgress {
+            kind: "binary".to_string(),
+            id: "whisper-server.exe".to_string(),
+            downloaded_bytes: 0,
+            total_bytes,
+            percent: total_bytes.map(|_| 0),
+        });
+
         let mut file = File::create(&part_path)
             .with_context(|| format!("Failed to create {}", part_path.display()))?;
         while let Some(chunk) = zip_resp.chunk().await.map_err(|e| {
@@ -541,6 +581,19 @@ pub async fn install_server_binary(force: bool) -> Result<PathBuf> {
             if let Err(err) = file.write_all(&chunk) {
                 let _ = fs::remove_file(&part_path);
                 return Err(err).context("Failed to write whisper-bin-x64.zip chunk");
+            }
+            downloaded_bytes = downloaded_bytes.saturating_add(chunk.len() as u64);
+            let pct = compute_download_percent(downloaded_bytes, total_bytes);
+            if last_emit.elapsed() >= Duration::from_millis(100) || pct != last_pct {
+                on_progress(DownloadProgress {
+                    kind: "binary".to_string(),
+                    id: "whisper-server.exe".to_string(),
+                    downloaded_bytes,
+                    total_bytes,
+                    percent: pct.map(|p| p.min(99)),
+                });
+                last_emit = Instant::now();
+                last_pct = pct;
             }
         }
         file.flush()
@@ -561,6 +614,14 @@ pub async fn install_server_binary(force: bool) -> Result<PathBuf> {
             );
         }
 
+        on_progress(DownloadProgress {
+            kind: "binary".to_string(),
+            id: "whisper-server.exe".to_string(),
+            downloaded_bytes,
+            total_bytes: total_bytes.or(Some(downloaded_bytes)),
+            percent: Some(100),
+        });
+
         Ok(target)
     }
 }
@@ -568,6 +629,15 @@ pub async fn install_server_binary(force: bool) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compute_download_percent_handles_known_unknown_and_clamping() {
+        assert_eq!(compute_download_percent(0, Some(100)), Some(0));
+        assert_eq!(compute_download_percent(50, Some(100)), Some(50));
+        assert_eq!(compute_download_percent(150, Some(100)), Some(100));
+        assert_eq!(compute_download_percent(42, Some(0)), None);
+        assert_eq!(compute_download_percent(42, None), None);
+    }
 
     #[test]
     fn find_windows_x64_asset_url_falls_back_to_rolling_release() {

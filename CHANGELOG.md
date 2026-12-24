@@ -1,5 +1,17 @@
 # Changelog
 
+## Flowing Pen v1.11.0
+
+Brings one-click non-secret **Settings Backup (Export / Import JSON)** directly into Settings → **General** alongside expanded semver check test coverage.
+
+### What's New
+- **Settings Backup (Non-Secret JSON) in Settings → General:** Added **Export Settings** (downloads `flowing-pen-config-backup.json` without API keys) and **Import Settings** (file picker calling `importNonSecretConfig` with schema validation, state sync, and inline success/error feedback).
+- **Semver Check Coverage:** Added explicit assertions for `1.10.0` vs `1.10.0`, `1.10.0` vs `1.11.0`, and `v1.9.0` vs `1.10.0` in `is_newer_version_compares_semver_safely`.
+
+### Verification
+- 50/50 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json`.
+
 ## Flowing Pen v1.10.0
 
 Adds a live **Hotkey Recorder** UI in Settings → **General** for capturing and rebinding Dictation & Edit Mode shortcuts with atomic rollback, and refreshes `README.md` for `v1.8.0`–`v1.10.0`.

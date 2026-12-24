@@ -187,6 +187,7 @@ export const HISTORY_UPDATED_EVENT = "history-updated";
 export const DICTATION_METRICS_EVENT = "dictation-metrics";
 export const LOCAL_WHISPER_PROGRESS_EVENT = "local-whisper-progress";
 export const LOCAL_WHISPER_DOWNLOAD_PROGRESS_EVENT = "local-whisper-download-progress";
+export const HOTKEYS_PAUSED_EVENT = "hotkeys-paused-changed";
 
 export interface AudioLevelPayload {
   level: number;
@@ -476,6 +477,22 @@ export async function toggleRecording(): Promise<void> {
 
 export async function cancelRecording(): Promise<void> {
   return invoke<void>("cancel_recording");
+}
+
+export async function getHotkeysPaused(): Promise<boolean> {
+  return invoke<boolean>("get_hotkeys_paused");
+}
+
+export async function setHotkeysPaused(paused: boolean): Promise<boolean> {
+  return invoke<boolean>("set_hotkeys_paused", { paused });
+}
+
+export async function onHotkeysPausedChanged(
+  handler: (paused: boolean) => void,
+): Promise<UnlistenFn> {
+  return listen<boolean>(HOTKEYS_PAUSED_EVENT, (event) => {
+    handler(Boolean(event.payload));
+  });
 }
 
 export async function openSettings(): Promise<void> {

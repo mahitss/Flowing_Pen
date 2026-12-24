@@ -32,6 +32,7 @@ pub const PIPELINE_SUCCESS_EVENT: &str = "pipeline-success";
 pub const AUDIO_LEVEL_EVENT: &str = "audio-level";
 pub const HISTORY_UPDATED_EVENT: &str = "history-updated";
 pub const DICTATION_METRICS_EVENT: &str = "dictation-metrics";
+pub const HOTKEYS_PAUSED_EVENT: &str = "hotkeys-paused-changed";
 
 /// RAM-only latency and routing telemetry for the most recent dictation/edit run.
 /// Never persisted or logged; contains zero transcript text.
@@ -110,6 +111,7 @@ const TRAY_COPY_LAST_ID: &str = "copy-last";
 const TRAY_REPASTE_LAST_ID: &str = "repaste-last";
 const TRAY_COPY_RAW_ID: &str = "copy-raw";
 const TRAY_SMART_MODES_ID: &str = "smart-modes-toggle";
+const TRAY_PAUSE_HOTKEYS_ID: &str = "pause-hotkeys";
 const TRAY_PROJ_DICT_NONE_ID: &str = "proj-dict-none";
 const TRAY_PROJ_DICT_PREFIX: &str = "proj-dict:";
 const TRAY_QUIT_ID: &str = "quit";
@@ -239,6 +241,7 @@ pub struct AppState {
     pub local_whisper: local_whisper::LocalWhisperManager,
     pub user_requested_quit: AtomicBool,
     pub audio_ducked: AtomicBool,
+    pub hotkeys_paused: AtomicBool,
     pub stats: Mutex<stats::DictationStats>,
 }
 
@@ -259,9 +262,40 @@ impl AppState {
             local_whisper: local_whisper::LocalWhisperManager::default(),
             user_requested_quit: AtomicBool::new(false),
             audio_ducked: AtomicBool::new(false),
+            hotkeys_paused: AtomicBool::new(false),
             stats: Mutex::new(stats::load_stats()),
         }
     }
+}
+
+pub fn apply_hotkeys_paused(flag: &AtomicBool, paused: bool) -> bool {
+    flag.store(paused, Ordering::SeqCst);
+    flag.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+fn get_hotkeys_paused(state: State<'_, AppState>) -> bool {
+    state.hotkeys_paused.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+fn set_hotkeys_paused(app: AppHandle, paused: bool) -> bool {
+    let next = {
+        let app_state = app.state::<AppState>();
+        apply_hotkeys_paused(&app_state.hotkeys_paused, paused)
+    };
+    let _ = app.emit(HOTKEYS_PAUSED_EVENT, next);
+    let cfg_opt = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .ok()
+        .map(|c| c.clone());
+    if let Some(cfg) = cfg_opt {
+        rebuild_tray_menu(&app, &cfg);
+    }
+    log_diagnostic(&format!("hotkeys_paused_changed: paused={next}"));
+    next
 }
 
 /// Appends a non-secret diagnostic line to `%APPDATA%\FlowingPen\diagnostics.log`.
@@ -1954,6 +1988,13 @@ fn is_hold_mode(app: &AppHandle) -> bool {
 }
 
 fn handle_hotkey_event(app: AppHandle, key_state: HotKeyState) {
+    if app
+        .state::<AppState>()
+        .hotkeys_paused
+        .load(Ordering::SeqCst)
+    {
+        return;
+    }
     let Some(current) = current_pipeline_state(&app) else {
         return;
     };
@@ -1984,6 +2025,13 @@ fn handle_hotkey_event(app: AppHandle, key_state: HotKeyState) {
 }
 
 fn handle_edit_mode_event(app: AppHandle, key_state: HotKeyState) {
+    if app
+        .state::<AppState>()
+        .hotkeys_paused
+        .load(Ordering::SeqCst)
+    {
+        return;
+    }
     let Some(current) = current_pipeline_state(&app) else {
         return;
     };
@@ -2122,6 +2170,21 @@ fn build_tray_menu(app: &AppHandle, cfg: &AppConfig) -> tauri::Result<Menu<tauri
         cfg.smart_modes_enabled,
         None::<&str>,
     )?;
+    let paused = app
+        .state::<AppState>()
+        .hotkeys_paused
+        .load(Ordering::SeqCst);
+    let pause_item = MenuItem::with_id(
+        app,
+        TRAY_PAUSE_HOTKEYS_ID,
+        if paused {
+            "Resume Hotkeys"
+        } else {
+            "Pause Hotkeys"
+        },
+        true,
+        None::<&str>,
+    )?;
 
     let active_lower = cfg
         .active_project_dictionary
@@ -2165,6 +2228,7 @@ fn build_tray_menu(app: &AppHandle, cfg: &AppConfig) -> tauri::Result<Menu<tauri
         &[
             &open_item,
             &toggle_item,
+            &pause_item,
             &smart_modes_item,
             &proj_submenu,
             &repaste_last_item,
@@ -2226,6 +2290,13 @@ fn setup_tray(app: &mut tauri::App, initial_config: &AppConfig) -> tauri::Result
                             emit_pipeline_error(&app_clone, err);
                         }
                     });
+                }
+                TRAY_PAUSE_HOTKEYS_ID => {
+                    let current_paused = app
+                        .state::<AppState>()
+                        .hotkeys_paused
+                        .load(Ordering::SeqCst);
+                    set_hotkeys_paused(app.clone(), !current_paused);
                 }
                 TRAY_SMART_MODES_ID => {
                     let updated_cfg = {
@@ -2459,6 +2530,8 @@ pub fn run() {
             set_dock_pill_visible,
             toggle_recording,
             cancel_recording,
+            get_hotkeys_paused,
+            set_hotkeys_paused,
             open_settings,
             start_recording,
             stop_and_process,
@@ -2639,6 +2712,16 @@ mod tests {
         assert!(!json.to_ascii_lowercase().contains("secret"));
         assert!(!json.to_ascii_lowercase().contains("token"));
         assert!(!json.to_ascii_lowercase().contains("transcript"));
+    }
+
+    #[test]
+    fn hotkeys_paused_toggle_state_transition() {
+        let flag = AtomicBool::new(false);
+        assert!(!flag.load(Ordering::SeqCst));
+        assert!(apply_hotkeys_paused(&flag, true));
+        assert!(flag.load(Ordering::SeqCst));
+        assert!(!apply_hotkeys_paused(&flag, false));
+        assert!(!flag.load(Ordering::SeqCst));
     }
 
     #[test]

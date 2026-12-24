@@ -11,6 +11,7 @@ import {
   exportNonSecretConfig,
   getAutostartStatus,
   getDiagnosticsSnapshot,
+  getHotkeysPaused,
   getLastDictationMetrics,
   getLocalWhisperStatus,
   getRecentDictations,
@@ -21,12 +22,14 @@ import {
   onAudioLevel,
   onDictationMetrics,
   onHistoryUpdated,
+  onHotkeysPausedChanged,
   onLocalWhisperDownloadProgress,
   onLocalWhisperProgress,
   repasteLastDictation,
   resetStats,
   setAutostartStatus,
   setDockPillVisible,
+  setHotkeysPaused,
   startLocalWhisper,
   startRecording,
   stopLocalWhisper,
@@ -243,6 +246,8 @@ export function SettingsForm({
   const wavFileInputRef = useRef<HTMLInputElement | null>(null);
   const [replaceFrom, setReplaceFrom] = useState("");
   const [replaceTo, setReplaceTo] = useState("");
+  const [hotkeysPaused, setHotkeysPausedState] = useState(false);
+  const [readinessDismissed, setReadinessDismissed] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -304,6 +309,32 @@ export function SettingsForm({
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [recordingHotkeyField]);
+
+  useEffect(() => {
+    if (!tauriAvailable || section !== "general") return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void getHotkeysPaused()
+      .then((paused) => {
+        if (!disposed) setHotkeysPausedState(paused);
+      })
+      .catch(() => {});
+    void onHotkeysPausedChanged((paused) => {
+      if (!disposed) setHotkeysPausedState(paused);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [tauriAvailable, section]);
 
   useEffect(() => {
     if (!tauriAvailable || section !== "general") return;
@@ -775,6 +806,61 @@ export function SettingsForm({
     <form onSubmit={handleSubmit} className="space-y-5">
       {section === "general" && (
         <>
+          {!readinessDismissed && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-semibold text-zinc-200">Readiness</span>
+                <span
+                  className={
+                    inputDevices.length > 0 ? "text-emerald-300" : "text-amber-300"
+                  }
+                >
+                  {inputDevices.length > 0 ? "✓ Mic" : "• No Mic"}
+                </span>
+                <span
+                  className={
+                    whisperStatus?.binary_installed && whisperStatus?.model_installed
+                      ? "text-emerald-300"
+                      : "text-amber-300"
+                  }
+                >
+                  {whisperStatus?.binary_installed && whisperStatus?.model_installed
+                    ? "✓ Local Model"
+                    : "• Local Model Missing"}
+                </span>
+                <span
+                  className={hotkeysPaused ? "text-amber-300" : "text-emerald-300"}
+                >
+                  {hotkeysPaused ? "⏸ Hotkeys Paused" : "✓ Hotkeys Active"}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!tauriAvailable}
+                  onClick={() => {
+                    void setHotkeysPaused(!hotkeysPaused)
+                      .then((next) => setHotkeysPausedState(next))
+                      .catch(() => {});
+                  }}
+                  className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
+                    hotkeysPaused
+                      ? "border-emerald-600/60 bg-emerald-950/50 text-emerald-200"
+                      : "border-zinc-700 bg-zinc-950 text-zinc-200 hover:bg-zinc-800"
+                  }`}
+                >
+                  {hotkeysPaused ? "Resume Hotkeys" : "Pause Hotkeys"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReadinessDismissed(true)}
+                  className="text-zinc-500 hover:text-zinc-300"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
           <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

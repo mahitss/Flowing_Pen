@@ -1,5 +1,17 @@
 # Changelog
 
+## Flowing Pen v1.6.2
+
+Adds real-time streaming download progress bars for both `whisper-server.exe` and `.bin` models, plus user-defined custom per-app mode overrides.
+
+### What's New
+- **Streaming Download Progress Bars (`% · MiB`):** Added `local-whisper-download-progress` events (`~10 Hz / 1%`) for both `whisper-server.exe` and GGML model downloads, rendered with `% · downloaded / total MiB` (and pulsing indeterminate bar when total size is unknown).
+- **Custom Per-App Mode Overrides:** Added `custom_app_rules` (`process_name` → `Code` / `Chat` / `Formal` / `General`) checked before built-in executable and browser window-title heuristics, with an editor in Settings → **Dictionary & Snippets**.
+
+### Verification
+- 48/48 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json`.
+
 ## Flowing Pen v1.6.1
 
 Adds a RAM-only **Recent Dictations** ring buffer with one-click Re-paste Last, a compact `Esc` hint on the floating pill, and extended latency/routing stats.

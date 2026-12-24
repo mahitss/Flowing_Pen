@@ -3,11 +3,13 @@ import {
   GROQ_PRESET,
   LOCAL_WHISPER_PRESET,
   OLLAMA_PRESET,
+  cancelRecording,
   checkForUpdates,
   clearRecentDictations,
   copyTextToClipboard,
   downloadLocalWhisperModel,
   getAutostartStatus,
+  getDiagnosticsSnapshot,
   getLastDictationMetrics,
   getLocalWhisperStatus,
   getRecentDictations,
@@ -22,6 +24,7 @@ import {
   setAutostartStatus,
   setDockPillVisible,
   startLocalWhisper,
+  startRecording,
   stopLocalWhisper,
   validateEndpointUrl,
   type ApiKeySlot,
@@ -209,6 +212,8 @@ export function SettingsForm({
   const [recentStatus, setRecentStatus] = useState<string | null>(null);
   const [autostartEnabled, setAutostartEnabled] = useState(false);
   const [autostartBusy, setAutostartBusy] = useState(false);
+  const [testingMic, setTestingMic] = useState(false);
+  const [diagCopied, setDiagCopied] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -1534,8 +1539,26 @@ export function SettingsForm({
         </div>
 
         <div className="space-y-1.5 border-t border-zinc-800/80 pt-3">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-zinc-300">Live Mic Check</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-zinc-300">Live Mic Check</span>
+              <button
+                type="button"
+                disabled={!tauriAvailable}
+                onClick={() => {
+                  if (testingMic) {
+                    setTestingMic(false);
+                    void cancelRecording().catch(() => {});
+                  } else {
+                    setTestingMic(true);
+                    void startRecording().catch(() => setTestingMic(false));
+                  }
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                {testingMic ? "Stop Test" : "Test Mic"}
+              </button>
+            </div>
             <span
               className={
                 micLevel >= 0.16
@@ -1562,11 +1585,31 @@ export function SettingsForm({
           <div className="space-y-1.5 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-zinc-200">Last Dictation</span>
-              {lastMetrics && (
-                <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
-                  {lastMetrics.route}
-                </span>
-              )}
+              <div className="flex items-center gap-1.5">
+                {lastMetrics && (
+                  <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                    {lastMetrics.route}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={!tauriAvailable}
+                  onClick={() => {
+                    void getDiagnosticsSnapshot()
+                      .then((snap) =>
+                        copyTextToClipboard(JSON.stringify(snap, null, 2)),
+                      )
+                      .then(() => {
+                        setDiagCopied(true);
+                        window.setTimeout(() => setDiagCopied(false), 1800);
+                      })
+                      .catch(() => {});
+                  }}
+                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  {diagCopied ? "Copied!" : "Copy Diagnostics"}
+                </button>
+              </div>
             </div>
             {lastMetrics ? (
               <div className="space-y-1 font-mono text-[11px] text-zinc-400">

@@ -10,14 +10,18 @@ import {
   clearHistory,
   copyHistoryItem,
   deleteApiKey,
+  downloadLocalWhisperModel,
   formatIpcError,
   getConfig,
   getHistory,
   getLaunchOnStartup,
+  getLocalWhisperStatus,
   getPipelineState,
   hasApiKey,
+  installLocalWhisperServer,
   isTauriRuntime,
   onHistoryUpdated,
+  onLocalWhisperDownloadProgress,
   onPipelineError,
   onPipelineStateChanged,
   saveApiKey,
@@ -27,6 +31,8 @@ import {
   updateConfig,
   type ApiKeySlot,
   type AppConfig,
+  type DownloadProgress,
+  type LocalWhisperStatus,
   type PipelineState,
 } from "./lib/tauri";
 
@@ -62,6 +68,11 @@ export default function App() {
     llm_api_key: false,
   });
   const [showWizard, setShowWizard] = useState(false);
+  const [setupStatus, setSetupStatus] = useState<LocalWhisperStatus | null>(null);
+  const [setupDismissed, setSetupDismissed] = useState(false);
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [setupProgress, setSetupProgress] = useState<DownloadProgress | null>(null);
+  const [setupError, setSetupError] = useState<string | null>(null);
 
   const refreshKeyStatus = useCallback(async (slot: ApiKeySlot) => {
     const present = await hasApiKey(slot);
@@ -273,6 +284,84 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    if (!tauriAvailable) return;
+    let disposed = false;
+    let unlistenDl: (() => void) | null = null;
+    void getLocalWhisperStatus()
+      .then((s) => {
+        if (!disposed) setSetupStatus(s);
+      })
+      .catch(() => {});
+    void onLocalWhisperDownloadProgress((p) => {
+      if (!disposed) setSetupProgress(p);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenDl = fn;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlistenDl?.();
+    };
+  }, [tauriAvailable]);
+
+  const anyModelInstalled =
+    setupStatus?.models?.some((m) => m.installed) ??
+    setupStatus?.model_installed ??
+    false;
+  const needsSetupCard =
+    tauriAvailable &&
+    !setupDismissed &&
+    setupStatus !== null &&
+    (!setupStatus.binary_installed || !anyModelInstalled);
+
+  async function handleSetupInstallServer() {
+    setSetupBusy(true);
+    setSetupError(null);
+    setSetupProgress({
+      kind: "binary",
+      id: "whisper-server.exe",
+      downloaded_bytes: 0,
+      total_bytes: null,
+      percent: 0,
+    });
+    try {
+      const next = await installLocalWhisperServer(false);
+      setSetupStatus(next);
+    } catch (err) {
+      setSetupError(formatIpcError(err));
+    } finally {
+      setSetupBusy(false);
+      setSetupProgress(null);
+    }
+  }
+
+  async function handleSetupDownloadModel() {
+    setSetupBusy(true);
+    setSetupError(null);
+    setSetupProgress({
+      kind: "model",
+      id: "base.en",
+      downloaded_bytes: 0,
+      total_bytes: null,
+      percent: 0,
+    });
+    try {
+      const next = await downloadLocalWhisperModel("base.en");
+      setSetupStatus(next);
+    } catch (err) {
+      setSetupError(formatIpcError(err));
+    } finally {
+      setSetupBusy(false);
+      setSetupProgress(null);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-zinc-950 px-4 py-6 text-zinc-100 sm:px-6">
       <div className="mx-auto w-full max-w-3xl space-y-5">
@@ -301,6 +390,84 @@ export default function App() {
           onStopAndProcess={() => void handleStopAndProcess()}
           onDismissError={() => setError(null)}
         />
+
+        {needsSetupCard && (
+          <section className="rounded-xl border border-sky-500/40 bg-sky-950/25 p-4 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-xs font-semibold text-sky-100">
+                  Quick Local Whisper Setup (Offline, Zero API Keys)
+                </h2>
+                <p className="text-[11px] text-zinc-400">
+                  Install <code className="font-mono">whisper-server.exe</code> and the balanced <code className="font-mono">base.en</code> model to dictate offline immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSetupDismissed(true)}
+                className="text-[11px] text-zinc-400 hover:text-zinc-200"
+              >
+                Dismiss
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {!setupStatus?.binary_installed && (
+                <button
+                  type="button"
+                  disabled={setupBusy}
+                  onClick={() => void handleSetupInstallServer()}
+                  className="rounded-lg border border-sky-500/60 bg-sky-900/50 px-3 py-1.5 text-xs font-medium text-sky-100 hover:bg-sky-800/60 disabled:opacity-45"
+                >
+                  Install Server
+                </button>
+              )}
+              {!anyModelInstalled && (
+                <button
+                  type="button"
+                  disabled={setupBusy}
+                  onClick={() => void handleSetupDownloadModel()}
+                  className="rounded-lg border border-emerald-500/60 bg-emerald-950/60 px-3 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-900/60 disabled:opacity-45"
+                >
+                  Download base.en
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveTab("general")}
+                className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+              >
+                Test Mic
+              </button>
+            </div>
+            {setupProgress && (() => {
+              const dlMiB = (setupProgress.downloaded_bytes / (1024 * 1024)).toFixed(1);
+              const totalMiB =
+                setupProgress.total_bytes && setupProgress.total_bytes > 0
+                  ? (setupProgress.total_bytes / (1024 * 1024)).toFixed(1)
+                  : null;
+              return (
+                <div className="space-y-1">
+                  <div className="flex justify-between font-mono text-[10px] text-zinc-400">
+                    <span>Downloading {setupProgress.id}...</span>
+                    <span>
+                      {setupProgress.percent !== null ? `${setupProgress.percent}% · ` : ""}
+                      {totalMiB ? `${dlMiB} / ${totalMiB} MiB` : `${dlMiB} MiB`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                    <div
+                      style={{ width: `${setupProgress.percent ?? 20}%` }}
+                      className={`h-full bg-emerald-500 transition-[width] duration-100 ${
+                        setupProgress.percent === null ? "animate-pulse" : ""
+                      }`}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+            {setupError && <p className="text-[11px] text-rose-300">{setupError}</p>}
+          </section>
+        )}
 
         <nav
           role="tablist"

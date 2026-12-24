@@ -9,6 +9,17 @@ export type OutputTemplate = "plain" | "bullets" | "commit_message" | "pr_summar
 export type RecordingMode = "toggle" | "hold";
 export type AppContextCategory = "CodeTerminal" | "Chat" | "EmailPro" | "General";
 
+export interface DiagnosticsSnapshot {
+  version: string;
+  whisper_binary_installed: boolean;
+  whisper_model_installed: boolean;
+  whisper_running: boolean;
+  active_model: string;
+  smart_modes_enabled: boolean;
+  autostart_enabled: boolean;
+  last_metrics: LastDictationMetrics | null;
+}
+
 export interface DiagnosticsSummary {
   version: string;
   config_path: string;
@@ -379,6 +390,10 @@ export async function onDictationMetrics(
 
 export async function getDiagnosticsSummary(): Promise<DiagnosticsSummary> {
   return invoke<DiagnosticsSummary>("get_diagnostics_summary");
+}
+
+export async function getDiagnosticsSnapshot(): Promise<DiagnosticsSnapshot> {
+  return invoke<DiagnosticsSnapshot>("get_diagnostics_snapshot");
 }
 
 export async function getLaunchOnStartup(): Promise<boolean> {

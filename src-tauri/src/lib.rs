@@ -719,6 +719,51 @@ fn copy_text_to_clipboard(text: String) -> Result<(), String> {
     clipboard::write_clipboard_text(&text).map_err(|e| e.to_string())
 }
 
+/// Strictly secret-free diagnostics snapshot (no API keys, no transcript text).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DiagnosticsSnapshot {
+    pub version: String,
+    pub whisper_binary_installed: bool,
+    pub whisper_model_installed: bool,
+    pub whisper_running: bool,
+    pub active_model: String,
+    pub smart_modes_enabled: bool,
+    pub autostart_enabled: bool,
+    pub last_metrics: Option<LastDictationMetrics>,
+}
+
+pub fn format_diagnostics_snapshot(snapshot: &DiagnosticsSnapshot) -> String {
+    serde_json::to_string_pretty(snapshot).unwrap_or_else(|_| "{}".to_string())
+}
+
+#[tauri::command]
+fn get_diagnostics_snapshot(state: State<'_, AppState>) -> Result<DiagnosticsSnapshot, String> {
+    let (model, port, smart_modes_enabled) = state
+        .config
+        .lock()
+        .map(|c| {
+            (
+                c.local_whisper_model.clone(),
+                c.local_whisper_port,
+                c.smart_modes_enabled,
+            )
+        })
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    let status = state.local_whisper.status(&model, port);
+    let last_metrics = state.last_metrics.lock().ok().and_then(|g| g.clone());
+
+    Ok(DiagnosticsSnapshot {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        whisper_binary_installed: status.binary_installed,
+        whisper_model_installed: status.model_installed,
+        whisper_running: status.running,
+        active_model: status.model,
+        smart_modes_enabled,
+        autostart_enabled: is_autostart_enabled(),
+        last_metrics,
+    })
+}
+
 #[tauri::command]
 fn get_diagnostics_summary() -> Result<DiagnosticsSummary, String> {
     let cfg_path = config::config_path().map_err(|e| e.to_string())?;
@@ -2122,6 +2167,7 @@ pub fn run() {
             start_local_whisper,
             stop_local_whisper,
             get_diagnostics_summary,
+            get_diagnostics_snapshot,
             get_launch_on_startup,
             set_launch_on_startup,
             get_autostart_status,
@@ -2253,6 +2299,37 @@ mod tests {
                 .expect("edit mode ok should succeed");
         assert_eq!(edit_ok, "sig");
         assert!(!edit_fb);
+    }
+
+    #[test]
+    fn diagnostics_snapshot_omits_secrets_and_formats_cleanly() {
+        let snap = DiagnosticsSnapshot {
+            version: "1.7.0".to_string(),
+            whisper_binary_installed: true,
+            whisper_model_installed: true,
+            whisper_running: false,
+            active_model: "base.en".to_string(),
+            smart_modes_enabled: true,
+            autostart_enabled: false,
+            last_metrics: Some(LastDictationMetrics {
+                audio_ms: 1200,
+                stt_ms: 180,
+                llm_ms: 90,
+                total_ms: 290,
+                route: "llm".to_string(),
+                engine: "Local Whisper".to_string(),
+                smart_mode: "code_terminal".to_string(),
+                diff_guard_triggered: false,
+                paste_mode: "ctrl_v".to_string(),
+            }),
+        };
+        let json = format_diagnostics_snapshot(&snap);
+        assert!(json.contains("\"version\": \"1.7.0\""));
+        assert!(json.contains("\"active_model\": \"base.en\""));
+        assert!(!json.to_ascii_lowercase().contains("api_key"));
+        assert!(!json.to_ascii_lowercase().contains("secret"));
+        assert!(!json.to_ascii_lowercase().contains("token"));
+        assert!(!json.to_ascii_lowercase().contains("transcript"));
     }
 
     #[test]

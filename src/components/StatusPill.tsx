@@ -253,6 +253,11 @@ export function StatusPill() {
             {badgeLabel}
           </span>
         )}
+        {isRecording && (
+          <span className="rounded border border-zinc-800 bg-zinc-900/90 px-1 py-0.5 font-mono text-[9px] font-normal tracking-normal text-zinc-400">
+            Esc
+          </span>
+        )}
       </div>
     </div>
   );

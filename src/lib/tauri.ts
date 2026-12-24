@@ -69,10 +69,13 @@ export interface AppRule {
 }
 
 export interface LastDictationMetrics {
+  audio_ms?: number;
   stt_ms: number;
   llm_ms: number;
   total_ms: number;
   route: string;
+  engine?: string;
+  smart_mode?: string;
   diff_guard_triggered: boolean;
   paste_mode: string;
 }
@@ -349,6 +352,10 @@ export async function setDockPillVisible(visible: boolean): Promise<void> {
 
 export async function toggleRecording(): Promise<void> {
   return invoke<void>("toggle_recording");
+}
+
+export async function cancelRecording(): Promise<void> {
+  return invoke<void>("cancel_recording");
 }
 
 export async function openSettings(): Promise<void> {

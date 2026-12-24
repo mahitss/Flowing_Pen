@@ -36,10 +36,16 @@ pub const DICTATION_METRICS_EVENT: &str = "dictation-metrics";
 /// Never persisted or logged; contains zero transcript text.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LastDictationMetrics {
+    #[serde(default)]
+    pub audio_ms: u64,
     pub stt_ms: u64,
     pub llm_ms: u64,
     pub total_ms: u64,
     pub route: String,
+    #[serde(default)]
+    pub engine: String,
+    #[serde(default)]
+    pub smart_mode: String,
     pub diff_guard_triggered: bool,
     pub paste_mode: String,
 }
@@ -862,6 +868,11 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
     Ok(())
 }
 
+#[tauri::command]
+fn cancel_recording(app: AppHandle) {
+    cancel_recording_via_esc(&app);
+}
+
 fn cancel_recording_via_esc(app: &AppHandle) {
     set_cancel_hotkey_enabled(app, false);
 
@@ -1012,6 +1023,24 @@ async fn stop_and_process_internal(
             return Ok::<Option<String>, String>(None);
         }
 
+        let frame_rate = (capture.input_sample_rate as u64)
+            .saturating_mul(capture.input_channels.max(1) as u64);
+        let audio_ms = if frame_rate > 0 {
+            (capture.captured_samples as u64).saturating_mul(1000) / frame_rate
+        } else {
+            0
+        };
+        let engine = if cfg.local_whisper_enabled {
+            "Local Whisper".to_string()
+        } else if providers::is_local_endpoint(&cfg.stt_base_url) {
+            "Local STT".to_string()
+        } else {
+            "Cloud STT".to_string()
+        };
+        let smart_mode = app_category
+            .map(|c| c.as_str().to_string())
+            .unwrap_or_else(|| "general".to_string());
+
         let stt_key = if cfg.local_whisper_enabled {
             let status = app
                 .state::<AppState>()
@@ -1143,10 +1172,13 @@ async fn stop_and_process_internal(
                 record_and_emit_metrics(
                     &app,
                     LastDictationMetrics {
+                        audio_ms,
                         stt_ms,
                         llm_ms: 0,
                         total_ms: pipeline_start.elapsed().as_millis() as u64,
                         route: "voice_macro".to_string(),
+                        engine,
+                        smart_mode,
                         diff_guard_triggered: false,
                         paste_mode,
                     },
@@ -1287,10 +1319,13 @@ async fn stop_and_process_internal(
         record_and_emit_metrics(
             &app,
             LastDictationMetrics {
+                audio_ms,
                 stt_ms,
                 llm_ms,
                 total_ms: pipeline_start.elapsed().as_millis() as u64,
                 route,
+                engine,
+                smart_mode,
                 diff_guard_triggered,
                 paste_mode,
             },
@@ -1797,6 +1832,7 @@ pub fn run() {
             list_input_devices,
             set_dock_pill_visible,
             toggle_recording,
+            cancel_recording,
             open_settings,
             start_recording,
             stop_and_process,

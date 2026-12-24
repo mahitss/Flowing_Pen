@@ -1444,9 +1444,14 @@ export function SettingsForm({
             {lastMetrics ? (
               <div className="space-y-1 font-mono text-[11px] text-zinc-400">
                 <p>
-                  STT <span className="text-zinc-100">{lastMetrics.stt_ms}ms</span>{" "}
-                  &middot; LLM <span className="text-zinc-100">{lastMetrics.llm_ms}ms</span>{" "}
+                  Audio <span className="text-zinc-100">{lastMetrics.audio_ms ?? 0}ms</span>{" "}
+                  &middot; STT <span className="text-zinc-100">{lastMetrics.stt_ms}ms</span>{" "}
+                  &middot; Cleanup <span className="text-zinc-100">{lastMetrics.llm_ms}ms</span>{" "}
                   &middot; Total <span className="text-zinc-100">{lastMetrics.total_ms}ms</span>
+                </p>
+                <p>
+                  Engine: <span className="text-zinc-200">{lastMetrics.engine || "STT"}</span>{" "}
+                  &middot; Mode: <span className="text-zinc-200">{lastMetrics.smart_mode || "general"}</span>
                 </p>
                 <p>
                   Paste: <span className="text-zinc-200">{lastMetrics.paste_mode}</span>{" "}

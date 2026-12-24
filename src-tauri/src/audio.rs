@@ -727,6 +727,19 @@ pub fn encode_wav_pcm16_mono(samples: &[i16], sample_rate: u32) -> Result<Vec<u8
     Ok(cursor.into_inner())
 }
 
+/// Toggles system media mute on Windows using `VK_VOLUME_MUTE` via `enigo`.
+/// Safe no-op on non-Windows targets or if synthetic input fails.
+#[cfg(windows)]
+pub fn toggle_system_mute() {
+    use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+    if let Ok(mut enigo) = Enigo::new(&Settings::default()) {
+        let _ = enigo.key(Key::VolumeMute, Direction::Click);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn toggle_system_mute() {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

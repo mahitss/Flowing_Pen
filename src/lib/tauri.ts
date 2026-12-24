@@ -132,6 +132,7 @@ export interface AppConfig {
   recording_mode: RecordingMode;
   fast_path_short_phrases: boolean;
   sound_cues_enabled: boolean;
+  duck_audio_while_recording: boolean;
   dock_pill_enabled: boolean;
   input_device_name: string | null;
   custom_vocabulary: string[];
@@ -199,6 +200,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   recording_mode: "toggle",
   fast_path_short_phrases: true,
   sound_cues_enabled: true,
+  duck_audio_while_recording: false,
   dock_pill_enabled: false,
   input_device_name: null,
   custom_vocabulary: [],

@@ -184,6 +184,7 @@ export function SettingsForm({
     recording_mode: config.recording_mode ?? "toggle",
     fast_path_short_phrases: config.fast_path_short_phrases ?? true,
     sound_cues_enabled: config.sound_cues_enabled ?? true,
+    duck_audio_while_recording: config.duck_audio_while_recording ?? false,
     dock_pill_enabled: config.dock_pill_enabled ?? false,
     input_device_name: config.input_device_name ?? null,
     project_dictionaries: config.project_dictionaries ?? [],
@@ -1287,12 +1288,26 @@ export function SettingsForm({
           </div>
 
           <div className="space-y-1">
-            <label
-              htmlFor="input-device"
-              className="text-xs font-medium text-zinc-300"
-            >
-              Microphone
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="input-device"
+                className="text-xs font-medium text-zinc-300"
+              >
+                Microphone
+              </label>
+              <button
+                type="button"
+                disabled={!tauriAvailable}
+                onClick={() => {
+                  void listInputDevices()
+                    .then((devices) => setInputDevices(devices))
+                    .catch(() => {});
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                Refresh
+              </button>
+            </div>
             <select
               id="input-device"
               value={draft.input_device_name ?? ""}
@@ -1533,6 +1548,29 @@ export function SettingsForm({
                   .catch(() => {})
                   .finally(() => setAutostartBusy(false));
               }}
+              className="h-4 w-4 accent-emerald-500"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                Duck audio while dictating
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Mutes background media during recording and restores on stop or Esc.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Duck audio while dictating"
+              checked={draft.duck_audio_while_recording}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  duck_audio_while_recording: e.target.checked,
+                }))
+              }
               className="h-4 w-4 accent-emerald-500"
             />
           </div>

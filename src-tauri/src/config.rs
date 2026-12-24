@@ -131,6 +131,8 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub sound_cues_enabled: bool,
     #[serde(default)]
+    pub duck_audio_while_recording: bool,
+    #[serde(default)]
     pub dock_pill_enabled: bool,
     #[serde(default)]
     pub input_device_name: Option<String>,
@@ -183,6 +185,7 @@ impl Default for AppConfig {
             recording_mode: default_recording_mode(),
             fast_path_short_phrases: true,
             sound_cues_enabled: true,
+            duck_audio_while_recording: false,
             dock_pill_enabled: false,
             input_device_name: None,
             custom_vocabulary: Vec::new(),
@@ -484,6 +487,7 @@ mod tests {
         assert_eq!(created.recording_mode, DEFAULT_RECORDING_MODE);
         assert!(created.fast_path_short_phrases);
         assert!(created.sound_cues_enabled);
+        assert!(!created.duck_audio_while_recording);
         assert!(!created.dock_pill_enabled);
         assert!(created.app_rules.is_empty());
         assert!(created.project_dictionaries.is_empty());
@@ -514,6 +518,7 @@ mod tests {
         updated.recording_mode = "hold".to_string();
         updated.fast_path_short_phrases = false;
         updated.sound_cues_enabled = false;
+        updated.duck_audio_while_recording = true;
         updated.dock_pill_enabled = true;
         updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
@@ -571,6 +576,7 @@ mod tests {
         assert_eq!(reloaded.recording_mode, "hold");
         assert!(!reloaded.fast_path_short_phrases);
         assert!(!reloaded.sound_cues_enabled);
+        assert!(reloaded.duck_audio_while_recording);
         assert!(reloaded.dock_pill_enabled);
         assert_eq!(reloaded.app_rules.len(), 2);
         assert_eq!(reloaded.app_rules[0].exe_name, "Code.exe");
@@ -632,6 +638,7 @@ mod tests {
         assert_eq!(legacy.recording_mode, DEFAULT_RECORDING_MODE);
         assert!(legacy.fast_path_short_phrases);
         assert!(legacy.sound_cues_enabled);
+        assert!(!legacy.duck_audio_while_recording);
         assert!(!legacy.dock_pill_enabled);
         assert!(legacy.app_rules.is_empty());
         assert!(legacy.project_dictionaries.is_empty());

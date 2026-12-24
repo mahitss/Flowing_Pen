@@ -230,6 +230,7 @@ pub struct AppState {
     pub last_metrics: Mutex<Option<LastDictationMetrics>>,
     pub local_whisper: local_whisper::LocalWhisperManager,
     pub user_requested_quit: AtomicBool,
+    pub audio_ducked: AtomicBool,
 }
 
 impl AppState {
@@ -248,6 +249,7 @@ impl AppState {
             last_metrics: Mutex::new(None),
             local_whisper: local_whisper::LocalWhisperManager::default(),
             user_requested_quit: AtomicBool::new(false),
+            audio_ducked: AtomicBool::new(false),
         }
     }
 }
@@ -963,6 +965,38 @@ fn set_cancel_hotkey_enabled(app: &AppHandle, enabled: bool) {
     });
 }
 
+fn maybe_duck_audio(app: &AppHandle) {
+    let app_state = app.state::<AppState>();
+    let enabled = app_state
+        .config
+        .lock()
+        .map(|c| c.duck_audio_while_recording)
+        .unwrap_or(false);
+    if !enabled {
+        return;
+    }
+    if app_state
+        .audio_ducked
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+    {
+        audio::toggle_system_mute();
+        log_diagnostic("audio_ducked_on");
+    }
+}
+
+fn maybe_restore_ducked_audio(app: &AppHandle) {
+    let app_state = app.state::<AppState>();
+    if app_state
+        .audio_ducked
+        .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+    {
+        audio::toggle_system_mute();
+        log_diagnostic("audio_ducked_off");
+    }
+}
+
 fn maybe_play_cue(app: &AppHandle, cue: audio::AudioCue) {
     let enabled = app
         .state::<AppState>()
@@ -1121,6 +1155,7 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
 
     log_diagnostic("Recording started");
     maybe_play_cue(app, audio::AudioCue::Start);
+    maybe_duck_audio(app);
     set_cancel_hotkey_enabled(app, true);
     set_pipeline_state(app, PipelineState::Recording);
     Ok(())
@@ -1164,6 +1199,7 @@ fn cancel_recording_via_esc(app: &AppHandle) {
     let _ = app.emit(AUDIO_LEVEL_EVENT, AudioLevelPayload { level: 0.0 });
     sync_pill_visibility(app, PipelineState::Idle);
     let _ = app.emit(PIPELINE_STATE_EVENT, PipelineState::Idle);
+    maybe_restore_ducked_audio(app);
     maybe_play_cue(app, audio::AudioCue::Cancel);
     log_diagnostic("recording_cancelled_via_esc");
 
@@ -1257,6 +1293,7 @@ async fn stop_and_process_internal(
     } else {
         None
     };
+    maybe_restore_ducked_audio(&app);
     maybe_play_cue(&app, audio::AudioCue::Stop);
     set_pipeline_state(&app, PipelineState::Processing);
 

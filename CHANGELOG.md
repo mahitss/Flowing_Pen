@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v2.0.0
+
+Major local-first upgrade adding a **Dictation Stats** dashboard, **drag-and-drop `.wav` file transcription**, and **Recent Dictations search & pinning** while keeping all existing hotkeys, audio ducking, backup, and update check intact.
+
+### What's New
+- **Local Productivity Stats (`stats.rs`):** Tracks `total_dictations`, `total_words`, `last_dictation_date`, and `streak_days` atomically in `%APPDATA%\FlowingPen\stats.json` (zero transcripts/secrets), with Minutes Saved (vs. 40 WPM baseline) and a **Reset Stats** button in Settings → **General**.
+- **Drag-and-Drop `.wav` File Transcription:** Added `transcribe_audio_file` and `transcribe_audio_bytes` (≤ 50 MiB, `.wav` validated) reusing local `whisper.cpp` (with automatic `ensure_running` recovery) or configured STT endpoint, plus a dropzone/picker card with transcript preview and **Copy** button.
+- **Recent Dictations Search & Pinning:** Added `pinned: bool` to RAM-only `RecentDictation` (eviction removes only the oldest unpinned entry), `toggle_pin_recent_dictation`, search filter input, and **Pin / Unpin** toggle button with `pinned` badge.
+
+### Verification
+- 53/53 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v1.11.0
 
 Brings one-click non-secret **Settings Backup (Export / Import JSON)** directly into Settings → **General** alongside expanded semver check test coverage.

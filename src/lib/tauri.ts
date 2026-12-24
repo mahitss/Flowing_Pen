@@ -280,6 +280,12 @@ export async function getLocalWhisperStatus(): Promise<LocalWhisperStatus> {
   return invoke<LocalWhisperStatus>("get_local_whisper_status");
 }
 
+export async function installLocalWhisperServer(
+  force = false,
+): Promise<LocalWhisperStatus> {
+  return invoke<LocalWhisperStatus>("install_local_whisper_server", { force });
+}
+
 export async function downloadLocalWhisperModel(
   model: LocalWhisperModel,
 ): Promise<LocalWhisperStatus> {

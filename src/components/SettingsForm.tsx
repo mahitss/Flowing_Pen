@@ -7,6 +7,7 @@ import {
   downloadLocalWhisperModel,
   getLastDictationMetrics,
   getLocalWhisperStatus,
+  installLocalWhisperServer,
   listInputDevices,
   onAudioLevel,
   onDictationMetrics,
@@ -196,6 +197,7 @@ export function SettingsForm({
   const [whisperStatus, setWhisperStatus] = useState<LocalWhisperStatus | null>(null);
   const [whisperProgress, setWhisperProgress] = useState<LocalWhisperProgress | null>(null);
   const [whisperBusy, setWhisperBusy] = useState(false);
+  const [whisperInstallingServer, setWhisperInstallingServer] = useState(false);
   const [whisperError, setWhisperError] = useState<string | null>(null);
   const [vocabInput, setVocabInput] = useState("");
   const [projDictName, setProjDictName] = useState("");
@@ -264,6 +266,22 @@ export function SettingsForm({
       unlisten?.();
     };
   }, [tauriAvailable, section]);
+
+  async function handleInstallWhisperServer() {
+    if (!tauriAvailable) return;
+    setWhisperBusy(true);
+    setWhisperInstallingServer(true);
+    setWhisperError(null);
+    try {
+      const next = await installLocalWhisperServer(false);
+      setWhisperStatus(next);
+    } catch (err) {
+      setWhisperError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setWhisperInstallingServer(false);
+      setWhisperBusy(false);
+    }
+  }
 
   async function handleDownloadWhisperModel() {
     if (!tauriAvailable) return;
@@ -767,7 +785,7 @@ export function SettingsForm({
                   : "border-zinc-700 bg-zinc-950 text-zinc-400"
               }`}
             >
-              Binary: {whisperStatus?.binary_installed ? "Installed" : "Missing"}
+              Server Binary: {whisperStatus?.binary_installed ? "Installed" : "Not Installed"}
             </span>
             <span
               className={`rounded-full border px-2 py-0.5 ${
@@ -790,6 +808,18 @@ export function SettingsForm({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {!whisperStatus?.binary_installed && (
+              <button
+                type="button"
+                disabled={!tauriAvailable || whisperBusy}
+                onClick={() => void handleInstallWhisperServer()}
+                className="rounded-lg border border-sky-600/60 bg-sky-950/60 px-3 py-1.5 text-xs font-medium text-sky-200 hover:bg-sky-900/60 disabled:opacity-45"
+              >
+                {whisperInstallingServer
+                  ? "Installing Server..."
+                  : "Install Server (Windows x64)"}
+              </button>
+            )}
             <button
               type="button"
               disabled={!tauriAvailable || whisperBusy}

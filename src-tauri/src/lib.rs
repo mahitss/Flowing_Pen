@@ -467,6 +467,30 @@ fn get_local_whisper_status(
 }
 
 #[tauri::command]
+async fn install_local_whisper_server(
+    app: AppHandle,
+    force: Option<bool>,
+) -> Result<local_whisper::LocalWhisperStatus, String> {
+    local_whisper::install_server_binary(force.unwrap_or(false))
+        .await
+        .map_err(|e| e.to_string())?;
+
+    log_diagnostic("local_whisper_server_installed");
+    let app_state = app.state::<AppState>();
+    let (model, port) = app_state
+        .config
+        .lock()
+        .map(|c| (c.local_whisper_model.clone(), c.local_whisper_port))
+        .unwrap_or_else(|_| {
+            (
+                local_whisper::DEFAULT_LOCAL_WHISPER_MODEL.to_string(),
+                local_whisper::DEFAULT_LOCAL_WHISPER_PORT,
+            )
+        });
+    Ok(app_state.local_whisper.status(&model, port))
+}
+
+#[tauri::command]
 async fn download_local_whisper_model(
     app: AppHandle,
     model: String,
@@ -1694,6 +1718,7 @@ pub fn run() {
             get_last_dictation_metrics,
             check_for_updates,
             get_local_whisper_status,
+            install_local_whisper_server,
             download_local_whisper_model,
             start_local_whisper,
             stop_local_whisper,

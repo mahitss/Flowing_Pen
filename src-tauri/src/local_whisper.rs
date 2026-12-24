@@ -320,9 +320,222 @@ where
     Ok(target)
 }
 
+/// Returns `true` if `target` already exists and `force` is `false`.
+pub fn should_skip_server_install(target: &Path, force: bool) -> bool {
+    !force && target.exists()
+}
+
+/// Finds the first `whisper-bin-x64.zip` download URL across GitHub releases JSON
+/// (ordered newest first), naturally falling back to rolling build tags when
+/// `/releases/latest` has no prebuilt assets.
+pub fn find_windows_x64_asset_url(releases: &[serde_json::Value]) -> Option<String> {
+    for release in releases {
+        let Some(assets) = release.get("assets").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for asset in assets {
+            let Some(name) = asset.get("name").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if name.to_ascii_lowercase().ends_with("whisper-bin-x64.zip") {
+                if let Some(url) = asset.get("browser_download_url").and_then(|v| v.as_str()) {
+                    return Some(url.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn extract_whisper_server_zip(zip_path: &Path, install_dir: &Path) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let stage_dir = std::env::temp_dir().join(format!(
+        "flowing-pen-whisper-extract-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&stage_dir);
+    fs::create_dir_all(&stage_dir)
+        .with_context(|| format!("Failed to create staging dir {}", stage_dir.display()))?;
+
+    let zip_arg = zip_path.to_string_lossy().replace('\'', "''");
+    let stage_arg = stage_dir.to_string_lossy().replace('\'', "''");
+    let install_arg = install_dir.to_string_lossy().replace('\'', "''");
+
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'; \
+         Expand-Archive -LiteralPath '{zip_arg}' -DestinationPath '{stage_arg}' -Force; \
+         New-Item -ItemType Directory -Force -Path '{install_arg}' | Out-Null; \
+         Get-ChildItem -Path '{stage_arg}' -Recurse -File | Where-Object {{ $_.Name -eq 'whisper-server.exe' -or $_.Extension -eq '.dll' }} | Copy-Item -Destination '{install_arg}' -Force"
+    );
+
+    let output = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .context("Failed to invoke PowerShell Expand-Archive")?;
+
+    let _ = fs::remove_dir_all(&stage_dir);
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("Archive extraction failed: {}", stderr.trim());
+    }
+
+    Ok(())
+}
+
+/// Downloads, extracts, and verifies the latest Windows x64 `whisper-server.exe`
+/// and required DLLs from `ggml-org/whisper.cpp` into `%LOCALAPPDATA%\FlowingPen\local_whisper\`.
+/// Returns early if already installed unless `force` is `true`.
+pub async fn install_server_binary(force: bool) -> Result<PathBuf> {
+    #[cfg(not(windows))]
+    {
+        let _ = force;
+        bail!("Automatic whisper-server installation is currently supported on Windows x64 only.");
+    }
+
+    #[cfg(windows)]
+    {
+        let target = binary_path()?;
+        if should_skip_server_install(&target, force) {
+            return Ok(target);
+        }
+
+        let install_dir = target
+            .parent()
+            .context("Failed to resolve local Whisper install directory")?;
+        fs::create_dir_all(install_dir)
+            .with_context(|| format!("Failed to create {}", install_dir.display()))?;
+
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(300))
+            .build()
+            .context("Failed to build HTTP client")?;
+
+        let releases_url =
+            "https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=15";
+        let resp = client
+            .get(releases_url)
+            .header("User-Agent", "FlowingPen")
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+            .context("Failed to query ggml-org/whisper.cpp releases")?;
+
+        if !resp.status().is_success() {
+            bail!("GitHub releases API returned HTTP {}", resp.status());
+        }
+
+        let releases: Vec<serde_json::Value> = resp
+            .json()
+            .await
+            .context("Failed to parse ggml-org/whisper.cpp releases response")?;
+
+        let asset_url = find_windows_x64_asset_url(&releases).context(
+            "Could not find a Windows x64 whisper-bin-x64.zip asset in recent whisper.cpp releases",
+        )?;
+
+        let pid = std::process::id();
+        let part_path = std::env::temp_dir().join(format!("flowing-pen-whisper-{pid}.zip.part"));
+        let zip_path = std::env::temp_dir().join(format!("flowing-pen-whisper-{pid}.zip"));
+        let _ = fs::remove_file(&part_path);
+        let _ = fs::remove_file(&zip_path);
+
+        let mut zip_resp = client
+            .get(&asset_url)
+            .header("User-Agent", "FlowingPen")
+            .send()
+            .await
+            .context("Failed to download whisper-bin-x64.zip")?;
+
+        if !zip_resp.status().is_success() {
+            bail!(
+                "Server binary download returned HTTP {}",
+                zip_resp.status()
+            );
+        }
+
+        let mut file = File::create(&part_path)
+            .with_context(|| format!("Failed to create {}", part_path.display()))?;
+        while let Some(chunk) = zip_resp.chunk().await.map_err(|e| {
+            let _ = fs::remove_file(&part_path);
+            anyhow::anyhow!("Server binary download interrupted: {e}")
+        })? {
+            if let Err(err) = file.write_all(&chunk) {
+                let _ = fs::remove_file(&part_path);
+                return Err(err).context("Failed to write whisper-bin-x64.zip chunk");
+            }
+        }
+        file.flush()
+            .context("Failed to flush downloaded whisper-bin-x64.zip")?;
+        drop(file);
+
+        fs::rename(&part_path, &zip_path)
+            .with_context(|| format!("Failed to finalize temp zip {}", zip_path.display()))?;
+
+        let extract_result = extract_whisper_server_zip(&zip_path, install_dir);
+        let _ = fs::remove_file(&zip_path);
+        extract_result?;
+
+        if !target.exists() {
+            bail!(
+                "Extraction completed, but whisper-server.exe was not found in {}",
+                install_dir.display()
+            );
+        }
+
+        Ok(target)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn find_windows_x64_asset_url_falls_back_to_rolling_release() {
+        let releases = vec![
+            serde_json::json!({
+                "tag_name": "v1.9.6",
+                "assets": []
+            }),
+            serde_json::json!({
+                "tag_name": "b5907",
+                "assets": [
+                    {
+                        "name": "whisper-cublas-bin-x64.zip",
+                        "browser_download_url": "https://example.com/cublas.zip"
+                    },
+                    {
+                        "name": "whisper-bin-x64.zip",
+                        "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip"
+                    }
+                ]
+            }),
+        ];
+        assert_eq!(
+            find_windows_x64_asset_url(&releases).as_deref(),
+            Some("https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip")
+        );
+        assert_eq!(find_windows_x64_asset_url(&[]), None);
+    }
+
+    #[test]
+    fn should_skip_server_install_respects_force_flag() {
+        let tmp = std::env::temp_dir().join(format!(
+            "flowing-pen-skip-test-{}.bin",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&tmp);
+        assert!(!should_skip_server_install(&tmp, false));
+        fs::write(&tmp, b"ok").expect("write temp file");
+        assert!(should_skip_server_install(&tmp, false));
+        assert!(!should_skip_server_install(&tmp, true));
+        let _ = fs::remove_file(&tmp);
+    }
 
     #[test]
     fn validate_local_whisper_model_accepts_supported_only() {

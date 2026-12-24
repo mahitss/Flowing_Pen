@@ -6,6 +6,7 @@ pub mod hotkey;
 pub mod local_whisper;
 pub mod providers;
 pub mod secrets;
+pub mod stats;
 
 use app_context::{detect_foreground_process, detect_foreground_window_title};
 use audio::AudioRecorder;
@@ -125,6 +126,8 @@ pub struct RecentDictation {
     pub engine: String,
     pub smart_mode: String,
     pub timestamp_ms: u64,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 pub fn push_recent_dictation_entry(
@@ -144,9 +147,14 @@ pub fn push_recent_dictation_entry(
         engine,
         smart_mode,
         timestamp_ms,
+        pinned: false,
     });
     while entries.len() > RECENT_DICTATIONS_CAPACITY {
-        entries.pop_back();
+        if let Some(pos) = entries.iter().rposition(|e| !e.pinned) {
+            entries.remove(pos);
+        } else {
+            break;
+        }
     }
 }
 
@@ -231,6 +239,7 @@ pub struct AppState {
     pub local_whisper: local_whisper::LocalWhisperManager,
     pub user_requested_quit: AtomicBool,
     pub audio_ducked: AtomicBool,
+    pub stats: Mutex<stats::DictationStats>,
 }
 
 impl AppState {
@@ -250,6 +259,7 @@ impl AppState {
             local_whisper: local_whisper::LocalWhisperManager::default(),
             user_requested_quit: AtomicBool::new(false),
             audio_ducked: AtomicBool::new(false),
+            stats: Mutex::new(stats::load_stats()),
         }
     }
 }
@@ -463,6 +473,166 @@ fn get_pipeline_state(state: State<'_, AppState>) -> Result<PipelineState, Strin
         .lock()
         .map(|guard| *guard)
         .map_err(|_| "Pipeline state lock poisoned".to_string())
+}
+
+fn record_stats_for_dictation(app: &AppHandle, text: &str) {
+    let app_state = app.state::<AppState>();
+    let today = stats::today_utc_date();
+    let updated = {
+        let Ok(mut guard) = app_state.stats.lock() else {
+            return;
+        };
+        stats::record_dictation_on(&mut guard, text, &today);
+        guard.clone()
+    };
+    let _ = stats::save_stats(&updated);
+}
+
+#[tauri::command]
+fn get_stats(state: State<'_, AppState>) -> Result<stats::DictationStats, String> {
+    state
+        .stats
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "Stats lock poisoned".to_string())
+}
+
+#[tauri::command]
+fn reset_stats(state: State<'_, AppState>) -> Result<stats::DictationStats, String> {
+    let fresh = stats::DictationStats::default();
+    {
+        let mut guard = state
+            .stats
+            .lock()
+            .map_err(|_| "Stats lock poisoned".to_string())?;
+        *guard = fresh.clone();
+    }
+    stats::save_stats(&fresh).map_err(|e| e.to_string())?;
+    log_diagnostic("stats_reset");
+    Ok(fresh)
+}
+
+#[tauri::command]
+fn toggle_pin_recent_dictation(
+    app: AppHandle,
+    id: u64,
+    state: State<'_, AppState>,
+) -> Result<Vec<RecentDictation>, String> {
+    let list = {
+        let mut guard = state
+            .recent_dictations
+            .lock()
+            .map_err(|_| "Recent dictations lock poisoned".to_string())?;
+        if let Some(item) = guard.iter_mut().find(|e| e.id == id) {
+            item.pinned = !item.pinned;
+        }
+        guard.iter().cloned().collect::<Vec<_>>()
+    };
+    let _ = app.emit(HISTORY_UPDATED_EVENT, ());
+    Ok(list)
+}
+
+const MAX_TRANSCRIBE_FILE_BYTES: usize = 50 * 1024 * 1024;
+
+async fn transcribe_wav_bytes_internal(app: &AppHandle, wav_bytes: Vec<u8>) -> Result<String, String> {
+    if wav_bytes.is_empty() {
+        return Err("Audio file is empty.".to_string());
+    }
+    if wav_bytes.len() > MAX_TRANSCRIBE_FILE_BYTES {
+        return Err("Audio file exceeds the 50 MiB limit.".to_string());
+    }
+
+    let cfg = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .map(|c| c.clone())
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    let mut effective_cfg = cfg.clone();
+
+    let stt_key = if cfg.local_whisper_enabled {
+        let status = app
+            .state::<AppState>()
+            .local_whisper
+            .status(&cfg.local_whisper_model, cfg.local_whisper_port);
+        if !status.binary_installed {
+            return Err("Local Whisper binary is not installed yet. Check Settings.".to_string());
+        }
+        if !status.model_installed {
+            return Err(format!(
+                "Local Whisper model '{}' is not downloaded yet.",
+                cfg.local_whisper_model
+            ));
+        }
+        if !status.running
+            || !local_whisper::is_server_reachable(
+                cfg.local_whisper_port,
+                std::time::Duration::from_millis(250),
+            )
+        {
+            let app_recover = app.clone();
+            let model_recover = cfg.local_whisper_model.clone();
+            let port_recover = cfg.local_whisper_port;
+            tokio::task::spawn_blocking(move || {
+                app_recover.state::<AppState>().local_whisper.ensure_running(
+                    &model_recover,
+                    port_recover,
+                    std::time::Duration::from_secs(6),
+                )
+            })
+            .await
+            .map_err(|e| format!("Local Whisper startup failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        }
+        effective_cfg.stt_base_url = status.endpoint_url;
+        None
+    } else if providers::is_local_endpoint(&cfg.stt_base_url) {
+        secrets::get_api_key(ApiKeySlot::Stt).ok().flatten()
+    } else {
+        secrets::get_api_key(ApiKeySlot::Stt).map_err(|e| e.to_string())?
+    };
+
+    let transcript = providers::transcribe_audio(wav_bytes, &effective_cfg, stt_key.as_deref())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(transcript.trim().to_string())
+}
+
+#[tauri::command]
+async fn transcribe_audio_file(app: AppHandle, path: String) -> Result<String, String> {
+    let trimmed = path.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return Err("Provide a .wav file path.".to_string());
+    }
+    let file_path = std::path::Path::new(trimmed);
+    let is_wav = file_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+    if !is_wav {
+        return Err("Only .wav audio files are supported.".to_string());
+    }
+    if !file_path.exists() {
+        return Err(format!("File not found: {trimmed}"));
+    }
+    let wav_bytes = std::fs::read(file_path).map_err(|e| format!("Failed to read file: {e}"))?;
+    transcribe_wav_bytes_internal(&app, wav_bytes).await
+}
+
+#[tauri::command]
+async fn transcribe_audio_bytes(
+    app: AppHandle,
+    filename: String,
+    bytes: Vec<u8>,
+) -> Result<String, String> {
+    let is_wav = std::path::Path::new(filename.trim())
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+    if !is_wav {
+        return Err("Only .wav audio files are supported.".to_string());
+    }
+    transcribe_wav_bytes_internal(&app, bytes).await
 }
 
 #[tauri::command]
@@ -1468,6 +1638,7 @@ async fn stop_and_process_internal(
                         );
                     }
                     let _ = app.emit(HISTORY_UPDATED_EVENT, ());
+                    record_stats_for_dictation(&app, &expanded);
 
                     let text_for_paste = expanded.clone();
                     let pm = paste_mode.clone();
@@ -1629,6 +1800,7 @@ async fn stop_and_process_internal(
                 );
             }
             let _ = app.emit(HISTORY_UPDATED_EVENT, ());
+            record_stats_for_dictation(&app, &final_text);
         }
 
         let text_for_paste = final_text.clone();
@@ -2194,7 +2366,12 @@ pub fn run() {
             copy_history_item,
             get_recent_dictations,
             clear_recent_dictations,
+            toggle_pin_recent_dictation,
             repaste_last_dictation,
+            get_stats,
+            reset_stats,
+            transcribe_audio_file,
+            transcribe_audio_bytes,
             copy_text_to_clipboard,
             get_last_dictation_metrics,
             check_for_updates,
@@ -2266,6 +2443,22 @@ mod tests {
         assert_eq!(buf.front().map(|e| e.text.as_str()), Some("dictation-14"));
         assert_eq!(buf.back().map(|e| e.text.as_str()), Some("dictation-5"));
         assert_eq!(buf.front().map(|e| e.id), Some(14));
+
+        // Pin the oldest entry and ensure pushing a new entry keeps it alive.
+        if let Some(oldest) = buf.back_mut() {
+            oldest.pinned = true;
+        }
+        push_recent_dictation_entry(
+            &mut buf,
+            15,
+            "dictation-15".to_string(),
+            "Local Whisper".to_string(),
+            "code_terminal".to_string(),
+            1015,
+        );
+        assert_eq!(buf.len(), RECENT_DICTATIONS_CAPACITY);
+        assert!(buf.iter().any(|e| e.id == 5 && e.pinned));
+        assert!(!buf.iter().any(|e| e.id == 6));
 
         buf.clear();
         assert!(buf.is_empty());

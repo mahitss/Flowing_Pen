@@ -14,6 +14,7 @@ import {
   getLastDictationMetrics,
   getLocalWhisperStatus,
   getRecentDictations,
+  getStats,
   importNonSecretConfig,
   installLocalWhisperServer,
   listInputDevices,
@@ -23,16 +24,21 @@ import {
   onLocalWhisperDownloadProgress,
   onLocalWhisperProgress,
   repasteLastDictation,
+  resetStats,
   setAutostartStatus,
   setDockPillVisible,
   startLocalWhisper,
   startRecording,
   stopLocalWhisper,
+  togglePinRecentDictation,
+  transcribeAudioBytes,
+  transcribeAudioFile,
   validateEndpointUrl,
   type ApiKeySlot,
   type AppConfig,
   type AppRule,
   type CustomAppRule,
+  type DictationStats,
   type DownloadProgress,
   type HinglishMode,
   type LastDictationMetrics,
@@ -224,6 +230,15 @@ export function SettingsForm({
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [stats, setStats] = useState<DictationStats | null>(null);
+  const [recentSearch, setRecentSearch] = useState("");
+  const [wavPath, setWavPath] = useState("");
+  const [wavBusy, setWavBusy] = useState(false);
+  const [wavError, setWavError] = useState<string | null>(null);
+  const [wavResult, setWavResult] = useState<string | null>(null);
+  const [wavCopied, setWavCopied] = useState(false);
+  const [wavDragOver, setWavDragOver] = useState(false);
+  const wavFileInputRef = useRef<HTMLInputElement | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -307,6 +322,11 @@ export function SettingsForm({
       void getRecentDictations()
         .then((items) => {
           if (!disposed) setRecentDictations(items);
+        })
+        .catch(() => {});
+      void getStats()
+        .then((s) => {
+          if (!disposed) setStats(s);
         })
         .catch(() => {});
     };
@@ -1900,10 +1920,196 @@ export function SettingsForm({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-xs font-medium text-zinc-200">
+                Dictation Stats
+              </span>
+              <p className="text-[10px] text-zinc-500">
+                Local-only productivity metrics (vs. 40 WPM typing baseline).
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={!tauriAvailable}
+              onClick={() => {
+                void resetStats()
+                  .then((fresh) => setStats(fresh))
+                  .catch(() => {});
+              }}
+              className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+            >
+              Reset Stats
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="rounded border border-zinc-800/80 bg-zinc-900/60 px-2.5 py-1.5">
+              <p className="text-[10px] text-zinc-500">Total Words</p>
+              <p className="font-mono text-sm font-semibold text-zinc-100">
+                {stats?.total_words ?? 0}
+              </p>
+            </div>
+            <div className="rounded border border-zinc-800/80 bg-zinc-900/60 px-2.5 py-1.5">
+              <p className="text-[10px] text-zinc-500">Minutes Saved</p>
+              <p className="font-mono text-sm font-semibold text-emerald-300">
+                {((stats?.total_words ?? 0) / 40).toFixed(1)}
+              </p>
+            </div>
+            <div className="rounded border border-zinc-800/80 bg-zinc-900/60 px-2.5 py-1.5">
+              <p className="text-[10px] text-zinc-500">Dictations</p>
+              <p className="font-mono text-sm font-semibold text-zinc-100">
+                {stats?.total_dictations ?? 0}
+              </p>
+            </div>
+            <div className="rounded border border-zinc-800/80 bg-zinc-900/60 px-2.5 py-1.5">
+              <p className="text-[10px] text-zinc-500">Day Streak</p>
+              <p className="font-mono text-sm font-semibold text-sky-300">
+                {stats?.streak_days ?? 0}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-xs font-medium text-zinc-200">
+                Transcribe Audio File (.wav)
+              </span>
+              <p className="text-[10px] text-zinc-500">
+                Drop or pick a local .wav file to transcribe offline via whisper.cpp.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={!tauriAvailable || wavBusy}
+              onClick={() => wavFileInputRef.current?.click()}
+              className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+            >
+              Choose .wav
+            </button>
+            <input
+              ref={wavFileInputRef}
+              type="file"
+              accept=".wav,audio/wav"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                setWavBusy(true);
+                setWavError(null);
+                setWavResult(null);
+                void file
+                  .arrayBuffer()
+                  .then((buf) =>
+                    transcribeAudioBytes(file.name, Array.from(new Uint8Array(buf))),
+                  )
+                  .then((text) => setWavResult(text))
+                  .catch((err) =>
+                    setWavError(err instanceof Error ? err.message : String(err)),
+                  )
+                  .finally(() => setWavBusy(false));
+              }}
+            />
+          </div>
+
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setWavDragOver(true);
+            }}
+            onDragLeave={() => setWavDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setWavDragOver(false);
+              const file = e.dataTransfer.files?.[0];
+              if (!file) return;
+              setWavBusy(true);
+              setWavError(null);
+              setWavResult(null);
+              void file
+                .arrayBuffer()
+                .then((buf) =>
+                  transcribeAudioBytes(file.name, Array.from(new Uint8Array(buf))),
+                )
+                .then((text) => setWavResult(text))
+                .catch((err) =>
+                  setWavError(err instanceof Error ? err.message : String(err)),
+                )
+                .finally(() => setWavBusy(false));
+            }}
+            className={`rounded-lg border border-dashed px-3 py-2 text-center text-[11px] transition ${
+              wavDragOver
+                ? "border-emerald-400 bg-emerald-950/30 text-emerald-200"
+                : "border-zinc-700 bg-zinc-900/40 text-zinc-400"
+            }`}
+          >
+            {wavBusy ? "Transcribing audio file…" : "Drag & drop a .wav file here"}
+          </div>
+
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={wavPath}
+              onChange={(e) => setWavPath(e.target.value)}
+              placeholder="Or paste .wav path (e.g., C:\audio\note.wav)"
+              className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={!tauriAvailable || wavBusy || !wavPath.trim()}
+              onClick={() => {
+                setWavBusy(true);
+                setWavError(null);
+                setWavResult(null);
+                void transcribeAudioFile(wavPath)
+                  .then((text) => setWavResult(text))
+                  .catch((err) =>
+                    setWavError(err instanceof Error ? err.message : String(err)),
+                  )
+                  .finally(() => setWavBusy(false));
+              }}
+              className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-45"
+            >
+              Transcribe
+            </button>
+          </div>
+
+          {wavError && <p className="text-[11px] text-rose-300">{wavError}</p>}
+          {wavResult !== null && (
+            <div className="space-y-1.5 rounded border border-zinc-800 bg-zinc-900/70 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-medium text-emerald-300">
+                  Transcript Ready
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void copyTextToClipboard(wavResult)
+                      .then(() => {
+                        setWavCopied(true);
+                        window.setTimeout(() => setWavCopied(false), 1500);
+                      })
+                      .catch(() => {});
+                  }}
+                  className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-800"
+                >
+                  {wavCopied ? "Copied!" : "Copy"}
+                </button>
+              </div>
+              <p className="max-h-32 overflow-y-auto whitespace-pre-wrap text-[11px] text-zinc-200">
+                {wavResult || "(Empty transcript)"}
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-xs font-medium text-zinc-200">
                 Recent Dictations (RAM-only)
               </span>
               <p className="text-[10px] text-zinc-500">
-                Last 10 dictations in memory only — never written to disk.
+                Last 10 dictations in memory only — pinned entries survive eviction.
               </p>
             </div>
             <div className="flex items-center gap-1.5">
@@ -1941,43 +2147,83 @@ export function SettingsForm({
             </div>
           </div>
 
+          <input
+            type="text"
+            value={recentSearch}
+            onChange={(e) => setRecentSearch(e.target.value)}
+            placeholder="Filter recent dictations…"
+            className="w-full rounded border border-zinc-800 bg-zinc-900/70 px-2.5 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+          />
+
           {recentStatus && (
             <p className="text-[10px] text-zinc-400">{recentStatus}</p>
           )}
 
           {recentDictations.length > 0 ? (
             <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-              {recentDictations.map((entry) => (
-                <li
-                  key={entry.id}
-                  className="flex items-start justify-between gap-2 rounded border border-zinc-800/80 bg-zinc-900/60 px-2.5 py-1.5"
-                >
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-1 text-[9px] font-mono">
-                      <span className="rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-zinc-300">
-                        {entry.smart_mode}
-                      </span>
-                      <span className="rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-zinc-400">
-                        {entry.engine}
-                      </span>
-                    </div>
-                    <p className="truncate text-[11px] text-zinc-200">
-                      {entry.text}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void copyTextToClipboard(entry.text)
-                        .then(() => setRecentStatus("Copied to clipboard."))
-                        .catch(() => {});
-                    }}
-                    className="shrink-0 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800"
+              {recentDictations
+                .filter((entry) => {
+                  const q = recentSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    entry.text.toLowerCase().includes(q) ||
+                    entry.smart_mode.toLowerCase().includes(q) ||
+                    entry.engine.toLowerCase().includes(q)
+                  );
+                })
+                .map((entry) => (
+                  <li
+                    key={entry.id}
+                    className={`flex items-start justify-between gap-2 rounded border px-2.5 py-1.5 ${
+                      entry.pinned
+                        ? "border-amber-500/40 bg-amber-950/15"
+                        : "border-zinc-800/80 bg-zinc-900/60"
+                    }`}
                   >
-                    Copy
-                  </button>
-                </li>
-              ))}
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1 text-[9px] font-mono">
+                        {entry.pinned && (
+                          <span className="rounded border border-amber-500/50 bg-amber-950/60 px-1 py-0.5 text-amber-200">
+                            pinned
+                          </span>
+                        )}
+                        <span className="rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-zinc-300">
+                          {entry.smart_mode}
+                        </span>
+                        <span className="rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-zinc-400">
+                          {entry.engine}
+                        </span>
+                      </div>
+                      <p className="truncate text-[11px] text-zinc-200">
+                        {entry.text}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void togglePinRecentDictation(entry.id)
+                            .then((next) => setRecentDictations(next))
+                            .catch(() => {});
+                        }}
+                        className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800"
+                      >
+                        {entry.pinned ? "Unpin" : "Pin"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void copyTextToClipboard(entry.text)
+                            .then(() => setRecentStatus("Copied to clipboard."))
+                            .catch(() => {});
+                        }}
+                        className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800"
+                      >
+                        Copy
+                      </button>
+                    </div>
+                  </li>
+                ))}
             </ul>
           ) : (
             <p className="text-[11px] text-zinc-500">

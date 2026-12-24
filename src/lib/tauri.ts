@@ -98,6 +98,14 @@ export interface RecentDictation {
   engine: string;
   smart_mode: string;
   timestamp_ms: number;
+  pinned?: boolean;
+}
+
+export interface DictationStats {
+  total_dictations: number;
+  total_words: number;
+  last_dictation_date: string | null;
+  streak_days: number;
 }
 
 export interface LastDictationMetrics {
@@ -325,6 +333,31 @@ export async function clearRecentDictations(): Promise<void> {
 
 export async function repasteLastDictation(): Promise<void> {
   return invoke<void>("repaste_last_dictation");
+}
+
+export async function togglePinRecentDictation(
+  id: number,
+): Promise<RecentDictation[]> {
+  return invoke<RecentDictation[]>("toggle_pin_recent_dictation", { id });
+}
+
+export async function getStats(): Promise<DictationStats> {
+  return invoke<DictationStats>("get_stats");
+}
+
+export async function resetStats(): Promise<DictationStats> {
+  return invoke<DictationStats>("reset_stats");
+}
+
+export async function transcribeAudioFile(path: string): Promise<string> {
+  return invoke<string>("transcribe_audio_file", { path });
+}
+
+export async function transcribeAudioBytes(
+  filename: string,
+  bytes: number[],
+): Promise<string> {
+  return invoke<string>("transcribe_audio_bytes", { filename, bytes });
 }
 
 export async function copyTextToClipboard(text: string): Promise<void> {

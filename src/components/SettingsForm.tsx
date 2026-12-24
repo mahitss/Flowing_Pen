@@ -4,14 +4,19 @@ import {
   LOCAL_WHISPER_PRESET,
   OLLAMA_PRESET,
   checkForUpdates,
+  clearRecentDictations,
+  copyTextToClipboard,
   downloadLocalWhisperModel,
   getLastDictationMetrics,
   getLocalWhisperStatus,
+  getRecentDictations,
   installLocalWhisperServer,
   listInputDevices,
   onAudioLevel,
   onDictationMetrics,
+  onHistoryUpdated,
   onLocalWhisperProgress,
+  repasteLastDictation,
   setDockPillVisible,
   startLocalWhisper,
   stopLocalWhisper,
@@ -27,6 +32,7 @@ import {
   type OutputTemplate,
   type PasteMode,
   type ProjectDictionary,
+  type RecentDictation,
   type RecordingMode,
   type SttLanguage,
   type UpdateCheckResult,
@@ -193,6 +199,8 @@ export function SettingsForm({
   const [inputDevices, setInputDevices] = useState<string[]>([]);
   const [micLevel, setMicLevel] = useState(0);
   const [lastMetrics, setLastMetrics] = useState<LastDictationMetrics | null>(null);
+  const [recentDictations, setRecentDictations] = useState<RecentDictation[]>([]);
+  const [recentStatus, setRecentStatus] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -216,6 +224,33 @@ export function SettingsForm({
   const [ruleStyleHint, setRuleStyleHint] = useState("");
   const [rulePasteMode, setRulePasteMode] = useState<PasteMode>("ctrl_v");
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!tauriAvailable || section !== "general") return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    const refresh = () => {
+      void getRecentDictations()
+        .then((items) => {
+          if (!disposed) setRecentDictations(items);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    void onHistoryUpdated(refresh)
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [tauriAvailable, section]);
 
   useEffect(() => {
     if (!tauriAvailable || section !== "general") return;
@@ -1517,6 +1552,96 @@ export function SettingsForm({
               </p>
             )}
           </div>
+        </div>
+
+        <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-xs font-medium text-zinc-200">
+                Recent Dictations (RAM-only)
+              </span>
+              <p className="text-[10px] text-zinc-500">
+                Last 10 dictations in memory only — never written to disk.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!tauriAvailable || recentDictations.length === 0}
+                onClick={() => {
+                  void repasteLastDictation()
+                    .then(() => setRecentStatus("Re-pasted last dictation."))
+                    .catch((err) =>
+                      setRecentStatus(
+                        err instanceof Error ? err.message : String(err),
+                      ),
+                    );
+                }}
+                className="rounded border border-emerald-600/60 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-950/50 disabled:opacity-45"
+              >
+                Re-paste Last
+              </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable || recentDictations.length === 0}
+                onClick={() => {
+                  void clearRecentDictations()
+                    .then(() => {
+                      setRecentDictations([]);
+                      setRecentStatus("Cleared RAM history.");
+                    })
+                    .catch(() => {});
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          {recentStatus && (
+            <p className="text-[10px] text-zinc-400">{recentStatus}</p>
+          )}
+
+          {recentDictations.length > 0 ? (
+            <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+              {recentDictations.map((entry) => (
+                <li
+                  key={entry.id}
+                  className="flex items-start justify-between gap-2 rounded border border-zinc-800/80 bg-zinc-900/60 px-2.5 py-1.5"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1 text-[9px] font-mono">
+                      <span className="rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-zinc-300">
+                        {entry.smart_mode}
+                      </span>
+                      <span className="rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-zinc-400">
+                        {entry.engine}
+                      </span>
+                    </div>
+                    <p className="truncate text-[11px] text-zinc-200">
+                      {entry.text}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void copyTextToClipboard(entry.text)
+                        .then(() => setRecentStatus("Copied to clipboard."))
+                        .catch(() => {});
+                    }}
+                    className="shrink-0 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800"
+                  >
+                    Copy
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[11px] text-zinc-500">
+              No dictations recorded yet in this session.
+            </p>
+          )}
         </div>
 
         <div className="space-y-1 border-t border-zinc-800/80 pt-3">

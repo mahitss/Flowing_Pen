@@ -68,6 +68,14 @@ export interface AppRule {
   paste_mode: PasteMode;
 }
 
+export interface RecentDictation {
+  id: number;
+  text: string;
+  engine: string;
+  smart_mode: string;
+  timestamp_ms: number;
+}
+
 export interface LastDictationMetrics {
   audio_ms?: number;
   stt_ms: number;
@@ -276,6 +284,18 @@ export async function clearHistory(): Promise<void> {
 
 export async function copyHistoryItem(index: number): Promise<void> {
   return invoke<void>("copy_history_item", { index });
+}
+
+export async function getRecentDictations(): Promise<RecentDictation[]> {
+  return invoke<RecentDictation[]>("get_recent_dictations");
+}
+
+export async function clearRecentDictations(): Promise<void> {
+  return invoke<void>("clear_recent_dictations");
+}
+
+export async function repasteLastDictation(): Promise<void> {
+  return invoke<void>("repaste_last_dictation");
 }
 
 export async function copyTextToClipboard(text: string): Promise<void> {

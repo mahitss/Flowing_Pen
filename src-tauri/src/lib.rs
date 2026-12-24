@@ -112,6 +112,41 @@ const TRAY_PROJ_DICT_PREFIX: &str = "proj-dict:";
 const TRAY_QUIT_ID: &str = "quit";
 const MAX_DIAGNOSTIC_LOG_BYTES: u64 = 256 * 1024;
 pub const HISTORY_CAPACITY: usize = 15;
+pub const RECENT_DICTATIONS_CAPACITY: usize = 10;
+
+/// RAM-only metadata entry for the last 10 successful dictations.
+/// Never written to disk or logged.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RecentDictation {
+    pub id: u64,
+    pub text: String,
+    pub engine: String,
+    pub smart_mode: String,
+    pub timestamp_ms: u64,
+}
+
+pub fn push_recent_dictation_entry(
+    entries: &mut VecDeque<RecentDictation>,
+    id: u64,
+    text: String,
+    engine: String,
+    smart_mode: String,
+    timestamp_ms: u64,
+) {
+    if text.trim().is_empty() {
+        return;
+    }
+    entries.push_front(RecentDictation {
+        id,
+        text,
+        engine,
+        smart_mode,
+        timestamp_ms,
+    });
+    while entries.len() > RECENT_DICTATIONS_CAPACITY {
+        entries.pop_back();
+    }
+}
 
 /// Bounded, RAM-only ring buffer storing the most recent dictation/edit outputs.
 /// Never written to disk or diagnostics.
@@ -187,6 +222,8 @@ pub struct AppState {
     pub pending_app_name: Mutex<Option<String>>,
     pub pending_window_title: Mutex<Option<String>>,
     pub history: Mutex<HistoryBuffer>,
+    pub recent_dictations: Mutex<VecDeque<RecentDictation>>,
+    pub next_recent_id: std::sync::atomic::AtomicU64,
     pub last_raw_transcript: Mutex<Option<String>>,
     pub last_metrics: Mutex<Option<LastDictationMetrics>>,
     pub local_whisper: local_whisper::LocalWhisperManager,
@@ -203,6 +240,8 @@ impl AppState {
             pending_app_name: Mutex::new(None),
             pending_window_title: Mutex::new(None),
             history: Mutex::new(HistoryBuffer::default()),
+            recent_dictations: Mutex::new(VecDeque::new()),
+            next_recent_id: std::sync::atomic::AtomicU64::new(1),
             last_raw_transcript: Mutex::new(None),
             last_metrics: Mutex::new(None),
             local_whisper: local_whisper::LocalWhisperManager::default(),
@@ -420,6 +459,57 @@ fn get_pipeline_state(state: State<'_, AppState>) -> Result<PipelineState, Strin
         .lock()
         .map(|guard| *guard)
         .map_err(|_| "Pipeline state lock poisoned".to_string())
+}
+
+#[tauri::command]
+fn get_recent_dictations(state: State<'_, AppState>) -> Result<Vec<RecentDictation>, String> {
+    state
+        .recent_dictations
+        .lock()
+        .map(|guard| guard.iter().cloned().collect())
+        .map_err(|_| "Recent dictations lock poisoned".to_string())
+}
+
+#[tauri::command]
+fn clear_recent_dictations(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .recent_dictations
+        .lock()
+        .map_err(|_| "Recent dictations lock poisoned".to_string())?
+        .clear();
+    let _ = app.emit(HISTORY_UPDATED_EVENT, ());
+    Ok(())
+}
+
+#[tauri::command]
+async fn repaste_last_dictation(app: AppHandle) -> Result<(), String> {
+    let text = {
+        let app_state = app.state::<AppState>();
+        let guard = app_state
+            .recent_dictations
+            .lock()
+            .map_err(|_| "Recent dictations lock poisoned".to_string())?;
+        guard
+            .front()
+            .map(|entry| entry.text.clone())
+            .ok_or_else(|| "No recent dictations available to re-paste.".to_string())?
+    };
+
+    let text_for_paste = text.clone();
+    let action_label = tauri::async_runtime::spawn_blocking(move || {
+        clipboard::paste_with_mode(&text_for_paste, config::DEFAULT_PASTE_MODE)
+    })
+    .await
+    .map_err(|e| format!("Clipboard task failed: {e}"))?
+    .map_err(|e| e.to_string())?;
+
+    log_diagnostic(&format!(
+        "repasted_last_dictation (chars={})",
+        text.chars().count()
+    ));
+    maybe_play_cue(&app, audio::AudioCue::Success);
+    let _ = app.emit(PIPELINE_SUCCESS_EVENT, action_label);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1151,6 +1241,23 @@ async fn stop_and_process_internal(
                     if let Ok(mut guard) = app_state.history.lock() {
                         guard.push(expanded.clone());
                     };
+                    if let Ok(mut rguard) = app_state.recent_dictations.lock() {
+                        let id = app_state
+                            .next_recent_id
+                            .fetch_add(1, Ordering::SeqCst);
+                        let ts = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0);
+                        push_recent_dictation_entry(
+                            &mut rguard,
+                            id,
+                            expanded.clone(),
+                            engine.clone(),
+                            smart_mode.clone(),
+                            ts,
+                        );
+                    }
                     let _ = app.emit(HISTORY_UPDATED_EVENT, ());
 
                     let text_for_paste = expanded.clone();
@@ -1294,6 +1401,23 @@ async fn stop_and_process_internal(
             let app_state = app.state::<AppState>();
             if let Ok(mut guard) = app_state.history.lock() {
                 guard.push(final_text.clone());
+            }
+            if let Ok(mut rguard) = app_state.recent_dictations.lock() {
+                let id = app_state
+                    .next_recent_id
+                    .fetch_add(1, Ordering::SeqCst);
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                push_recent_dictation_entry(
+                    &mut rguard,
+                    id,
+                    final_text.clone(),
+                    engine.clone(),
+                    smart_mode.clone(),
+                    ts,
+                );
             }
             let _ = app.emit(HISTORY_UPDATED_EVENT, ());
         }
@@ -1818,6 +1942,9 @@ pub fn run() {
             get_history,
             clear_history,
             copy_history_item,
+            get_recent_dictations,
+            clear_recent_dictations,
+            repaste_last_dictation,
             copy_text_to_clipboard,
             get_last_dictation_metrics,
             check_for_updates,
@@ -1857,6 +1984,39 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_dictations_ring_buffer_caps_at_10_newest_first_and_clears() {
+        let mut buf: VecDeque<RecentDictation> = VecDeque::new();
+        push_recent_dictation_entry(
+            &mut buf,
+            1,
+            "   ".to_string(),
+            "Local Whisper".to_string(),
+            "general".to_string(),
+            100,
+        );
+        assert!(buf.is_empty());
+
+        for i in 1..=14u64 {
+            push_recent_dictation_entry(
+                &mut buf,
+                i,
+                format!("dictation-{i}"),
+                "Local Whisper".to_string(),
+                "code_terminal".to_string(),
+                1000 + i,
+            );
+        }
+
+        assert_eq!(buf.len(), RECENT_DICTATIONS_CAPACITY);
+        assert_eq!(buf.front().map(|e| e.text.as_str()), Some("dictation-14"));
+        assert_eq!(buf.back().map(|e| e.text.as_str()), Some("dictation-5"));
+        assert_eq!(buf.front().map(|e| e.id), Some(14));
+
+        buf.clear();
+        assert!(buf.is_empty());
+    }
 
     #[test]
     fn history_buffer_evicts_oldest_newest_first_and_clears() {

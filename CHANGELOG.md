@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v2.1.0
+
+Adds deterministic **Custom Dictionary (Auto-Replace)** rules, a live **5-bar RMS level indicator** in the Obsidian `DockPill`, and **Recent Dictations Export (`.txt`)**.
+
+### What's New
+- **Custom Dictionary (Auto-Replace):** Added `ReplacementRule` (`from` → `to`) and `custom_replacements` (`#[serde(default)]`) in `config.json`, `apply_replacements()` in `providers.rs` with ASCII word-boundary safety, applied across both live dictation and `.wav` file transcription, with an inline add/edit/remove editor in Settings → **General**.
+- **Live 5-Bar RMS Audio Level Indicator (`DockPill`):** Subscribes to the throttled `audio-level` event to animate a smooth 5-bar Obsidian meter while recording.
+- **Tray "Copy Last Dictation" Fallback & Export (`.txt`):** Tray action reads `recent_dictations.front()` first (falling back to `history.latest()`), and Settings → **General** adds **Export (`.txt`)** downloading visible/pinned dictations as `flowing-pen-recent-dictations.txt`.
+
+### Verification
+- 54/54 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v2.0.0
 
 Major local-first upgrade adding a **Dictation Stats** dashboard, **drag-and-drop `.wav` file transcription**, and **Recent Dictations search & pinning** while keeping all existing hotkeys, audio ducking, backup, and update check intact.

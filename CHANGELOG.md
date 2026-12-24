@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v1.5.2
+
+Patch release making Local Offline STT (`whisper.cpp`) effortless for daily use with silent auto-start, a multi-model picker with per-model installed badges, and automatic single-restart crash recovery.
+
+### What's New
+- **Auto-Start Local Whisper on Launch:** Added `local_whisper_auto_start` (default `true`) to silently start `whisper-server.exe` (`CREATE_NO_WINDOW`) in a non-blocking background thread when Local Whisper is enabled and both binary + model exist.
+- **Multi-Model Picker with Installed Badges:** Added `LocalWhisperModelInfo` (`tiny.en`, `base.en`, `small.en`, `base`, `small`) to `LocalWhisperStatus` with `normalize_local_whisper_model()` fallback to `base.en`. Settings displays per-model `✓ Installed` / `Not downloaded` status and a model-switch restart reminder when running.
+- **Automatic Crash Recovery:** Before sending a local transcription request, checks `127.0.0.1:<port>` reachability and attempts one clean restart (waiting up to 6s) via `ensure_running()` if unreachable.
+
+### Verification
+- 44/44 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json`.
+
 ## Flowing Pen v1.5.1
 
 Patch release adding an in-app one-click Windows x64 `whisper-server.exe` installer so users can set up Local Offline STT (`whisper.cpp`) entirely from Settings without opening a terminal.

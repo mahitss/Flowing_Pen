@@ -215,6 +215,9 @@ export function SettingsForm({
   const [autostartBusy, setAutostartBusy] = useState(false);
   const [testingMic, setTestingMic] = useState(false);
   const [diagCopied, setDiagCopied] = useState(false);
+  const [recordingHotkeyField, setRecordingHotkeyField] = useState<
+    "hotkey" | "edit_mode_hotkey" | null
+  >(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -241,6 +244,41 @@ export function SettingsForm({
   const [ruleStyleHint, setRuleStyleHint] = useState("");
   const [rulePasteMode, setRulePasteMode] = useState<PasteMode>("ctrl_v");
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!recordingHotkeyField) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        setRecordingHotkeyField(null);
+        return;
+      }
+      if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) {
+        return;
+      }
+      const parts: string[] = [];
+      if (e.ctrlKey) parts.push("Ctrl");
+      if (e.altKey) parts.push("Alt");
+      if (e.shiftKey) parts.push("Shift");
+      if (e.metaKey) parts.push("Super");
+      if (parts.length === 0) {
+        return;
+      }
+      const keyName =
+        e.key === " "
+          ? "Space"
+          : e.key.length === 1
+            ? e.key.toUpperCase()
+            : e.key;
+      parts.push(keyName);
+      const combo = parts.join("+");
+      setDraft((prev) => ({ ...prev, [recordingHotkeyField]: combo }));
+      setRecordingHotkeyField(null);
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [recordingHotkeyField]);
 
   useEffect(() => {
     if (!tauriAvailable || section !== "general") return;
@@ -1108,17 +1146,36 @@ export function SettingsForm({
             <label htmlFor="hotkey" className="text-xs font-medium text-zinc-300">
               Dictation Hotkey
             </label>
-            <input
-              id="hotkey"
-              type="text"
-              value={draft.hotkey}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, hotkey: e.target.value }))
-              }
-              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
-            />
+            <div className="flex gap-1.5">
+              <input
+                id="hotkey"
+                type="text"
+                value={draft.hotkey}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, hotkey: e.target.value }))
+                }
+                className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setRecordingHotkeyField((prev) =>
+                    prev === "hotkey" ? null : "hotkey",
+                  )
+                }
+                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                  recordingHotkeyField === "hotkey"
+                    ? "border-emerald-500/70 bg-emerald-950/60 text-emerald-200"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                }`}
+              >
+                {recordingHotkeyField === "hotkey" ? "Press keys…" : "Record"}
+              </button>
+            </div>
             <p className="text-[11px] text-zinc-500">
-              Updates live on save (no restart).
+              {recordingHotkeyField === "hotkey"
+                ? "Press a combo (Esc to cancel), then Save."
+                : "Updates live on save (no restart)."}
             </p>
           </div>
 
@@ -1129,20 +1186,41 @@ export function SettingsForm({
             >
               Edit Mode Hotkey
             </label>
-            <input
-              id="edit-hotkey"
-              type="text"
-              value={draft.edit_mode_hotkey}
-              onChange={(e) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  edit_mode_hotkey: e.target.value,
-                }))
-              }
-              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
-            />
+            <div className="flex gap-1.5">
+              <input
+                id="edit-hotkey"
+                type="text"
+                value={draft.edit_mode_hotkey}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    edit_mode_hotkey: e.target.value,
+                  }))
+                }
+                className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setRecordingHotkeyField((prev) =>
+                    prev === "edit_mode_hotkey" ? null : "edit_mode_hotkey",
+                  )
+                }
+                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                  recordingHotkeyField === "edit_mode_hotkey"
+                    ? "border-emerald-500/70 bg-emerald-950/60 text-emerald-200"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                }`}
+              >
+                {recordingHotkeyField === "edit_mode_hotkey"
+                  ? "Press keys…"
+                  : "Record"}
+              </button>
+            </div>
             <p className="text-[11px] text-zinc-500">
-              Captures selection via Ctrl+C.
+              {recordingHotkeyField === "edit_mode_hotkey"
+                ? "Press a combo (Esc to cancel), then Save."
+                : "Captures selection via Ctrl+C."}
             </p>
           </div>
 

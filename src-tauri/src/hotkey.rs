@@ -236,5 +236,8 @@ mod tests {
         assert!(parse_hotkey("   ").is_err());
         assert!(parse_hotkey("NotAValidShortcut").is_err());
         assert!(parse_hotkey("Ctrl+").is_err());
+        assert!(parse_hotkey("Ctrl").is_err());
+        assert!(parse_hotkey("Ctrl+Shift").is_err());
+        assert!(parse_hotkey("Alt+Shift").is_err());
     }
 }

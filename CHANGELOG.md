@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v1.6.1
+
+Adds a RAM-only **Recent Dictations** ring buffer with one-click Re-paste Last, a compact `Esc` hint on the floating pill, and extended latency/routing stats.
+
+### What's New
+- **RAM-only Recent Dictations (Last 10):** Stores the last 10 successful dictations strictly in memory (`VecDeque<RecentDictation>`) with `smart_mode` + `engine` badges, per-entry **Copy**, **Re-paste Last**, and **Clear** in Settings → **General**.
+- **Floating Pill `Esc` Hint & `cancel_recording` IPC:** Displays a compact `Esc` chip inside the pill while recording and exposes `cancel_recording` as a Tauri command wrapping `cancel_recording_via_esc`.
+- **Extended Last Dictation Metrics:** Added `audio_ms`, `engine` (`Local Whisper` / `Local STT` / `Cloud STT`), and `smart_mode` to `LastDictationMetrics` and the Settings **Last Dictation** card.
+
+### Verification
+- 46/46 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json`.
+
 ## Flowing Pen v1.6.0
 
 Adds **Per-App Smart Modes** control with expanded native app and browser window-title classification alongside Flowing Pen's Personal Dictionary and Voice Snippets.

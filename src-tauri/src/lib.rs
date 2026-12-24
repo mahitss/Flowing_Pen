@@ -595,7 +595,11 @@ async fn transcribe_wav_bytes_internal(app: &AppHandle, wav_bytes: Vec<u8>) -> R
     let transcript = providers::transcribe_audio(wav_bytes, &effective_cfg, stt_key.as_deref())
         .await
         .map_err(|e| e.to_string())?;
-    Ok(transcript.trim().to_string())
+    let trimmed = transcript.trim();
+    Ok(providers::apply_replacements(
+        trimmed,
+        &cfg.custom_replacements,
+    ))
 }
 
 #[tauri::command]
@@ -1774,7 +1778,9 @@ async fn stop_and_process_internal(
         let final_text = if is_edit_mode {
             raw_final_text
         } else {
-            providers::apply_app_rule_formatting(&raw_final_text, matched_rule)
+            let formatted =
+                providers::apply_app_rule_formatting(&raw_final_text, matched_rule);
+            providers::apply_replacements(&formatted, &cfg.custom_replacements)
         };
 
         if !final_text.trim().is_empty() {
@@ -2181,8 +2187,12 @@ fn setup_tray(app: &mut tauri::App, initial_config: &AppConfig) -> tauri::Result
                 TRAY_COPY_LAST_ID => {
                     let latest = {
                         let app_state = app.state::<AppState>();
-                        let guard = app_state.history.lock().ok();
-                        guard.and_then(|h| h.latest())
+                        app_state
+                            .recent_dictations
+                            .lock()
+                            .ok()
+                            .and_then(|r| r.front().map(|e| e.text.clone()))
+                            .or_else(|| app_state.history.lock().ok().and_then(|h| h.latest()))
                     };
                     match latest {
                         Some(text) => match clipboard::write_clipboard_text(&text) {

@@ -50,6 +50,7 @@ import {
   type ProjectDictionary,
   type RecentDictation,
   type RecordingMode,
+  type ReplacementRule,
   type SttLanguage,
   type UpdateCheckResult,
   type VoiceMacro,
@@ -198,6 +199,7 @@ export function SettingsForm({
     project_dictionaries: config.project_dictionaries ?? [],
     active_project_dictionary: config.active_project_dictionary ?? null,
     voice_snippets: config.voice_snippets ?? [],
+    custom_replacements: (config.custom_replacements ?? []).map((r) => ({ ...r })),
     voice_macros: config.voice_macros ?? [],
     clipboard_context_enabled: config.clipboard_context_enabled ?? false,
     auto_capture_selection: config.auto_capture_selection ?? true,
@@ -239,6 +241,8 @@ export function SettingsForm({
   const [wavCopied, setWavCopied] = useState(false);
   const [wavDragOver, setWavDragOver] = useState(false);
   const wavFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [replaceFrom, setReplaceFrom] = useState("");
+  const [replaceTo, setReplaceTo] = useState("");
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -2106,6 +2110,112 @@ export function SettingsForm({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-xs font-medium text-zinc-200">
+                Custom Dictionary (Auto-Replace)
+              </span>
+              <p className="text-[10px] text-zinc-500">
+                Case-insensitive word/phrase replacements applied after transcription (save to persist).
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              type="text"
+              value={replaceFrom}
+              onChange={(e) => setReplaceFrom(e.target.value)}
+              placeholder="From (e.g., flowing pen)"
+              className="min-w-[140px] flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            <span className="text-xs text-zinc-500">&rarr;</span>
+            <input
+              type="text"
+              value={replaceTo}
+              onChange={(e) => setReplaceTo(e.target.value)}
+              placeholder="To (e.g., Flowing Pen)"
+              className="min-w-[140px] flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const from = replaceFrom.trim();
+                if (!from) return;
+                const nextRule: ReplacementRule = { from, to: replaceTo };
+                setDraft((prev) => ({
+                  ...prev,
+                  custom_replacements: [
+                    ...(prev.custom_replacements ?? []).filter(
+                      (r) => r.from.toLowerCase() !== from.toLowerCase(),
+                    ),
+                    nextRule,
+                  ],
+                }));
+                setReplaceFrom("");
+                setReplaceTo("");
+              }}
+              className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700"
+            >
+              Add
+            </button>
+          </div>
+          {(draft.custom_replacements ?? []).length > 0 && (
+            <ul className="space-y-1">
+              {(draft.custom_replacements ?? []).map((rule, idx) => (
+                <li
+                  key={`${rule.from}-${idx}`}
+                  className="flex flex-wrap items-center gap-1.5 rounded border border-zinc-800/80 bg-zinc-900/60 px-2 py-1"
+                >
+                  <input
+                    type="text"
+                    value={rule.from}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setDraft((prev) => ({
+                        ...prev,
+                        custom_replacements: (prev.custom_replacements ?? []).map(
+                          (r, i) => (i === idx ? { ...r, from: val } : r),
+                        ),
+                      }));
+                    }}
+                    className="min-w-[110px] flex-1 rounded border border-zinc-700/80 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-200 focus:border-zinc-500 focus:outline-none"
+                  />
+                  <span className="text-[11px] text-zinc-500">&rarr;</span>
+                  <input
+                    type="text"
+                    value={rule.to}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setDraft((prev) => ({
+                        ...prev,
+                        custom_replacements: (prev.custom_replacements ?? []).map(
+                          (r, i) => (i === idx ? { ...r, to: val } : r),
+                        ),
+                      }));
+                    }}
+                    className="min-w-[110px] flex-1 rounded border border-zinc-700/80 bg-zinc-950 px-2 py-0.5 text-[11px] text-emerald-200 focus:border-zinc-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        custom_replacements: (prev.custom_replacements ?? []).filter(
+                          (_, i) => i !== idx,
+                        ),
+                      }))
+                    }
+                    className="text-[11px] text-zinc-400 hover:text-rose-300"
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-xs font-medium text-zinc-200">
                 Recent Dictations (RAM-only)
               </span>
               <p className="text-[10px] text-zinc-500">
@@ -2113,6 +2223,38 @@ export function SettingsForm({
               </p>
             </div>
             <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={recentDictations.length === 0}
+                onClick={() => {
+                  const q = recentSearch.trim().toLowerCase();
+                  const visible = recentDictations.filter((entry) => {
+                    if (!q) return true;
+                    return (
+                      entry.text.toLowerCase().includes(q) ||
+                      entry.smart_mode.toLowerCase().includes(q) ||
+                      entry.engine.toLowerCase().includes(q)
+                    );
+                  });
+                  const content = visible
+                    .map((entry) => {
+                      const tag = entry.pinned ? "[PINNED] " : "";
+                      return `${tag}[${entry.smart_mode} | ${entry.engine}]\n${entry.text}`;
+                    })
+                    .join("\n\n---\n\n");
+                  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = "flowing-pen-recent-dictations.txt";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  setRecentStatus(`Exported ${visible.length} dictation(s) to .txt.`);
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                Export (.txt)
+              </button>
               <button
                 type="button"
                 disabled={!tauriAvailable || recentDictations.length === 0}

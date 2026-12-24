@@ -2,19 +2,25 @@ import { useEffect, useState } from "react";
 import {
   getPipelineState,
   isTauriRuntime,
+  onAudioLevel,
   onPipelineStateChanged,
   openSettings,
   toggleRecording,
   type PipelineState,
 } from "../lib/tauri";
 
+const BAR_WEIGHTS = [0.5, 0.82, 1.0, 0.82, 0.5];
+const IDLE_BAR_HEIGHTS = [4, 6, 8, 6, 4];
+
 export function DockPill() {
   const [state, setState] = useState<PipelineState>("Idle");
+  const [level, setLevel] = useState(0);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let disposed = false;
-    let unlisten: (() => void) | null = null;
+    let unlistenState: (() => void) | null = null;
+    let unlistenLevel: (() => void) | null = null;
 
     void getPipelineState()
       .then((current) => {
@@ -23,20 +29,37 @@ export function DockPill() {
       .catch(() => {});
 
     void onPipelineStateChanged((next) => {
-      if (!disposed) setState(next);
+      if (disposed) return;
+      setState(next);
+      if (next !== "Recording") {
+        setLevel(0);
+      }
     })
       .then((fn) => {
         if (disposed) {
           fn();
         } else {
-          unlisten = fn;
+          unlistenState = fn;
+        }
+      })
+      .catch(() => {});
+
+    void onAudioLevel((nextLevel) => {
+      if (!disposed) setLevel(nextLevel);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenLevel = fn;
         }
       })
       .catch(() => {});
 
     return () => {
       disposed = true;
-      unlisten?.();
+      unlistenState?.();
+      unlistenLevel?.();
     };
   }, []);
 
@@ -65,7 +88,7 @@ export function DockPill() {
           e.preventDefault();
           if (isTauriRuntime()) void openSettings();
         }}
-        className={`group flex h-[18px] w-[48px] items-center justify-center gap-[3px] rounded-full border backdrop-blur-md transition-all duration-150 ease-out hover:h-[20px] hover:w-[52px] ${
+        className={`group flex h-[18px] w-[48px] items-center justify-center gap-[2.5px] rounded-full border backdrop-blur-md transition-all duration-150 ease-out hover:h-[20px] hover:w-[52px] ${
           isRecording
             ? "border-rose-400/80 bg-gradient-to-b from-rose-500/95 to-rose-700/95 shadow-[0_2px_12px_rgba(244,63,94,0.45),inset_0_1px_0_rgba(255,255,255,0.28)]"
             : isProcessing
@@ -73,33 +96,24 @@ export function DockPill() {
               : "border-white/20 bg-gradient-to-b from-zinc-800/95 to-zinc-950/95 shadow-[0_2px_10px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.12)] hover:border-white/40 hover:from-zinc-700/95 hover:to-zinc-900/95"
         }`}
       >
-        <span
-          className={`w-[2px] rounded-full transition-all duration-150 ease-out ${
-            isRecording
-              ? "h-[6px] animate-pulse bg-white"
-              : isProcessing
-                ? "h-[5px] bg-amber-100/90"
-                : "h-[4px] bg-zinc-300/70 group-hover:h-[6px] group-hover:bg-white/90"
-          }`}
-        />
-        <span
-          className={`w-[2px] rounded-full transition-all duration-150 ease-out ${
-            isRecording
-              ? "h-[11px] animate-pulse bg-white"
-              : isProcessing
-                ? "h-[8px] bg-amber-100"
-                : "h-[8px] bg-zinc-200/85 group-hover:h-[10px] group-hover:bg-white"
-          }`}
-        />
-        <span
-          className={`w-[2px] rounded-full transition-all duration-150 ease-out ${
-            isRecording
-              ? "h-[6px] animate-pulse bg-white"
-              : isProcessing
-                ? "h-[5px] bg-amber-100/90"
-                : "h-[4px] bg-zinc-300/70 group-hover:h-[6px] group-hover:bg-white/90"
-          }`}
-        />
+        {BAR_WEIGHTS.map((weight, idx) => {
+          const heightPx = isRecording
+            ? Math.round(4 + Math.min(1, Math.max(0, level * weight)) * 9)
+            : IDLE_BAR_HEIGHTS[idx];
+          return (
+            <span
+              key={idx}
+              style={{ height: `${heightPx}px` }}
+              className={`w-[2px] rounded-full transition-[height,background-color] duration-75 ease-out ${
+                isRecording
+                  ? "bg-white"
+                  : isProcessing
+                    ? "bg-amber-100/90"
+                    : "bg-zinc-300/75 group-hover:bg-white"
+              }`}
+            />
+          );
+        })}
       </button>
     </div>
   );

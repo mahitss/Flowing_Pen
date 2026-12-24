@@ -27,6 +27,11 @@ export interface DiagnosticsSummary {
   recent_logs: string;
 }
 
+export interface ReplacementRule {
+  from: string;
+  to: string;
+}
+
 export interface VoiceSnippet {
   trigger: string;
   replacement: string;
@@ -147,6 +152,7 @@ export interface AppConfig {
   project_dictionaries: ProjectDictionary[];
   active_project_dictionary: string | null;
   voice_snippets: VoiceSnippet[];
+  custom_replacements: ReplacementRule[];
   voice_macros: VoiceMacro[];
   clipboard_context_enabled: boolean;
   auto_capture_selection: boolean;
@@ -215,6 +221,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   project_dictionaries: [],
   active_project_dictionary: null,
   voice_snippets: [],
+  custom_replacements: [],
   voice_macros: [],
   clipboard_context_enabled: false,
   auto_capture_selection: true,

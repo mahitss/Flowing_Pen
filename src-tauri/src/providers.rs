@@ -487,6 +487,69 @@ pub fn apply_voice_snippets(text: &str, snippets: &[Snippet]) -> String {
     text.to_string()
 }
 
+/// Applies deterministic case-insensitive word/phrase replacement rules in order.
+/// Uses ASCII word-boundary checks on alphanumeric edges so short rules like `"hi"`
+/// do not alter substrings inside longer words like `"this"`.
+pub fn apply_replacements(text: &str, rules: &[crate::config::ReplacementRule]) -> String {
+    if text.is_empty() || rules.is_empty() {
+        return text.to_string();
+    }
+
+    let mut current = text.to_string();
+    for rule in rules {
+        let from = rule.from.trim();
+        if from.is_empty() {
+            continue;
+        }
+        let from_lower = from.to_ascii_lowercase();
+        let from_len = from_lower.len();
+        if from_len == 0 {
+            continue;
+        }
+        let from_starts_word = from_lower
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric());
+        let from_ends_word = from_lower
+            .chars()
+            .last()
+            .is_some_and(|c| c.is_ascii_alphanumeric());
+
+        let cur_lower = current.to_ascii_lowercase();
+        let mut out = String::with_capacity(current.len());
+        let mut pos = 0usize;
+        let bytes = cur_lower.as_bytes();
+
+        while pos <= cur_lower.len() {
+            let Some(rel) = cur_lower[pos..].find(&from_lower) else {
+                out.push_str(&current[pos..]);
+                break;
+            };
+            let start = pos + rel;
+            let end = start + from_len;
+
+            let left_ok = !from_starts_word
+                || start == 0
+                || !bytes[start - 1].is_ascii_alphanumeric();
+            let right_ok = !from_ends_word
+                || end >= bytes.len()
+                || !bytes[end].is_ascii_alphanumeric();
+
+            if left_ok && right_ok {
+                out.push_str(&current[pos..start]);
+                out.push_str(&rule.to);
+                pos = end;
+            } else {
+                out.push_str(&current[pos..start + 1]);
+                pos = start + 1;
+            }
+        }
+        current = out;
+    }
+
+    current
+}
+
 fn sanitize_error_body(body: &str, api_key: Option<&str>) -> String {
     let mut cleaned = body.trim().replace(['\r', '\n'], " ");
     if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
@@ -813,6 +876,33 @@ mod tests {
                 "SRMU".to_string(),
             ]),
             Some("Flowing Pen, Tauri, SRMU".to_string())
+        );
+    }
+
+    #[test]
+    fn apply_replacements_handles_case_boundaries_and_multiple_rules() {
+        let rules = vec![
+            crate::config::ReplacementRule {
+                from: "flowing pen".to_string(),
+                to: "Flowing Pen".to_string(),
+            },
+            crate::config::ReplacementRule {
+                from: "hi".to_string(),
+                to: "hello".to_string(),
+            },
+        ];
+
+        assert_eq!(apply_replacements("keep this", &[]), "keep this");
+        assert_eq!(
+            apply_replacements("hi, this is FLOWING PEN!", &rules),
+            "hello, this is Flowing Pen!"
+        );
+        assert_eq!(
+            apply_replacements("blank rule", &[crate::config::ReplacementRule {
+                from: "   ".to_string(),
+                to: "x".to_string(),
+            }]),
+            "blank rule"
         );
     }
 

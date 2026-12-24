@@ -68,6 +68,12 @@ pub const DEFAULT_CLEANUP_PROMPT: &str =
     "Clean up the transcribed speech. Remove filler words (um, uh, like, you know), fix grammar, spelling, and punctuation, and preserve the speaker's original meaning and tone. Return only the cleaned text with no extra commentary.";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReplacementRule {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Snippet {
     pub trigger: String,
     pub replacement: String,
@@ -143,6 +149,8 @@ pub struct AppConfig {
     pub active_project_dictionary: Option<String>,
     pub voice_snippets: Vec<Snippet>,
     #[serde(default)]
+    pub custom_replacements: Vec<ReplacementRule>,
+    #[serde(default)]
     pub voice_macros: Vec<VoiceMacro>,
     #[serde(default)]
     pub clipboard_context_enabled: bool,
@@ -192,6 +200,7 @@ impl Default for AppConfig {
             project_dictionaries: Vec::new(),
             active_project_dictionary: None,
             voice_snippets: Vec::new(),
+            custom_replacements: Vec::new(),
             voice_macros: Vec::new(),
             clipboard_context_enabled: false,
             auto_capture_selection: true,
@@ -503,6 +512,7 @@ mod tests {
         assert_eq!(created.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert!(created.smart_modes_enabled);
         assert!(created.custom_app_rules.is_empty());
+        assert!(created.custom_replacements.is_empty());
         assert_eq!(created.input_device_name, None);
         assert!(path.exists());
 
@@ -657,6 +667,7 @@ mod tests {
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());
+        assert!(legacy.custom_replacements.is_empty());
 
         // Reject invalid enum-like fields.
         let mut bad_mode = AppConfig::default();

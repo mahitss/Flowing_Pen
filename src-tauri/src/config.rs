@@ -22,6 +22,22 @@ pub const MAX_AUTO_STOP_SILENCE_MS: u64 = 5000;
 pub const DEFAULT_PASTE_MODE: &str = "ctrl_v";
 pub const DEFAULT_LOCAL_WHISPER_MODEL: &str = "base.en";
 pub const DEFAULT_LOCAL_WHISPER_PORT: u16 = 8178;
+pub const DEFAULT_SMART_APP_LIST: &[&str] = &[
+    "WindowsTerminal.exe",
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "Code.exe",
+    "Cursor.exe",
+    "Antigravity.exe",
+];
+
+fn default_smart_app_list() -> Vec<String> {
+    DEFAULT_SMART_APP_LIST
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect()
+}
 
 fn default_true() -> bool {
     true
@@ -172,6 +188,8 @@ pub struct AppConfig {
     pub smart_modes_enabled: bool,
     #[serde(default = "default_true")]
     pub smart_app_formatting: bool,
+    #[serde(default = "default_smart_app_list")]
+    pub smart_app_list: Vec<String>,
     #[serde(default)]
     pub custom_app_rules: Vec<CustomAppRule>,
     #[serde(default)]
@@ -214,6 +232,7 @@ impl Default for AppConfig {
             local_whisper_port: default_local_whisper_port(),
             smart_modes_enabled: true,
             smart_app_formatting: true,
+            smart_app_list: default_smart_app_list(),
             custom_app_rules: Vec::new(),
             app_rules: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
@@ -515,6 +534,7 @@ mod tests {
         assert_eq!(created.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert!(created.smart_modes_enabled);
         assert!(created.smart_app_formatting);
+        assert_eq!(created.smart_app_list, default_smart_app_list());
         assert!(created.custom_app_rules.is_empty());
         assert!(created.custom_replacements.is_empty());
         assert_eq!(created.input_device_name, None);
@@ -668,6 +688,7 @@ mod tests {
         assert_eq!(legacy.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert!(legacy.smart_modes_enabled);
         assert!(legacy.smart_app_formatting);
+        assert_eq!(legacy.smart_app_list, default_smart_app_list());
         assert!(legacy.custom_app_rules.is_empty());
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());

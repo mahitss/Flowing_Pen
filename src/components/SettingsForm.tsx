@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  DEFAULT_SMART_APP_LIST,
   GROQ_PRESET,
   LOCAL_WHISPER_PRESET,
   OLLAMA_PRESET,
@@ -216,6 +217,7 @@ export function SettingsForm({
     local_whisper_port: config.local_whisper_port ?? 8178,
     smart_modes_enabled: config.smart_modes_enabled ?? true,
     smart_app_formatting: config.smart_app_formatting ?? true,
+    smart_app_list: config.smart_app_list ?? [...DEFAULT_SMART_APP_LIST],
     custom_app_rules: (config.custom_app_rules ?? []).map((r) => ({ ...r })),
     app_rules: (config.app_rules ?? []).map((r) => ({
       ...r,
@@ -253,6 +255,7 @@ export function SettingsForm({
   const [readinessDismissed, setReadinessDismissed] = useState(false);
   const [hasBufferedAudio, setHasBufferedAudio] = useState(false);
   const [retranscribing, setRetranscribing] = useState(false);
+  const [smartAppInput, setSmartAppInput] = useState("");
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -1779,27 +1782,118 @@ export function SettingsForm({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">
-            <div>
-              <p className="text-xs font-medium text-zinc-200">
-                Smart App Formatting
-              </p>
-              <p className="text-[11px] text-zinc-500">
-                Strips trailing periods in terminals &amp; code editors automatically.
-              </p>
+          <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-medium text-zinc-200">
+                  Smart App Formatting
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  Strips trailing periods in terminals &amp; code editors automatically.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                aria-label="Smart App Formatting"
+                checked={draft.smart_app_formatting}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    smart_app_formatting: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 accent-emerald-500"
+              />
             </div>
-            <input
-              type="checkbox"
-              aria-label="Smart App Formatting"
-              checked={draft.smart_app_formatting}
-              onChange={(e) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  smart_app_formatting: e.target.checked,
-                }))
-              }
-              className="h-4 w-4 accent-emerald-500"
-            />
+
+            <div className="space-y-1.5 border-t border-zinc-800/70 pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-medium text-zinc-400">
+                  Smart App Executables
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      smart_app_list: [...DEFAULT_SMART_APP_LIST],
+                    }))
+                  }
+                  className="text-[10px] text-zinc-400 hover:text-zinc-200"
+                >
+                  Reset Defaults
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(draft.smart_app_list ?? []).map((exe) => (
+                  <span
+                    key={exe}
+                    className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200"
+                  >
+                    {exe}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${exe}`}
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          smart_app_list: (prev.smart_app_list ?? []).filter(
+                            (x) => x !== exe,
+                          ),
+                        }))
+                      }
+                      className="text-zinc-500 hover:text-rose-300"
+                    >
+                      &times;
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={smartAppInput}
+                  onChange={(e) => setSmartAppInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const val = smartAppInput.trim();
+                      if (!val) return;
+                      setDraft((prev) => ({
+                        ...prev,
+                        smart_app_list: (prev.smart_app_list ?? []).some(
+                          (x) => x.toLowerCase() === val.toLowerCase(),
+                        )
+                          ? prev.smart_app_list
+                          : [...(prev.smart_app_list ?? []), val],
+                      }));
+                      setSmartAppInput("");
+                    }
+                  }}
+                  placeholder="Add executable (e.g., warp.exe)"
+                  className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const val = smartAppInput.trim();
+                    if (!val) return;
+                    setDraft((prev) => ({
+                      ...prev,
+                      smart_app_list: (prev.smart_app_list ?? []).some(
+                        (x) => x.toLowerCase() === val.toLowerCase(),
+                      )
+                        ? prev.smart_app_list
+                        : [...(prev.smart_app_list ?? []), val],
+                    }));
+                    setSmartAppInput("");
+                  }}
+                  className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700"
+                >
+                  Add
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 

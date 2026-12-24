@@ -140,6 +140,16 @@ export interface UpdateCheckResult {
   release_url: string;
 }
 
+export const DEFAULT_SMART_APP_LIST = [
+  "WindowsTerminal.exe",
+  "cmd.exe",
+  "powershell.exe",
+  "pwsh.exe",
+  "Code.exe",
+  "Cursor.exe",
+  "Antigravity.exe",
+] as const;
+
 export interface AppConfig {
   stt_base_url: string;
   stt_model: string;
@@ -172,6 +182,7 @@ export interface AppConfig {
   local_whisper_port: number;
   smart_modes_enabled: boolean;
   smart_app_formatting: boolean;
+  smart_app_list: string[];
   custom_app_rules: CustomAppRule[];
   app_rules: AppRule[];
   cleanup_prompt: string;
@@ -243,6 +254,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   local_whisper_port: 8178,
   smart_modes_enabled: true,
   smart_app_formatting: true,
+  smart_app_list: [...DEFAULT_SMART_APP_LIST],
   custom_app_rules: [],
   app_rules: [],
   cleanup_prompt:

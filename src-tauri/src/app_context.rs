@@ -133,6 +133,39 @@ pub fn classify_window_context(process_name: &str, window_title: Option<&str>) -
 }
 
 /// Applies lightweight deterministic formatting for the active foreground app.
+/// Strips a single trailing period (preserving `...`) when `app_name` matches
+/// any entry in `smart_apps` (case-insensitive executable basename match).
+pub fn format_for_app_context_with_list(
+    text: &str,
+    app_name: &str,
+    smart_apps: &[String],
+) -> String {
+    let normalized = app_name
+        .trim()
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let matched = !normalized.is_empty()
+        && smart_apps.iter().any(|entry| {
+            let candidate = entry
+                .trim()
+                .rsplit(['\\', '/'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            !candidate.is_empty() && candidate == normalized
+        });
+    if matched {
+        let trimmed = text.trim_end();
+        if trimmed.ends_with('.') && !trimmed.ends_with("..") {
+            return trimmed[..trimmed.len() - 1].to_string();
+        }
+    }
+    text.to_string()
+}
+
+/// Applies lightweight deterministic formatting for the active foreground app.
 /// Strips a single trailing period (preserving `...`) for terminals and code editors.
 pub fn format_for_app_context(text: &str, app_name: &str) -> String {
     if classify_process_name(app_name) == AppCategory::CodeTerminal {
@@ -372,6 +405,15 @@ mod tests {
         assert_eq!(
             format_for_app_context("Hello world.", "WINWORD.EXE"),
             "Hello world."
+        );
+        let custom = vec!["warp.exe".to_string(), "Alacritty.exe".to_string()];
+        assert_eq!(
+            format_for_app_context_with_list("ls -la.", r"C:\Apps\WARP.EXE", &custom),
+            "ls -la"
+        );
+        assert_eq!(
+            format_for_app_context_with_list("Hello.", "Code.exe", &custom),
+            "Hello."
         );
     }
 

@@ -1913,7 +1913,11 @@ async fn stop_and_process_internal(
                 providers::apply_app_rule_formatting(&raw_final_text, matched_rule);
             let ctx_formatted = if cfg.smart_app_formatting {
                 if let Some(app_name) = current_app.as_deref() {
-                    app_context::format_for_app_context(&formatted, app_name)
+                    app_context::format_for_app_context_with_list(
+                        &formatted,
+                        app_name,
+                        &cfg.smart_app_list,
+                    )
                 } else {
                     formatted
                 }

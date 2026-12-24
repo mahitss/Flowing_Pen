@@ -132,6 +132,18 @@ pub fn classify_window_context(process_name: &str, window_title: Option<&str>) -
     }
 }
 
+/// Applies lightweight deterministic formatting for the active foreground app.
+/// Strips a single trailing period (preserving `...`) for terminals and code editors.
+pub fn format_for_app_context(text: &str, app_name: &str) -> String {
+    if classify_process_name(app_name) == AppCategory::CodeTerminal {
+        let trimmed = text.trim_end();
+        if trimmed.ends_with('.') && !trimmed.ends_with("..") {
+            return trimmed[..trimmed.len() - 1].to_string();
+        }
+    }
+    text.to_string()
+}
+
 /// Returns a concise, single-line formatting hint for the given category,
 /// or `None` for general/unknown apps so default behavior is unchanged.
 pub fn formatting_hint_for_category(category: AppCategory) -> Option<&'static str> {
@@ -332,6 +344,34 @@ mod tests {
         assert_eq!(
             classify_window_context("chrome.exe", Some("New Tab")),
             AppCategory::General
+        );
+    }
+
+    #[test]
+    fn format_for_app_context_strips_period_in_terminals_only() {
+        assert_eq!(
+            format_for_app_context("git status -sb.", "WindowsTerminal.exe"),
+            "git status -sb"
+        );
+        assert_eq!(
+            format_for_app_context("cargo test.", "powershell.exe"),
+            "cargo test"
+        );
+        assert_eq!(
+            format_for_app_context("npm run dev.", "Code.exe"),
+            "npm run dev"
+        );
+        assert_eq!(
+            format_for_app_context("Wait...", "WindowsTerminal.exe"),
+            "Wait..."
+        );
+        assert_eq!(
+            format_for_app_context("Hello world.", "chrome.exe"),
+            "Hello world."
+        );
+        assert_eq!(
+            format_for_app_context("Hello world.", "WINWORD.EXE"),
+            "Hello world."
         );
     }
 

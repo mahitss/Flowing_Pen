@@ -16,6 +16,7 @@ import {
   getLocalWhisperStatus,
   getRecentDictations,
   getStats,
+  hasLastAudio,
   importNonSecretConfig,
   installLocalWhisperServer,
   listInputDevices,
@@ -27,6 +28,7 @@ import {
   onLocalWhisperProgress,
   repasteLastDictation,
   resetStats,
+  retranscribeLastAudio,
   setAutostartStatus,
   setDockPillVisible,
   setHotkeysPaused,
@@ -213,6 +215,7 @@ export function SettingsForm({
     local_whisper_model: config.local_whisper_model ?? "base.en",
     local_whisper_port: config.local_whisper_port ?? 8178,
     smart_modes_enabled: config.smart_modes_enabled ?? true,
+    smart_app_formatting: config.smart_app_formatting ?? true,
     custom_app_rules: (config.custom_app_rules ?? []).map((r) => ({ ...r })),
     app_rules: (config.app_rules ?? []).map((r) => ({
       ...r,
@@ -248,6 +251,8 @@ export function SettingsForm({
   const [replaceTo, setReplaceTo] = useState("");
   const [hotkeysPaused, setHotkeysPausedState] = useState(false);
   const [readinessDismissed, setReadinessDismissed] = useState(false);
+  const [hasBufferedAudio, setHasBufferedAudio] = useState(false);
+  const [retranscribing, setRetranscribing] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -362,6 +367,11 @@ export function SettingsForm({
       void getStats()
         .then((s) => {
           if (!disposed) setStats(s);
+        })
+        .catch(() => {});
+      void hasLastAudio()
+        .then((has) => {
+          if (!disposed) setHasBufferedAudio(has);
         })
         .catch(() => {});
     };
@@ -1768,6 +1778,29 @@ export function SettingsForm({
               className="h-4 w-4 accent-emerald-500"
             />
           </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                Smart App Formatting
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Strips trailing periods in terminals &amp; code editors automatically.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Smart App Formatting"
+              checked={draft.smart_app_formatting}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  smart_app_formatting: e.target.checked,
+                }))
+              }
+              className="h-4 w-4 accent-emerald-500"
+            />
+          </div>
         </div>
 
         <div className="space-y-1.5 border-t border-zinc-800/80 pt-3">
@@ -2308,7 +2341,35 @@ export function SettingsForm({
                 Last 10 dictations in memory only — pinned entries survive eviction.
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                title={
+                  hasBufferedAudio
+                    ? "Re-run STT & dictionary rules on the last audio buffer in RAM"
+                    : "No audio buffered in RAM yet"
+                }
+                disabled={!tauriAvailable || !hasBufferedAudio || retranscribing}
+                onClick={() => {
+                  setRetranscribing(true);
+                  setRecentStatus("Re-transcribing last audio from RAM…");
+                  void retranscribeLastAudio()
+                    .then((text) =>
+                      copyTextToClipboard(text).then(() =>
+                        setRecentStatus("Re-transcribed & copied to clipboard."),
+                      ),
+                    )
+                    .catch((err) =>
+                      setRecentStatus(
+                        err instanceof Error ? err.message : String(err),
+                      ),
+                    )
+                    .finally(() => setRetranscribing(false));
+                }}
+                className="rounded border border-sky-600/60 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-950/50 disabled:opacity-45"
+              >
+                {retranscribing ? "Re-Transcribing…" : "Re-Transcribe Last"}
+              </button>
               <button
                 type="button"
                 disabled={recentDictations.length === 0}

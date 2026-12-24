@@ -242,6 +242,7 @@ pub struct AppState {
     pub user_requested_quit: AtomicBool,
     pub audio_ducked: AtomicBool,
     pub hotkeys_paused: AtomicBool,
+    pub last_audio_wav: Mutex<Option<Vec<u8>>>,
     pub stats: Mutex<stats::DictationStats>,
 }
 
@@ -263,6 +264,7 @@ impl AppState {
             user_requested_quit: AtomicBool::new(false),
             audio_ducked: AtomicBool::new(false),
             hotkeys_paused: AtomicBool::new(false),
+            last_audio_wav: Mutex::new(None),
             stats: Mutex::new(stats::load_stats()),
         }
     }
@@ -683,12 +685,53 @@ fn get_recent_dictations(state: State<'_, AppState>) -> Result<Vec<RecentDictati
 }
 
 #[tauri::command]
+fn has_last_audio(state: State<'_, AppState>) -> bool {
+    state
+        .last_audio_wav
+        .lock()
+        .map(|g| g.as_ref().is_some_and(|b| !b.is_empty()))
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+async fn retranscribe_last_audio(app: AppHandle) -> Result<String, String> {
+    let wav_bytes = {
+        let app_state = app.state::<AppState>();
+        let guard = app_state
+            .last_audio_wav
+            .lock()
+            .map_err(|_| "Last audio lock poisoned".to_string())?;
+        guard
+            .clone()
+            .filter(|b| !b.is_empty())
+            .ok_or_else(|| "No recent audio buffered in RAM.".to_string())?
+    };
+
+    let raw = transcribe_wav_bytes_internal(&app, wav_bytes).await?;
+    let snippets = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .map(|c| c.voice_snippets.clone())
+        .unwrap_or_default();
+    let expanded = providers::apply_voice_snippets(&raw, &snippets);
+    log_diagnostic(&format!(
+        "retranscribed_last_audio (chars={})",
+        expanded.chars().count()
+    ));
+    Ok(expanded)
+}
+
+#[tauri::command]
 fn clear_recent_dictations(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     state
         .recent_dictations
         .lock()
         .map_err(|_| "Recent dictations lock poisoned".to_string())?
         .clear();
+    if let Ok(mut audio_guard) = state.last_audio_wav.lock() {
+        *audio_guard = None;
+    }
     let _ = app.emit(HISTORY_UPDATED_EVENT, ());
     Ok(())
 }
@@ -740,6 +783,9 @@ fn clear_history(app: AppHandle, state: State<'_, AppState>) -> Result<(), Strin
         .lock()
         .map_err(|_| "History state lock poisoned".to_string())?;
     guard.clear();
+    if let Ok(mut audio_guard) = state.last_audio_wav.lock() {
+        *audio_guard = None;
+    }
     let _ = app.emit(HISTORY_UPDATED_EVENT, ());
     Ok(())
 }
@@ -1645,6 +1691,9 @@ async fn stop_and_process_internal(
             secrets::get_api_key(ApiKeySlot::Stt).map_err(|e| e.to_string())?
         };
         let pipeline_start = Instant::now();
+        if let Ok(mut audio_guard) = app.state::<AppState>().last_audio_wav.lock() {
+            *audio_guard = Some(capture.wav_bytes.clone());
+        }
         let stt_start = Instant::now();
         let raw_transcript =
             providers::transcribe_audio(capture.wav_bytes, &effective_cfg, stt_key.as_deref())
@@ -1862,7 +1911,16 @@ async fn stop_and_process_internal(
         } else {
             let formatted =
                 providers::apply_app_rule_formatting(&raw_final_text, matched_rule);
-            providers::apply_replacements(&formatted, &cfg.custom_replacements)
+            let ctx_formatted = if cfg.smart_app_formatting {
+                if let Some(app_name) = current_app.as_deref() {
+                    app_context::format_for_app_context(&formatted, app_name)
+                } else {
+                    formatted
+                }
+            } else {
+                formatted
+            };
+            providers::apply_replacements(&ctx_formatted, &cfg.custom_replacements)
         };
 
         if !final_text.trim().is_empty() {
@@ -2512,6 +2570,8 @@ pub fn run() {
             reset_stats,
             transcribe_audio_file,
             transcribe_audio_bytes,
+            has_last_audio,
+            retranscribe_last_audio,
             copy_text_to_clipboard,
             get_last_dictation_metrics,
             check_for_updates,

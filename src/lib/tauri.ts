@@ -171,6 +171,7 @@ export interface AppConfig {
   local_whisper_model: LocalWhisperModel;
   local_whisper_port: number;
   smart_modes_enabled: boolean;
+  smart_app_formatting: boolean;
   custom_app_rules: CustomAppRule[];
   app_rules: AppRule[];
   cleanup_prompt: string;
@@ -241,6 +242,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   local_whisper_model: "base.en",
   local_whisper_port: 8178,
   smart_modes_enabled: true,
+  smart_app_formatting: true,
   custom_app_rules: [],
   app_rules: [],
   cleanup_prompt:
@@ -374,6 +376,14 @@ export async function transcribeAudioBytes(
   bytes: number[],
 ): Promise<string> {
   return invoke<string>("transcribe_audio_bytes", { filename, bytes });
+}
+
+export async function hasLastAudio(): Promise<boolean> {
+  return invoke<boolean>("has_last_audio");
+}
+
+export async function retranscribeLastAudio(): Promise<string> {
+  return invoke<string>("retranscribe_last_audio");
 }
 
 export async function copyTextToClipboard(text: string): Promise<void> {

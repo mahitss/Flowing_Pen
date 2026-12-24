@@ -170,6 +170,8 @@ pub struct AppConfig {
     pub local_whisper_port: u16,
     #[serde(default = "default_true")]
     pub smart_modes_enabled: bool,
+    #[serde(default = "default_true")]
+    pub smart_app_formatting: bool,
     #[serde(default)]
     pub custom_app_rules: Vec<CustomAppRule>,
     #[serde(default)]
@@ -211,6 +213,7 @@ impl Default for AppConfig {
             local_whisper_model: default_local_whisper_model(),
             local_whisper_port: default_local_whisper_port(),
             smart_modes_enabled: true,
+            smart_app_formatting: true,
             custom_app_rules: Vec::new(),
             app_rules: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
@@ -511,6 +514,7 @@ mod tests {
         assert_eq!(created.local_whisper_model, DEFAULT_LOCAL_WHISPER_MODEL);
         assert_eq!(created.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert!(created.smart_modes_enabled);
+        assert!(created.smart_app_formatting);
         assert!(created.custom_app_rules.is_empty());
         assert!(created.custom_replacements.is_empty());
         assert_eq!(created.input_device_name, None);
@@ -663,6 +667,7 @@ mod tests {
         assert_eq!(legacy.local_whisper_model, DEFAULT_LOCAL_WHISPER_MODEL);
         assert_eq!(legacy.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert!(legacy.smart_modes_enabled);
+        assert!(legacy.smart_app_formatting);
         assert!(legacy.custom_app_rules.is_empty());
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());

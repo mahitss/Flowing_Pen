@@ -11,12 +11,20 @@ export type AppContextCategory = "CodeTerminal" | "Chat" | "EmailPro" | "General
 
 export interface DiagnosticsSnapshot {
   version: string;
+  os?: string;
+  input_device?: string;
+  hotkey?: string;
+  edit_mode_hotkey?: string;
   whisper_binary_installed: boolean;
   whisper_model_installed: boolean;
   whisper_running: boolean;
   active_model: string;
   smart_modes_enabled: boolean;
   autostart_enabled: boolean;
+  custom_rule_count?: number;
+  replacement_rule_count?: number;
+  total_dictations?: number;
+  total_words?: number;
   last_metrics: LastDictationMetrics | null;
 }
 

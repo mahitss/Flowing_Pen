@@ -899,12 +899,20 @@ fn copy_text_to_clipboard(text: String) -> Result<(), String> {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DiagnosticsSnapshot {
     pub version: String,
+    pub os: String,
+    pub input_device: String,
+    pub hotkey: String,
+    pub edit_mode_hotkey: String,
     pub whisper_binary_installed: bool,
     pub whisper_model_installed: bool,
     pub whisper_running: bool,
     pub active_model: String,
     pub smart_modes_enabled: bool,
     pub autostart_enabled: bool,
+    pub custom_rule_count: usize,
+    pub replacement_rule_count: usize,
+    pub total_dictations: u64,
+    pub total_words: u64,
     pub last_metrics: Option<LastDictationMetrics>,
 }
 
@@ -914,7 +922,16 @@ pub fn format_diagnostics_snapshot(snapshot: &DiagnosticsSnapshot) -> String {
 
 #[tauri::command]
 fn get_diagnostics_snapshot(state: State<'_, AppState>) -> Result<DiagnosticsSnapshot, String> {
-    let (model, port, smart_modes_enabled) = state
+    let (
+        model,
+        port,
+        smart_modes_enabled,
+        input_device,
+        hotkey,
+        edit_mode_hotkey,
+        custom_rule_count,
+        replacement_rule_count,
+    ) = state
         .config
         .lock()
         .map(|c| {
@@ -922,20 +939,40 @@ fn get_diagnostics_snapshot(state: State<'_, AppState>) -> Result<DiagnosticsSna
                 c.local_whisper_model.clone(),
                 c.local_whisper_port,
                 c.smart_modes_enabled,
+                c.input_device_name
+                    .clone()
+                    .unwrap_or_else(|| "System Default".to_string()),
+                c.hotkey.clone(),
+                c.edit_mode_hotkey.clone(),
+                c.custom_app_rules.len() + c.app_rules.len(),
+                c.custom_replacements.len(),
             )
         })
         .map_err(|_| "Config state lock poisoned".to_string())?;
     let status = state.local_whisper.status(&model, port);
     let last_metrics = state.last_metrics.lock().ok().and_then(|g| g.clone());
+    let (total_dictations, total_words) = state
+        .stats
+        .lock()
+        .map(|s| (s.total_dictations, s.total_words))
+        .unwrap_or((0, 0));
 
     Ok(DiagnosticsSnapshot {
         version: env!("CARGO_PKG_VERSION").to_string(),
+        os: std::env::consts::OS.to_string(),
+        input_device,
+        hotkey,
+        edit_mode_hotkey,
         whisper_binary_installed: status.binary_installed,
         whisper_model_installed: status.model_installed,
         whisper_running: status.running,
         active_model: status.model,
         smart_modes_enabled,
         autostart_enabled: is_autostart_enabled(),
+        custom_rule_count,
+        replacement_rule_count,
+        total_dictations,
+        total_words,
         last_metrics,
     })
 }
@@ -1647,13 +1684,24 @@ async fn stop_and_process_internal(
                     let text_for_paste = expanded.clone();
                     let pm = paste_mode.clone();
                     let action_label = tauri::async_runtime::spawn_blocking(move || {
-                        clipboard::paste_with_mode(&text_for_paste, &pm)
+                        match clipboard::paste_with_mode(&text_for_paste, &pm) {
+                            Ok(label) => Ok(label),
+                            Err(paste_err) => {
+                                let _ = clipboard::write_clipboard_text(&text_for_paste);
+                                log_diagnostic(&format!("paste_failed_copied_fallback: {paste_err}"));
+                                Ok("copied_fallback")
+                            }
+                        }
                     })
                     .await
                     .map_err(|e| format!("Clipboard task failed: {e}"))?
-                    .map_err(|e| e.to_string())?;
-                    log_diagnostic("Clipboard paste & restore succeeded");
-                    maybe_play_cue(&app, audio::AudioCue::Success);
+                    .map_err(|e: String| e)?;
+                    if action_label == "copied_fallback" {
+                        emit_pipeline_warning(&app, "Copied to clipboard".to_string());
+                    } else {
+                        log_diagnostic("Clipboard paste & restore succeeded");
+                        maybe_play_cue(&app, audio::AudioCue::Success);
+                    }
                     let _ = app.emit(PIPELINE_SUCCESS_EVENT, action_label);
                     if let Some(pill) = app.get_webview_window("pill") {
                         position_pill_bottom_center(&app);
@@ -1813,13 +1861,24 @@ async fn stop_and_process_internal(
         if !text_for_paste.is_empty() {
             let pm = paste_mode.clone();
             let action_label = tauri::async_runtime::spawn_blocking(move || {
-                clipboard::paste_with_mode(&text_for_paste, &pm)
+                match clipboard::paste_with_mode(&text_for_paste, &pm) {
+                    Ok(label) => Ok(label),
+                    Err(paste_err) => {
+                        let _ = clipboard::write_clipboard_text(&text_for_paste);
+                        log_diagnostic(&format!("paste_failed_copied_fallback: {paste_err}"));
+                        Ok("copied_fallback")
+                    }
+                }
             })
             .await
             .map_err(|e| format!("Clipboard task failed: {e}"))?
-            .map_err(|e| e.to_string())?;
-            log_diagnostic("Clipboard paste & restore succeeded");
-            maybe_play_cue(&app, audio::AudioCue::Success);
+            .map_err(|e: String| e)?;
+            if action_label == "copied_fallback" {
+                emit_pipeline_warning(&app, "Copied to clipboard".to_string());
+            } else {
+                log_diagnostic("Clipboard paste & restore succeeded");
+                maybe_play_cue(&app, audio::AudioCue::Success);
+            }
             let _ = app.emit(PIPELINE_SUCCESS_EVENT, action_label);
             if let Some(pill) = app.get_webview_window("pill") {
                 position_pill_bottom_center(&app);
@@ -2544,13 +2603,21 @@ mod tests {
     #[test]
     fn diagnostics_snapshot_omits_secrets_and_formats_cleanly() {
         let snap = DiagnosticsSnapshot {
-            version: "1.7.0".to_string(),
+            version: "2.1.0".to_string(),
+            os: "windows".to_string(),
+            input_device: "System Default".to_string(),
+            hotkey: "Ctrl+Shift+Space".to_string(),
+            edit_mode_hotkey: "Ctrl+Shift+E".to_string(),
             whisper_binary_installed: true,
             whisper_model_installed: true,
             whisper_running: false,
             active_model: "base.en".to_string(),
             smart_modes_enabled: true,
             autostart_enabled: false,
+            custom_rule_count: 2,
+            replacement_rule_count: 3,
+            total_dictations: 42,
+            total_words: 512,
             last_metrics: Some(LastDictationMetrics {
                 audio_ms: 1200,
                 stt_ms: 180,
@@ -2564,8 +2631,10 @@ mod tests {
             }),
         };
         let json = format_diagnostics_snapshot(&snap);
-        assert!(json.contains("\"version\": \"1.7.0\""));
+        assert!(json.contains("\"version\": \"2.1.0\""));
+        assert!(json.contains("\"os\": \"windows\""));
         assert!(json.contains("\"active_model\": \"base.en\""));
+        assert!(json.contains("\"total_words\": 512"));
         assert!(!json.to_ascii_lowercase().contains("api_key"));
         assert!(!json.to_ascii_lowercase().contains("secret"));
         assert!(!json.to_ascii_lowercase().contains("token"));

@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v1.6.0
+
+Adds **Per-App Smart Modes** control with expanded native app and browser window-title classification alongside Flowing Pen's Personal Dictionary and Voice Snippets.
+
+### What's New
+- **Per-App Smart Modes (Native + Browser Titles):** Added `classify_window_context()` supporting `antigravity.exe` (`CodeTerminal`), `winword.exe` and `notion.exe` (`EmailPro`), plus RAM-only window-title detection for browser-hosted apps (`Gmail`, `Google Docs`, `LinkedIn`, `Notion`, `Outlook`, `Slack`, `Discord`, `WhatsApp`, `Telegram`, `VS Code`, `Antigravity`).
+- **Settings Toggle:** Added `smart_modes_enabled` (default `true`, backwards-compatible with legacy `config.json`) and a **Per-App Smart Modes** toggle (`Auto-adapt tone for Code, Chat, and Formal apps`) in Settings → **Dictionary & Snippets**.
+- **Personal Dictionary & Voice Snippets:** Continues injecting `custom_vocabulary` into Whisper's `prompt` parameter (cloud & Local Whisper) and expanding case-insensitive `voice_snippets` cleanly before pasting.
+
+### Verification
+- 45/45 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json`.
+
 ## Flowing Pen v1.5.2
 
 Patch release making Local Offline STT (`whisper.cpp`) effortless for daily use with silent auto-start, a multi-model picker with per-model installed badges, and automatic single-restart crash recovery.

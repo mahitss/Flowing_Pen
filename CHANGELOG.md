@@ -1,5 +1,19 @@
 # Changelog
 
+## Flowing Pen v1.8.0
+
+Polishes the idle floating dock pill into a crisp obsidian capsule with a 3-bar waveform motif, and adds a dismissible First-Run Setup card, Live Test Mic check, and one-click Copy Diagnostics.
+
+### What's New
+- **Upgraded Floating Dock Pill:** Dark obsidian gradient surface (`backdrop-blur-md`, crisp border & outer shadow), centered 3-bar idle waveform motif that lifts on hover, smooth `150ms` hover expansion, click-to-dictate, and right-click/double-click for Settings.
+- **First-Run Quick Local Whisper Setup Card:** Automatically shown when `whisper-server.exe` or a local model is missing (dismissible), with one-click **Install Server**, **Download `base.en`**, **Test Mic**, and live streaming `% / MiB` progress bar.
+- **Live Test Mic Check:** Toggle button next to **Live Mic Check** wired to `startRecording()` / `cancelRecording()` so users can verify their mic RMS meter without pasting.
+- **Copy Diagnostics:** Added `get_diagnostics_snapshot` (strictly secret-free JSON: version, Whisper status, active model, Smart Modes, autostart, and last metrics) and a **Copy Diagnostics** button on the **Last Dictation** card.
+
+### Verification
+- 50/50 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json`.
+
 ## Flowing Pen v1.7.0
 
 Adds a **Start with Windows** toggle (`HKCU\...\Run` silent tray launch) and new **System Tray Quick Actions** for one-click re-paste and Smart Modes toggling.

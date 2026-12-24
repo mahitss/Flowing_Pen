@@ -1,5 +1,17 @@
 # Changelog
 
+## Flowing Pen v1.10.0
+
+Adds a live **Hotkey Recorder** UI in Settings → **General** for capturing and rebinding Dictation & Edit Mode shortcuts with atomic rollback, and refreshes `README.md` for `v1.8.0`–`v1.10.0`.
+
+### What's New
+- **Live Hotkey Recorder (`Record` / `Press keys…`):** Capture-phase key recorder beside both **Dictation Hotkey** and **Edit Mode Hotkey** supporting `Ctrl`/`Alt`/`Shift`/`Super` + key combos, ignoring lone modifiers, cancelling cleanly on `Esc`, rejecting modifier-only shortcuts in `hotkey.rs`, and preserving atomic unregister → register → rollback on conflict.
+- **Updated `README.md`:** Covers `v1.8.0`–`v1.10.0` highlights including the obsidian `DockPill`, First-Run Local Whisper Setup card, Live Test Mic check, Copy Diagnostics, Microphone Refresh, Duck audio while dictating, and direct release links.
+
+### Verification
+- 50/50 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json`.
+
 ## Flowing Pen v1.9.0
 
 Adds optional media auto-ducking while dictating and a one-click Refresh button for the microphone picker.

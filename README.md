@@ -4,12 +4,12 @@
 
 Built with **Tauri v2 (Rust)**, **React**, **TypeScript**, and **Tailwind CSS v4** — zero cloud lock-in, zero plaintext secrets, and zero audio written to disk.
 
-## Download v1.9.0
+## Download v1.10.0
 
-Grab the latest Windows installer from the [v1.9.0 GitHub Release](https://github.com/mahitss/Flowing_Pen/releases/tag/v1.9.0):
+Grab the latest Windows installer from the [v1.10.0 GitHub Release](https://github.com/mahitss/Flowing_Pen/releases/tag/v1.10.0):
 
-- **NSIS Setup (Recommended):** [`Flowing.Pen_1.9.0_x64-setup.exe`](https://github.com/mahitss/Flowing_Pen/releases/download/v1.9.0/Flowing.Pen_1.9.0_x64-setup.exe)
-- **MSI Installer:** [`Flowing.Pen_1.9.0_x64_en-US.msi`](https://github.com/mahitss/Flowing_Pen/releases/download/v1.9.0/Flowing.Pen_1.9.0_x64_en-US.msi)
+- **NSIS Setup (Recommended):** [`Flowing.Pen_1.10.0_x64-setup.exe`](https://github.com/mahitss/Flowing_Pen/releases/download/v1.10.0/Flowing.Pen_1.10.0_x64-setup.exe)
+- **MSI Installer:** [`Flowing.Pen_1.10.0_x64_en-US.msi`](https://github.com/mahitss/Flowing_Pen/releases/download/v1.10.0/Flowing.Pen_1.10.0_x64_en-US.msi)
 
 > **winget (PR Open):** Package submission [`microsoft/winget-pkgs#516000`](https://github.com/microsoft/winget-pkgs/pull/516000) (`MahitSaxena.FlowingPen` `v1.5.0`) is under review; manifests live in [`packaging/winget/`](packaging/winget/).
 
@@ -22,7 +22,7 @@ On first launch, the built-in **3-Step Onboarding Wizard** guides you through AP
 3. **Selection-Aware Edit Mode:** Highlight a messy line in VS Code or Notepad, press `Ctrl+Shift+E`, say *"make this concise and polite"*, and watch it rewrite in place while keeping your clipboard intact.
 4. **Latency & Safety Check:** Open Settings → **General** to show the RAM-only **Last Dictation** card (STT/LLM/Total ms, route badge, Diff Guard, paste mode).
 
-## Features (through v1.9.0)
+## Features (through v1.10.0)
 
 ### Hardened Always-Ready Windows Daemon
 - **Obsidian Floating Dock Pill:** Sleek dark obsidian gradient capsule with a 3-bar idle waveform motif, smooth `150ms` hover expansion, click-to-dictate, and right-click/double-click for Settings.
@@ -94,7 +94,7 @@ npx tauri build
 
 Release artifacts are written to:
 - `src-tauri\target\release\flowing-pen.exe`
-- `src-tauri\target\release\bundle\msi\Flowing Pen_1.9.0_x64_en-US.msi`
-- `src-tauri\target\release\bundle\nsis\Flowing Pen_1.9.0_x64-setup.exe`
+- `src-tauri\target\release\bundle\msi\Flowing Pen_1.10.0_x64_en-US.msi`
+- `src-tauri\target\release\bundle\nsis\Flowing Pen_1.10.0_x64-setup.exe`
 
 See [docs/architecture.md](docs/architecture.md) for backend module responsibilities and IPC commands, and [CHANGELOG.md](CHANGELOG.md) for full release history.

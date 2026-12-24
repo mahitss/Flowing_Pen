@@ -282,7 +282,7 @@ export default function App() {
               Flowing Pen
             </h1>
             <p className="text-xs text-zinc-400">
-              Private voice dictation &amp; edit engine &middot; v1.5.0
+              Private voice dictation &amp; edit engine &middot; v1.5.1
             </p>
           </div>
           <span className="font-mono text-[11px] text-zinc-500">

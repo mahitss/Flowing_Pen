@@ -1,5 +1,17 @@
 # Changelog
 
+## Flowing Pen v1.5.1
+
+Patch release adding an in-app one-click Windows x64 `whisper-server.exe` installer so users can set up Local Offline STT (`whisper.cpp`) entirely from Settings without opening a terminal.
+
+### What's New
+- **One-Click `whisper-server.exe` Installer (Windows x64):** Added `install_local_whisper_server()` in `local_whisper.rs` / `lib.rs` to locate the latest `whisper-bin-x64.zip` from `ggml-org/whisper.cpp/releases` (falling back to rolling build tags like `b5907` when a tagged release has no prebuilt assets), download atomically to `%TEMP%`, extract `whisper-server.exe` and required DLLs into `%LOCALAPPDATA%\FlowingPen\local_whisper\`, verify installation, and clean up temp files automatically.
+- **Settings UI Installer Button:** Updated the **Local Offline STT (whisper.cpp)** panel to show `Server Binary: Installed` vs `Not Installed` with an **Install Server (Windows x64)** button, loading state, error reporting, and instant status refresh so **Start Server** is immediately ready.
+
+### Verification
+- 43/43 Rust unit tests passing; `tsc` and `npm run build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager (`SECRET_FIELD_NAMES_FOUND: NONE` in `config.json`).
+
 ## Flowing Pen v1.5.0
 
 Adds an optional, one-click Local Whisper (`whisper.cpp`) offline STT manager on `127.0.0.1` so users can dictate offline without any cloud API key—while preserving Windows Credential Manager hygiene, RAM-only audio/history, and all existing dictation/edit features.

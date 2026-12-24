@@ -1,5 +1,17 @@
 # Changelog
 
+## Flowing Pen v1.9.0
+
+Adds optional media auto-ducking while dictating and a one-click Refresh button for the microphone picker.
+
+### What's New
+- **Duck Audio While Dictating:** Added `duck_audio_while_recording` (default `false`, backwards-compatible with legacy `config.json`) using `audio::toggle_system_mute()` via `enigo::Key::VolumeMute` with symmetric `AtomicBool` tracking so background media mutes on start and restores cleanly on stop, finish, or `Esc` cancel.
+- **Microphone Refresh Button:** Added a **Refresh** button beside the **Microphone** `<select>` dropdown in Settings → **General** to re-enumerate newly plugged-in headsets/mics live.
+
+### Verification
+- 50/50 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json`.
+
 ## Flowing Pen v1.8.0
 
 Polishes the idle floating dock pill into a crisp obsidian capsule with a 3-bar waveform motif, and adds a dismissible First-Run Setup card, Live Test Mic check, and one-click Copy Diagnostics.

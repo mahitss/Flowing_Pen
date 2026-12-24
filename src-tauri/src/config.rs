@@ -152,6 +152,8 @@ pub struct AppConfig {
     pub local_whisper_model: String,
     #[serde(default = "default_local_whisper_port")]
     pub local_whisper_port: u16,
+    #[serde(default = "default_true")]
+    pub smart_modes_enabled: bool,
     #[serde(default)]
     pub app_rules: Vec<AppRule>,
     pub cleanup_prompt: String,
@@ -188,6 +190,7 @@ impl Default for AppConfig {
             local_whisper_auto_start: true,
             local_whisper_model: default_local_whisper_model(),
             local_whisper_port: default_local_whisper_port(),
+            smart_modes_enabled: true,
             app_rules: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
             max_record_seconds: DEFAULT_MAX_RECORD_SECONDS,
@@ -485,6 +488,7 @@ mod tests {
         assert!(created.local_whisper_auto_start);
         assert_eq!(created.local_whisper_model, DEFAULT_LOCAL_WHISPER_MODEL);
         assert_eq!(created.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
+        assert!(created.smart_modes_enabled);
         assert_eq!(created.input_device_name, None);
         assert!(path.exists());
 
@@ -525,6 +529,7 @@ mod tests {
         updated.local_whisper_auto_start = false;
         updated.local_whisper_model = "small.en".to_string();
         updated.local_whisper_port = 8199;
+        updated.smart_modes_enabled = false;
         updated.app_rules = vec![
             AppRule {
                 exe_name: "Code.exe".to_string(),
@@ -575,6 +580,7 @@ mod tests {
         assert!(!reloaded.local_whisper_auto_start);
         assert_eq!(reloaded.local_whisper_model, "small.en");
         assert_eq!(reloaded.local_whisper_port, 8199);
+        assert!(!reloaded.smart_modes_enabled);
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
 
         // Out-of-range auto_stop_silence_ms is clamped into 800..=5000.
@@ -623,6 +629,7 @@ mod tests {
         assert!(legacy.local_whisper_auto_start);
         assert_eq!(legacy.local_whisper_model, DEFAULT_LOCAL_WHISPER_MODEL);
         assert_eq!(legacy.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
+        assert!(legacy.smart_modes_enabled);
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
         assert!(legacy.voice_snippets.is_empty());

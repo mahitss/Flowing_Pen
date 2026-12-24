@@ -32,6 +32,7 @@ pub fn classify_process_name(process_name: &str) -> AppCategory {
     match normalized.as_str() {
         "code.exe"
         | "cursor.exe"
+        | "antigravity.exe"
         | "windowsterminal.exe"
         | "powershell.exe"
         | "pwsh.exe"
@@ -45,8 +46,48 @@ pub fn classify_process_name(process_name: &str) -> AppCategory {
         | "telegram.exe"
         | "teams.exe"
         | "ms-teams.exe" => AppCategory::Chat,
-        "outlook.exe" | "olk.exe" | "thunderbird.exe" => AppCategory::EmailPro,
+        "outlook.exe"
+        | "olk.exe"
+        | "thunderbird.exe"
+        | "winword.exe"
+        | "notion.exe" => AppCategory::EmailPro,
         _ => AppCategory::General,
+    }
+}
+
+/// Classifies the active window using process basename first, then falling back
+/// to RAM-only window-title heuristics for browser-hosted apps (Gmail, Google Docs,
+/// LinkedIn, Notion, Slack, Discord, WhatsApp, etc.).
+pub fn classify_window_context(process_name: &str, window_title: Option<&str>) -> AppCategory {
+    let by_process = classify_process_name(process_name);
+    if by_process != AppCategory::General {
+        return by_process;
+    }
+
+    let Some(title) = window_title else {
+        return AppCategory::General;
+    };
+    let lower = title.to_ascii_lowercase();
+    if lower.contains("gmail")
+        || lower.contains("google docs")
+        || lower.contains("linkedin")
+        || lower.contains("notion")
+        || lower.contains("outlook")
+    {
+        AppCategory::EmailPro
+    } else if lower.contains("slack")
+        || lower.contains("discord")
+        || lower.contains("whatsapp")
+        || lower.contains("telegram")
+    {
+        AppCategory::Chat
+    } else if lower.contains("visual studio code")
+        || lower.contains("vs code")
+        || lower.contains("antigravity")
+    {
+        AppCategory::CodeTerminal
+    } else {
+        AppCategory::General
     }
 }
 
@@ -61,7 +102,7 @@ pub fn formatting_hint_for_category(category: AppCategory) -> Option<&'static st
             "Target app context: chat messaging app. Keep tone conversational with concise punctuation.",
         ),
         AppCategory::EmailPro => Some(
-            "Target app context: email client. Use clean, polished sentences and natural paragraph formatting.",
+            "Target app context: email or formal document app. Use structured, polished sentences and natural paragraph formatting.",
         ),
         AppCategory::General => None,
     }
@@ -187,6 +228,42 @@ mod tests {
 
         assert_eq!(classify_process_name("notepad.exe"), AppCategory::General);
         assert_eq!(classify_process_name(""), AppCategory::General);
+    }
+
+    #[test]
+    fn classify_window_context_handles_native_and_web_apps() {
+        assert_eq!(
+            classify_window_context("antigravity.exe", None),
+            AppCategory::CodeTerminal
+        );
+        assert_eq!(
+            classify_window_context("WINWORD.EXE", None),
+            AppCategory::EmailPro
+        );
+        assert_eq!(
+            classify_window_context("Notion.exe", None),
+            AppCategory::EmailPro
+        );
+        assert_eq!(
+            classify_window_context("chrome.exe", Some("Inbox - Gmail - Google Chrome")),
+            AppCategory::EmailPro
+        );
+        assert_eq!(
+            classify_window_context("msedge.exe", Some("Feed | LinkedIn")),
+            AppCategory::EmailPro
+        );
+        assert_eq!(
+            classify_window_context("chrome.exe", Some("Project Plan - Google Docs")),
+            AppCategory::EmailPro
+        );
+        assert_eq!(
+            classify_window_context("brave.exe", Some("#general - Slack")),
+            AppCategory::Chat
+        );
+        assert_eq!(
+            classify_window_context("chrome.exe", Some("New Tab")),
+            AppCategory::General
+        );
     }
 
     #[test]

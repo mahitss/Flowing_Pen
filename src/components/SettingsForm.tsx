@@ -184,6 +184,7 @@ export function SettingsForm({
     local_whisper_auto_start: config.local_whisper_auto_start ?? true,
     local_whisper_model: config.local_whisper_model ?? "base.en",
     local_whisper_port: config.local_whisper_port ?? 8178,
+    smart_modes_enabled: config.smart_modes_enabled ?? true,
     app_rules: (config.app_rules ?? []).map((r) => ({
       ...r,
       paste_mode: r.paste_mode ?? "ctrl_v",
@@ -1536,6 +1537,31 @@ export function SettingsForm({
 
       {section === "dictionary" && (
         <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+          <div>
+            <h3 className="text-xs font-semibold text-zinc-200">
+              Per-App Smart Modes
+            </h3>
+            <p className="text-[11px] text-zinc-500">
+              Auto-adapt tone for Code (VS Code, Antigravity, Terminal), Chat (Slack, Discord, WhatsApp), and Formal (Gmail, Docs, LinkedIn, Word, Notion).
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs text-zinc-200">
+            <input
+              type="checkbox"
+              aria-label="Auto-adapt tone for Code, Chat, and Formal apps"
+              checked={draft.smart_modes_enabled}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  smart_modes_enabled: e.target.checked,
+                }))
+              }
+              className="h-4 w-4 accent-emerald-500"
+            />
+            Enabled
+          </label>
+        </div>
         <div className="space-y-2">
           <label htmlFor="vocab-input" className="text-xs font-medium text-zinc-300">
             Personal Dictionary (Custom Vocabulary)

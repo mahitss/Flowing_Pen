@@ -112,6 +112,7 @@ export interface AppConfig {
   local_whisper_auto_start: boolean;
   local_whisper_model: LocalWhisperModel;
   local_whisper_port: number;
+  smart_modes_enabled: boolean;
   app_rules: AppRule[];
   cleanup_prompt: string;
   max_record_seconds: number;
@@ -176,6 +177,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   local_whisper_auto_start: true,
   local_whisper_model: "base.en",
   local_whisper_port: 8178,
+  smart_modes_enabled: true,
   app_rules: [],
   cleanup_prompt:
     "Clean up the transcribed speech. Remove filler words (um, uh, like, you know), fix grammar, spelling, and punctuation, and preserve the speaker's original meaning and tone. Return only the cleaned text with no extra commentary.",

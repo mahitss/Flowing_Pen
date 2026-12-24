@@ -7,9 +7,7 @@ pub mod local_whisper;
 pub mod providers;
 pub mod secrets;
 
-use app_context::{
-    classify_process_name, detect_foreground_process, detect_foreground_window_title,
-};
+use app_context::{detect_foreground_process, detect_foreground_window_title};
 use audio::AudioRecorder;
 use config::AppConfig;
 use global_hotkey::HotKeyState;
@@ -788,10 +786,22 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
     } else {
         None
     };
-    let start_category = app_name
-        .as_deref()
-        .map(classify_process_name)
-        .unwrap_or(app_context::AppCategory::General);
+    let smart_modes_enabled = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .map(|c| c.smart_modes_enabled)
+        .unwrap_or(true);
+    let start_category = if smart_modes_enabled {
+        app_name
+            .as_deref()
+            .map(|proc| {
+                app_context::classify_window_context(proc, window_title.as_deref())
+            })
+            .unwrap_or(app_context::AppCategory::General)
+    } else {
+        app_context::AppCategory::General
+    };
     let _ = app.emit(PIPELINE_CONTEXT_EVENT, format!("{start_category:?}"));
     let app_for_levels = app.clone();
     let app_for_vad = app.clone();
@@ -967,7 +977,13 @@ async fn stop_and_process_internal(
         providers::resolve_effective_vocabulary(&cfg, current_window_title.as_deref());
     let mut effective_cfg = cfg.clone();
     effective_cfg.custom_vocabulary = effective_vocab;
-    let app_category = current_app.as_deref().map(classify_process_name);
+    let app_category = if cfg.smart_modes_enabled {
+        current_app.as_deref().map(|proc| {
+            app_context::classify_window_context(proc, current_window_title.as_deref())
+        })
+    } else {
+        None
+    };
     maybe_play_cue(&app, audio::AudioCue::Stop);
     set_pipeline_state(&app, PipelineState::Processing);
 

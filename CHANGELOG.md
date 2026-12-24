@@ -1,5 +1,20 @@
 # Changelog
 
+## Flowing Pen v2.2.0
+
+Hardening & polish release adding **Pause / Resume Hotkeys**, a **clipboard safety net** on paste failure, a **dismissible Readiness strip**, an **enriched secret-free `DiagnosticsSnapshot`**, and a refreshed `README.md`.
+
+### What's New
+- **Global Pause / Resume Hotkeys:** Tray menu toggle (`Pause Hotkeys` / `Resume Hotkeys`) synced with Settings → **General** via `hotkeys-paused-changed` short-circuits global shortcuts cleanly without unregistering bindings.
+- **Clipboard Safety Net:** Automatically writes the transcript to clipboard if `paste_with_mode` fails and displays a brief emerald **`Copied`** indicator in `DockPill`.
+- **Dismissible Readiness Check Strip:** Shows live **Mic**, **Local Model**, and **Hotkeys** status at the top of Settings → **General**.
+- **Enriched Secret-Free `DiagnosticsSnapshot`:** Adds `os`, `input_device`, `hotkey`, `edit_mode_hotkey`, `custom_rule_count`, `replacement_rule_count`, `total_dictations`, and `total_words` (zero API keys, tokens, or transcripts).
+- **Refreshed `README.md`:** Updated to showcase the full local-first suite.
+
+### Verification
+- 55/55 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v2.1.0
 
 Adds deterministic **Custom Dictionary (Auto-Replace)** rules, a live **5-bar RMS level indicator** in the Obsidian `DockPill`, and **Recent Dictations Export (`.txt`)**.

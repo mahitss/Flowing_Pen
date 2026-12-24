@@ -2405,5 +2405,8 @@ mod tests {
         assert!(!is_newer_version("1.3.0", "invalid"));
         assert!(!is_newer_version("1.3.0", "1.3"));
         assert!(!is_newer_version("", "1.4.0"));
+        assert!(!is_newer_version("1.10.0", "1.10.0"));
+        assert!(is_newer_version("1.10.0", "1.11.0"));
+        assert!(is_newer_version("v1.9.0", "1.10.0"));
     }
 }

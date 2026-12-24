@@ -8,11 +8,13 @@ import {
   clearRecentDictations,
   copyTextToClipboard,
   downloadLocalWhisperModel,
+  exportNonSecretConfig,
   getAutostartStatus,
   getDiagnosticsSnapshot,
   getLastDictationMetrics,
   getLocalWhisperStatus,
   getRecentDictations,
+  importNonSecretConfig,
   installLocalWhisperServer,
   listInputDevices,
   onAudioLevel,
@@ -218,6 +220,10 @@ export function SettingsForm({
   const [recordingHotkeyField, setRecordingHotkeyField] = useState<
     "hotkey" | "edit_mode_hotkey" | null
   >(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -1803,6 +1809,91 @@ export function SettingsForm({
               </p>
             )}
           </div>
+        </div>
+
+        <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-xs font-medium text-zinc-200">
+                Settings Backup (Non-Secret JSON)
+              </span>
+              <p className="text-[10px] text-zinc-500">
+                Exports preferences, dictionary, snippets, and rules without API keys.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!tauriAvailable || backupBusy}
+                onClick={() => {
+                  setBackupBusy(true);
+                  setBackupError(null);
+                  setBackupMessage(null);
+                  void exportNonSecretConfig()
+                    .then((json) => {
+                      const blob = new Blob([json], { type: "application/json" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = "flowing-pen-config-backup.json";
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      setBackupMessage("Exported non-secret settings backup.");
+                    })
+                    .catch((err) =>
+                      setBackupError(
+                        err instanceof Error ? err.message : String(err),
+                      ),
+                    )
+                    .finally(() => setBackupBusy(false));
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                Export Settings
+              </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable || backupBusy}
+                onClick={() => backupFileInputRef.current?.click()}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                Import Settings
+              </button>
+              <input
+                ref={backupFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  setBackupBusy(true);
+                  setBackupError(null);
+                  setBackupMessage(null);
+                  void file
+                    .text()
+                    .then((raw) => importNonSecretConfig(raw))
+                    .then((next) => {
+                      setDraft((prev) => ({ ...prev, ...next }));
+                      setBackupMessage("Imported settings backup successfully.");
+                    })
+                    .catch((err) =>
+                      setBackupError(
+                        err instanceof Error ? err.message : String(err),
+                      ),
+                    )
+                    .finally(() => setBackupBusy(false));
+                }}
+              />
+            </div>
+          </div>
+          {backupMessage && (
+            <p className="text-[11px] text-emerald-300">{backupMessage}</p>
+          )}
+          {backupError && (
+            <p className="text-[11px] text-rose-300">{backupError}</p>
+          )}
         </div>
 
         <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">

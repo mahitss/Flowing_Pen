@@ -1,5 +1,17 @@
 # Changelog
 
+## Flowing Pen v1.7.0
+
+Adds a **Start with Windows** toggle (`HKCU\...\Run` silent tray launch) and new **System Tray Quick Actions** for one-click re-paste and Smart Modes toggling.
+
+### What's New
+- **Start with Windows Toggle (`HKCU Run`):** Added `is_autostart_enabled()`, `set_autostart_enabled()`, `format_autostart_run_value()`, `get_autostart_status`, and `set_autostart_status` managing `FlowingPen` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with properly quoted executable paths and `--autostart` silent tray launch.
+- **System Tray Quick Actions:** Added **Re-paste Last Dictation** (reusing `repaste_last_dictation`) and a synced **Per-App Smart Modes** `CheckMenuItem` directly in the tray right-click menu.
+
+### Verification
+- 49/49 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json`.
+
 ## Flowing Pen v1.6.2
 
 Adds real-time streaming download progress bars for both `whisper-server.exe` and `.bin` models, plus user-defined custom per-app mode overrides.

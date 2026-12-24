@@ -4,14 +4,14 @@
 
 Built with **Tauri v2 (Rust)**, **React**, **TypeScript**, and **Tailwind CSS v4** — zero cloud lock-in, zero plaintext secrets, and zero audio written to disk.
 
-## Download v1.5.0
+## Download v1.7.0
 
-Grab the latest Windows installer from the [v1.5.0 GitHub Release](https://github.com/mahitss/Flowing_Pen/releases/tag/v1.5.0):
+Grab the latest Windows installer from the [v1.7.0 GitHub Release](https://github.com/mahitss/Flowing_Pen/releases/tag/v1.7.0):
 
-- **NSIS Setup (Recommended):** [`Flowing.Pen_1.5.0_x64-setup.exe`](https://github.com/mahitss/Flowing_Pen/releases/download/v1.5.0/Flowing.Pen_1.5.0_x64-setup.exe)
-- **MSI Installer:** [`Flowing.Pen_1.5.0_x64_en-US.msi`](https://github.com/mahitss/Flowing_Pen/releases/download/v1.5.0/Flowing.Pen_1.5.0_x64_en-US.msi)
+- **NSIS Setup (Recommended):** [`Flowing.Pen_1.7.0_x64-setup.exe`](https://github.com/mahitss/Flowing_Pen/releases/download/v1.7.0/Flowing.Pen_1.7.0_x64-setup.exe)
+- **MSI Installer:** [`Flowing.Pen_1.7.0_x64_en-US.msi`](https://github.com/mahitss/Flowing_Pen/releases/download/v1.7.0/Flowing.Pen_1.7.0_x64_en-US.msi)
 
-> **winget (Coming Soon / Submission Ready):** Standard `1.6.0` manifests for `MahitSaxena.FlowingPen` (`v1.5.0`) with verified SHA-256 checksums are ready in [`packaging/winget/`](packaging/winget/).
+> **winget (PR Open):** Package submission [`microsoft/winget-pkgs#516000`](https://github.com/microsoft/winget-pkgs/pull/516000) (`MahitSaxena.FlowingPen` `v1.5.0`) is under review; manifests live in [`packaging/winget/`](packaging/winget/).
 
 On first launch, the built-in **3-Step Onboarding Wizard** guides you through API key setup (Windows Credential Manager), live microphone testing, and your first dictation scratchpad.
 
@@ -22,9 +22,10 @@ On first launch, the built-in **3-Step Onboarding Wizard** guides you through AP
 3. **Selection-Aware Edit Mode:** Highlight a messy line in VS Code or Notepad, press `Ctrl+Shift+E`, say *"make this concise and polite"*, and watch it rewrite in place while keeping your clipboard intact.
 4. **Latency & Safety Check:** Open Settings → **General** to show the RAM-only **Last Dictation** card (STT/LLM/Total ms, route badge, Diff Guard, paste mode).
 
-## Features (through v1.5.0)
+## Features (through v1.7.0)
 
 ### Hardened Always-Ready Windows Daemon
+- **Start with Windows & System Tray Quick Actions:** Toggle silent tray launch via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`--autostart`) or the Windows Startup shortcut; right-click the tray icon for **Re-paste Last Dictation** and a synced **Per-App Smart Modes** toggle.
 - **Close-to-Tray & Exit Guard:** Closing Settings hides to the system tray while keeping global hotkeys live; unexpected `RunEvent::ExitRequested` events are prevented unless you explicitly click **Quit** in the tray menu.
 - **Silent Autostart (`--autostart`):** Optional Windows Startup shortcut boots invisibly into the system tray with hotkeys ready.
 - **Single-Instance Guard:** `tauri-plugin-single-instance` prevents duplicate tray icons and ignores duplicate `--autostart` launches; normal second launches focus Settings.
@@ -34,8 +35,8 @@ On first launch, the built-in **3-Step Onboarding Wizard** guides you through AP
 ### Fast & Ergonomic Capture
 - **Hold-to-Talk & Toggle Modes:** Press-to-toggle or hold-to-talk (ignores auto-repeat `Pressed` events and treats post-`Esc` `Released` as a safe no-op).
 - **Smart Silence Auto-Stop (VAD, Toggle Mode):** Opt-in `auto_stop_silence_enabled` (default `false`) and `auto_stop_silence_ms` (default `1800`, clamped `800–5000 ms`) — waits until speech is detected (`RMS >= 0.015`) before arming, resets when speech resumes, and stops automatically after the pause (disabled in Hold-to-Talk).
-- **Throttled Live Pill Waveform:** ~12.5 Hz (`80 ms`) RMS streaming drives the 7-bar reactive waveform with app context badge (`Code` / `Chat` / `Email`) and dynamic `✓ Pasted` / `✓ Copied` confirmation.
-- **`Esc` to Cancel & Short-Phrase Fast Path:** Temporary global `Escape` shortcut registered only while listening (drops audio buffer cleanly); short 1–4 word Dictation phrases skip LLM cleanup while expanding voice snippets.
+- **Throttled Live Pill Waveform & `Esc` Hint:** Real-time RMS streaming drives the reactive waveform with app context badge (`Code` / `Chat` / `Email`), compact `Esc` hint chip while listening, and dynamic `✓ Pasted` / `✓ Copied` confirmation.
+- **`Esc` to Cancel & Short-Phrase Fast Path:** Temporary global `Escape` shortcut registered only while listening (plus `cancel_recording` IPC, dropping the in-memory buffer cleanly); short 1–4 word Dictation phrases skip LLM cleanup while expanding voice snippets.
 - **Synthesized Audio Cues & Silence Warning:** Optional 45–80 ms soft sine-wave chimes (`Start`, `Stop`, `Cancel`, `Success`) played non-blocking via `cpal`, plus amber *"No mic input detected"* warning if peak RMS stays below `0.005`.
 - **Microphone Device Picker:** Select any `cpal` input device with automatic fallback to System Default if disconnected.
 
@@ -43,16 +44,18 @@ On first launch, the built-in **3-Step Onboarding Wizard** guides you through AP
 - **Selection-Aware Edit Mode (`Ctrl+Shift+E`):** Toggleable `auto_capture_selection` (default `true`) snapshots the clipboard in RAM, sends `Ctrl+C`, waits ~120 ms, transforms `<selected_text>` using your spoken `<instruction>` with soft app-context hints, and restores the original clipboard safely.
 - **Instant Local Voice Macros:** User-defined trigger → expansion pairs matched right after STT (`match_voice_macro`) for zero-LLM-latency paste (logs `voice_macro_triggered` without content).
 - **Opt-in Clipboard-Aware Dictation:** Toggleable `clipboard_context_enabled` (default `false`) reads RAM-only `<clipboard_context>` as read-only reference during Dictation LLM cleanup, automatically skipping empty, >4,000-char, or secret-like text (`sk-`, `gsk_`, `nvapi-`, `ghp_`, `AIza`, `Bearer `).
+- **Per-App Smart Modes & Custom `.exe` Overrides:** Auto-adapts tone for **Code** (`VS Code`, `Cursor`, `Antigravity IDE`, `Windows Terminal`, `PowerShell`, `cmd`), **Chat** (`Slack`, `Discord`, `WhatsApp`, `Telegram`, `Teams`), and **Formal** (`Outlook`, `Thunderbird`, `Word`, `Notion`, plus browser tabs for `Gmail`, `Google Docs`, `LinkedIn`, `Notion`), with user-defined `custom_app_rules` overriding built-in heuristics and a toggle in Settings → **Dictionary & Snippets** and the tray menu.
+- **Personal Dictionary & Voice Snippets:** Custom vocabulary terms injected into Whisper's `prompt` field (cloud & Local Whisper) plus case-insensitive trigger-to-expansion snippets.
 - **Per-App Rules & Terminal-Safe Paste Modes:** Match foreground executables case-insensitively (`Code.exe`, `WindowsTerminal.exe`, `Discord.exe`, etc.) to set `no_trailing_period`, `force_lowercase`, `skip_llm_cleanup`, soft `style_hint`, and `paste_mode` (`ctrl_v`, `shift_insert` for terminals/PowerShell, or `copy_only`).
 - **Per-Project Dictionaries:** Named vocabulary profiles (`project_dictionaries`) with optional foreground window-title substring auto-matching (RAM-only, never logged) and a live **Project Dictionary** tray submenu.
-- **One-Click Local Whisper (`whisper.cpp`) Offline STT:** Managed under `%LOCALAPPDATA%\FlowingPen\local_whisper\` — streams official Hugging Face GGML models atomically (`.part` → `.bin`) with live progress events, runs `whisper-server.exe` strictly on `127.0.0.1:<port>` (`CREATE_NO_WINDOW`) with automatic cleanup on exit, and requires no cloud API key.
+- **Zero-Terminal Local Whisper (`whisper.cpp`) Offline STT:** Managed under `%LOCALAPPDATA%\FlowingPen\local_whisper\` — one-click Windows x64 `whisper-server.exe` installer (automatic rolling-release fallback), streaming `% / MiB` download progress bars for both server binary and GGML models (`tiny.en`, `base.en`, `small.en`, `base`, `small`) with per-model installed badges, silent auto-start on launch (`CREATE_NO_WINDOW`), automatic single-restart crash recovery on `127.0.0.1:8178`, and zero cloud API key required.
 - **Local Offline STT Preset:** Loopback HTTP (`localhost`, `127.0.0.1`, `[::1]`) endpoints also work with any external offline `whisper.cpp` / Faster-Whisper server without requiring an API key in Credential Manager.
 - **Multilingual / Hinglish Code-Switch Mode:** `off`, `preserve` (Hinglish), `translate_en`, and `multilingual_preserve` (keeps primary language natural while preserving English API names, Git branches, identifiers, URLs, and numbers verbatim).
 - **Smart Diff Guard:** Flags dropped URLs, numbers, `camelCase`, and `snake_case` tokens after Dictation LLM cleanup, emits an amber warning pill, logs count only, and adds **Copy Raw Transcript** to the tray menu.
 - **Structured Output Templates:** `plain`, `bullets`, `commit_message`, and `pr_summary` (Dictation LLM cleanup only; excluded from Edit Mode).
 
 ### Observability, Updates & Privacy
-- **Last-Dictation Latency Mini-Panel (RAM-Only):** Shows `stt_ms`, `llm_ms`, `total_ms`, route badge (`llm`, `fast_path`, `voice_macro`, `edit_mode`), Diff Guard status, and `paste_mode` in Settings → **General** (never logged or persisted; zero transcript text).
+- **RAM-Only Recent Dictations (Last 10) & Latency Panel:** Zero-disk in-memory ring buffer showing the last 10 dictations with `smart_mode` + `engine` badges, **Copy**, **Re-paste Last**, and **Clear** controls, alongside the **Last Dictation** card (`Audio · STT · Cleanup · Total ms`, `Engine`, `Mode`, route badge, Diff Guard, and `paste_mode`) — never logged or persisted.
 - **On-Demand In-App Update Checker:** **Check for Updates** button queries GitHub Releases (`User-Agent: FlowingPen`, 8s timeout) and shows up-to-date status or a link to the latest release.
 - **Privacy & Security Posture:**
   - API keys live exclusively in **Windows Credential Manager** (`keyring`, service `com.mahitss.flowingpen`) — zero secrets in `%APPDATA%\FlowingPen\config.json`.
@@ -88,7 +91,7 @@ npx tauri build
 
 Release artifacts are written to:
 - `src-tauri\target\release\flowing-pen.exe`
-- `src-tauri\target\release\bundle\msi\Flowing Pen_1.5.0_x64_en-US.msi`
-- `src-tauri\target\release\bundle\nsis\Flowing Pen_1.5.0_x64-setup.exe`
+- `src-tauri\target\release\bundle\msi\Flowing Pen_1.7.0_x64_en-US.msi`
+- `src-tauri\target\release\bundle\nsis\Flowing Pen_1.7.0_x64-setup.exe`
 
 See [docs/architecture.md](docs/architecture.md) for backend module responsibilities and IPC commands, and [CHANGELOG.md](CHANGELOG.md) for full release history.

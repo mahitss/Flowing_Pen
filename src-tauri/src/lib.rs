@@ -1280,6 +1280,49 @@ fn undo_last_dictation(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn export_snippets_json(state: State<'_, AppState>) -> Result<usize, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    let count = cfg.voice_snippets.len();
+    let json = serde_json::to_string_pretty(&cfg.voice_snippets)
+        .map_err(|e| format!("Failed to serialize voice snippets: {e}"))?;
+    drop(cfg);
+    clipboard::write_clipboard_text(&json).map_err(|e| e.to_string())?;
+    Ok(count)
+}
+
+#[tauri::command]
+fn import_snippets_json(app: AppHandle, json: String) -> Result<usize, String> {
+    let trimmed = json.trim();
+    if trimmed.is_empty() {
+        return Err("Snippets JSON is empty.".to_string());
+    }
+    let incoming: Vec<config::Snippet> = serde_json::from_str(trimmed)
+        .map_err(|e| format!("Invalid snippets JSON array: {e}"))?;
+    let (updated, added) = {
+        let app_state = app.state::<AppState>();
+        let mut guard = app_state
+            .config
+            .lock()
+            .map_err(|_| "Config state lock poisoned".to_string())?;
+        let (merged, added_count) =
+            config::merge_imported_snippets(&guard.voice_snippets, &incoming);
+        guard.voice_snippets = merged;
+        (guard.clone(), added_count)
+    };
+    if let Ok(path) = config::config_path() {
+        if let Err(err) = config::rotate_config_backups(&path, 3) {
+            log_diagnostic(&format!("config_backup_rotate_failed: {err}"));
+        }
+    }
+    config::save_config(&updated).map_err(|e| e.to_string())?;
+    let _ = app.emit("config-updated", &updated);
+    Ok(added)
+}
+
+#[tauri::command]
 fn export_safe_settings(state: State<'_, AppState>) -> Result<String, String> {
     let cfg = state
         .config
@@ -3659,6 +3702,8 @@ pub fn run() {
             import_non_secret_config,
             export_safe_settings,
             import_safe_settings,
+            export_snippets_json,
+            import_snippets_json,
             undo_last_dictation,
             secrets::save_api_key,
             secrets::delete_api_key,

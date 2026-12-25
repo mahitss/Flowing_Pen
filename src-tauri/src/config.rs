@@ -738,6 +738,46 @@ pub fn find_duplicate_snippets(snippets: &[Snippet]) -> Vec<String> {
     warnings
 }
 
+/// Merges `incoming` snippets onto `existing`, skipping blank triggers/replacements
+/// and duplicate `(trigger, app_filter)` pairs (case-insensitive, trimmed).
+/// Returns `(merged_list, added_count)`.
+pub fn merge_imported_snippets(existing: &[Snippet], incoming: &[Snippet]) -> (Vec<Snippet>, usize) {
+    let mut merged = existing.to_vec();
+    let mut seen: std::collections::HashSet<(String, String)> = existing
+        .iter()
+        .map(|s| {
+            (
+                s.trigger.trim().to_ascii_lowercase(),
+                s.app_filter.trim().to_ascii_lowercase(),
+            )
+        })
+        .collect();
+
+    let mut added = 0usize;
+    for snippet in incoming {
+        let trigger = snippet.trigger.trim();
+        let replacement = snippet.replacement.clone();
+        if trigger.is_empty() || replacement.trim().is_empty() {
+            continue;
+        }
+        let app_filter = snippet.app_filter.trim();
+        let key = (
+            trigger.to_ascii_lowercase(),
+            app_filter.to_ascii_lowercase(),
+        );
+        if seen.insert(key) {
+            merged.push(Snippet {
+                trigger: trigger.to_string(),
+                replacement,
+                app_filter: app_filter.to_string(),
+            });
+            added += 1;
+        }
+    }
+
+    (merged, added)
+}
+
 /// Validates and persists `config.json` to an explicit path.
 pub fn save_config_at(path: &Path, cfg: &AppConfig) -> Result<()> {
     let mut normalized = cfg.clone();
@@ -1275,6 +1315,54 @@ mod tests {
         assert_eq!(warnings.len(), 2);
         assert!(warnings[0].contains("global snippet trigger 'SIG'"));
         assert!(warnings[1].contains("trigger 'Hi' for app 'code.exe'"));
+    }
+
+    #[test]
+    fn merge_imported_snippets_dedups_and_preserves_app_scopes() {
+        let existing = vec![Snippet {
+            trigger: "sig".to_string(),
+            replacement: "Global".to_string(),
+            app_filter: String::new(),
+        }];
+        let incoming = vec![
+            // Duplicate global (case-insensitive + whitespace) -> skipped
+            Snippet {
+                trigger: " SIG ".to_string(),
+                replacement: "Dup".to_string(),
+                app_filter: "  ".to_string(),
+            },
+            // Same trigger, distinct app_filter -> added
+            Snippet {
+                trigger: "sig".to_string(),
+                replacement: "// Signed".to_string(),
+                app_filter: "Code.exe".to_string(),
+            },
+            // Duplicate of newly added scoped snippet -> skipped
+            Snippet {
+                trigger: "SIG".to_string(),
+                replacement: "// Dup".to_string(),
+                app_filter: "code.exe".to_string(),
+            },
+            // Brand new global snippet -> added
+            Snippet {
+                trigger: "gm".to_string(),
+                replacement: "Good morning!".to_string(),
+                app_filter: String::new(),
+            },
+            // Blank trigger -> skipped
+            Snippet {
+                trigger: "   ".to_string(),
+                replacement: "ignored".to_string(),
+                app_filter: String::new(),
+            },
+        ];
+
+        let (merged, added) = merge_imported_snippets(&existing, &incoming);
+        assert_eq!(added, 2);
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged[0].replacement, "Global");
+        assert_eq!(merged[1].app_filter, "Code.exe");
+        assert_eq!(merged[2].trigger, "gm");
     }
 
     #[test]

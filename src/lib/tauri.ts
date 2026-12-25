@@ -369,6 +369,14 @@ export async function importSafeSettings(json: string): Promise<AppConfig> {
   return invoke<AppConfig>("import_safe_settings", { json });
 }
 
+export async function exportSnippetsJson(): Promise<number> {
+  return invoke<number>("export_snippets_json");
+}
+
+export async function importSnippetsJson(json: string): Promise<number> {
+  return invoke<number>("import_snippets_json", { json });
+}
+
 export async function undoLastDictation(): Promise<string> {
   return invoke<string>("undo_last_dictation");
 }

@@ -14,7 +14,10 @@ import {
   downloadLocalWhisperModel,
   exportNonSecretConfig,
   exportSafeSettings,
+  exportSnippetsJson,
+  formatIpcError,
   getAutostartStatus,
+  getConfig,
   getDiagnosticsSnapshot,
   getHotkeysPaused,
   getHotkeyHealth,
@@ -26,6 +29,7 @@ import {
   hasLastAudio,
   importNonSecretConfig,
   importSafeSettings,
+  importSnippetsJson,
   installLocalWhisperServer,
   listInputDevices,
   onAudioLevel,
@@ -321,6 +325,13 @@ export function SettingsForm({
   const [snippetTrigger, setSnippetTrigger] = useState("");
   const [snippetReplacement, setSnippetReplacement] = useState("");
   const [snippetAppFilter, setSnippetAppFilter] = useState("");
+  const [snippetsExportCount, setSnippetsExportCount] = useState<number | null>(null);
+  const [showSnippetImport, setShowSnippetImport] = useState(false);
+  const [snippetImportJson, setSnippetImportJson] = useState("");
+  const [snippetImportMsg, setSnippetImportMsg] = useState<string | null>(null);
+  const [snippetImportErr, setSnippetImportErr] = useState<string | null>(null);
+  const [copiedSnippetKey, setCopiedSnippetKey] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [macroTrigger, setMacroTrigger] = useState("");
   const [macroExpansion, setMacroExpansion] = useState("");
   const [ruleExe, setRuleExe] = useState("");
@@ -3567,6 +3578,7 @@ export function SettingsForm({
                     .then(() => getRecentDictations())
                     .then((remaining) => {
                       setRecentDictations(remaining);
+                      setConfirmClearAll(false);
                       setRecentStatus(
                         remaining.length > 0
                           ? `Cleared unpinned history (${remaining.length} pinned kept).`
@@ -3578,6 +3590,31 @@ export function SettingsForm({
                 className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
               >
                 Clear
+              </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable || recentDictations.length === 0}
+                onClick={() => {
+                  if (!confirmClearAll) {
+                    setConfirmClearAll(true);
+                    window.setTimeout(() => setConfirmClearAll(false), 3000);
+                    return;
+                  }
+                  setConfirmClearAll(false);
+                  void clearRecentDictations(true)
+                    .then(() => {
+                      setRecentDictations([]);
+                      setRecentStatus("Cleared all history including pinned items.");
+                    })
+                    .catch(() => {});
+                }}
+                className={`rounded border px-2 py-1 text-[11px] font-medium disabled:opacity-45 ${
+                  confirmClearAll
+                    ? "border-rose-500/80 bg-rose-950/70 text-rose-200"
+                    : "border-zinc-700 bg-zinc-900 text-rose-300 hover:bg-rose-950/40"
+                }`}
+              >
+                {confirmClearAll ? "Confirm?" : "Clear All"}
               </button>
             </div>
           </div>
@@ -3859,12 +3896,89 @@ export function SettingsForm({
         </div>
 
         <div className="space-y-2 border-t border-zinc-800/80 pt-3">
-          <div>
-            <h3 className="text-xs font-medium text-zinc-300">Voice Snippets</h3>
-            <p className="text-[11px] text-zinc-500">
-              Exact spoken trigger expands automatically after dictation (case-insensitive).
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-medium text-zinc-300">Voice Snippets</h3>
+              <p className="text-[11px] text-zinc-500">
+                Exact spoken trigger expands automatically after dictation (case-insensitive).
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!tauriAvailable}
+                onClick={() => {
+                  setSnippetImportErr(null);
+                  void exportSnippetsJson()
+                    .then((count) => {
+                      setSnippetsExportCount(count);
+                      setSnippetImportMsg(`Exported ${count} snippet(s) to clipboard.`);
+                      window.setTimeout(() => setSnippetsExportCount(null), 1800);
+                    })
+                    .catch((err) => setSnippetImportErr(formatIpcError(err)));
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                {snippetsExportCount !== null
+                  ? `Copied ${snippetsExportCount} ✓`
+                  : "Export Snippets"}
+              </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable}
+                onClick={() => {
+                  setShowSnippetImport((prev) => !prev);
+                  setSnippetImportErr(null);
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                {showSnippetImport ? "Close Import" : "Import Snippets"}
+              </button>
+            </div>
           </div>
+          {showSnippetImport && (
+            <div className="space-y-1.5 rounded-lg border border-zinc-800 bg-zinc-950/70 p-2.5">
+              <textarea
+                rows={4}
+                value={snippetImportJson}
+                onChange={(e) => setSnippetImportJson(e.target.value)}
+                placeholder='Paste JSON array (e.g. [{"trigger":"sig","replacement":"Cheers","app_filter":"slack"}])'
+                className="w-full rounded border border-zinc-700 bg-zinc-950 p-2 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={!tauriAvailable || !snippetImportJson.trim()}
+                  onClick={() => {
+                    setSnippetImportErr(null);
+                    setSnippetImportMsg(null);
+                    void importSnippetsJson(snippetImportJson)
+                      .then((added) =>
+                        getConfig().then((nextCfg) => {
+                          setDraft((prev) => ({
+                            ...prev,
+                            voice_snippets: nextCfg.voice_snippets ?? [],
+                          }));
+                          setSnippetImportJson("");
+                          setShowSnippetImport(false);
+                          setSnippetImportMsg(`Imported ${added} new snippet(s).`);
+                        }),
+                      )
+                      .catch((err) => setSnippetImportErr(formatIpcError(err)));
+                  }}
+                  className="rounded border border-emerald-600/70 bg-emerald-950/60 px-3 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-900/60 disabled:opacity-45"
+                >
+                  Apply
+                </button>
+              </div>
+            </div>
+          )}
+          {snippetImportMsg && (
+            <p className="text-[11px] text-emerald-300">{snippetImportMsg}</p>
+          )}
+          {snippetImportErr && (
+            <p className="text-[11px] text-rose-300">{snippetImportErr}</p>
+          )}
           <div className="grid gap-2 sm:grid-cols-[0.9fr_1.2fr_0.9fr_auto]">
             <input
               type="text"
@@ -3963,14 +4077,37 @@ export function SettingsForm({
                     <span className="mx-2 text-zinc-500">&rarr;</span>
                     <span className="text-zinc-100">{snippet.replacement}</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => removeSnippet(snippet.trigger, snippet.app_filter ?? "")}
-                    aria-label={`Remove snippet ${snippet.trigger}`}
-                    className="shrink-0 text-zinc-400 hover:text-rose-300"
-                  >
-                    Remove
-                  </button>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!tauriAvailable}
+                      onClick={() => {
+                        const key = `${snippet.trigger}::${snippet.app_filter ?? ""}`;
+                        void copyTextToClipboard(snippet.replacement)
+                          .then(() => {
+                            setCopiedSnippetKey(key);
+                            window.setTimeout(() => {
+                              setCopiedSnippetKey((cur) => (cur === key ? null : cur));
+                            }, 1500);
+                          })
+                          .catch(() => {});
+                      }}
+                      aria-label={`Copy snippet ${snippet.trigger}`}
+                      className="text-zinc-400 hover:text-emerald-300 disabled:opacity-45"
+                    >
+                      {copiedSnippetKey === `${snippet.trigger}::${snippet.app_filter ?? ""}`
+                        ? "Copied ✓"
+                        : "Copy"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeSnippet(snippet.trigger, snippet.app_filter ?? "")}
+                      aria-label={`Remove snippet ${snippet.trigger}`}
+                      className="text-zinc-400 hover:text-rose-300"
+                    >
+                      Remove
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>

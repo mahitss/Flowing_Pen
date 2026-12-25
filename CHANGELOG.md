@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v2.9.0
+
+Audio diagnostics & precision release (M078.1): **Live Microphone Signal Test**, **Custom Filler-Word List**, and **Fullscreen Hotkey Quiet Mode**.
+
+### What's New
+- **Live Microphone Signal Test:** Added RAM-only `test_microphone_level` (`MicLevelTestResult`, `1400ms` default, clamped `300–5000ms`) with a **Test Mic** button and inline signal meter bar in Settings → **General** (never writes audio to disk).
+- **Custom Filler-Word List:** Added `custom_filler_words` in `config.json` and `strip_filler_words_with_list` (falling back cleanly to built-in filler defaults when empty), wired into dictation cleanup alongside a **Custom Filler Words** editor in Settings.
+- **Fullscreen Hotkey Quiet Mode:** Added `pause_hotkeys_in_fullscreen` (default `false`) integrated with the fullscreen poller so global hotkeys quiet automatically in fullscreen apps without overriding manual pause or dock visibility state.
+
+### Verification
+- 81/81 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v2.8.0
 
 Power-workflow release spanning M074.1–M076.1: **Per-App Voice Snippets**, **Snippets JSON Import/Export**, **7-Way Global Hotkeys**, **DockPill Paused State**, **Open Config Folder**, and **Force-Clear History**.

@@ -166,6 +166,97 @@ fn is_code_like_leading_token(text: &str) -> bool {
         || first_token.chars().skip(1).any(|c| c.is_ascii_uppercase())
 }
 
+/// Strips standalone spoken filler words (`um`, `uh`, `umm`, `uhh`, `er`, `ah`, case-insensitive)
+/// while preserving legitimate words (`forum`, `umbrella`, `earth`), URLs, CLI flags, and
+/// double-quoted strings. Cleans up leftover whitespace and orphaned punctuation.
+pub fn strip_filler_words(text: &str, enabled: bool) -> String {
+    if !enabled || text.trim().is_empty() {
+        return text.to_string();
+    }
+
+    let is_filler_core = |word: &str| {
+        matches!(
+            word.to_ascii_lowercase().as_str(),
+            "um" | "uh" | "umm" | "uhh" | "er" | "ah"
+        )
+    };
+
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut in_quotes = false;
+
+    for line in text.split('\n') {
+        let had_cr = line.ends_with('\r');
+        let raw_line = line.trim_end_matches('\r');
+        let mut kept: Vec<String> = Vec::new();
+
+        for token in raw_line.split_whitespace() {
+            let quote_count = token.chars().filter(|&c| c == '"').count();
+            let started_in_quotes = in_quotes || token.starts_with('"');
+            if quote_count % 2 == 1 {
+                in_quotes = !in_quotes;
+            }
+
+            if started_in_quotes || token.contains("://") || token.starts_with('-') {
+                kept.push(token.to_string());
+                continue;
+            }
+
+            let lead_end = token
+                .find(|c: char| !matches!(c, ',' | '.' | '!' | '?' | ';' | ':' | '(' | ')'))
+                .unwrap_or(token.len());
+            let rest = &token[lead_end..];
+            let trail_start = rest
+                .rfind(|c: char| !matches!(c, ',' | '.' | '!' | '?' | ';' | ':' | '(' | ')'))
+                .map(|idx| idx + rest[idx..].chars().next().map_or(0, char::len_utf8))
+                .unwrap_or(0);
+            let core = &rest[..trail_start];
+            let trailing = &rest[trail_start..];
+
+            if !core.is_empty() && is_filler_core(core) {
+                // Preserve terminal sentence punctuation if attached to a dropped trailing filler.
+                let term_punct: String = trailing
+                    .chars()
+                    .filter(|c| matches!(c, '.' | '!' | '?'))
+                    .collect();
+                if !term_punct.is_empty() {
+                    if let Some(prev) = kept.last_mut() {
+                        let prev_trimmed = prev.trim_end_matches([',', ';', ':']);
+                        if !prev_trimmed.ends_with(['.', '!', '?']) {
+                            *prev = format!("{prev_trimmed}{term_punct}");
+                        }
+                    }
+                }
+                continue;
+            }
+
+            kept.push(token.to_string());
+        }
+
+        let mut joined = kept.join(" ");
+        while joined.contains(",,") {
+            joined = joined.replace(",,", ",");
+        }
+        joined = joined
+            .replace(" ,", ",")
+            .replace(" .", ".")
+            .replace(" !", "!")
+            .replace(" ?", "?")
+            .replace(" ;", ";")
+            .replace(" :", ":");
+        let cleaned = joined
+            .trim_start_matches(|c: char| matches!(c, ',' | ';' | ':' | ' '))
+            .trim_end()
+            .to_string();
+        if had_cr {
+            out_lines.push(format!("{cleaned}\r"));
+        } else {
+            out_lines.push(cleaned);
+        }
+    }
+
+    out_lines.join("\n")
+}
+
 /// Normalizes edge/redundant whitespace and (for prose apps when enabled) capitalizes
 /// the leading alphabetic word without mutating URLs, paths, flags, or code identifiers.
 pub fn normalize_dictation_spacing(
@@ -616,5 +707,27 @@ mod tests {
             "git status"
         );
         assert_eq!(apply_continuation_spacing("", Some('.'), false), "");
+    }
+
+    #[test]
+    fn strip_filler_words_cleans_fillers_and_preserves_legit_tokens() {
+        assert_eq!(strip_filler_words("um hello world", false), "um hello world");
+        assert_eq!(strip_filler_words("um, hello world", true), "hello world");
+        assert_eq!(strip_filler_words("hello, um, world", true), "hello, world");
+        assert_eq!(strip_filler_words("hello um world", true), "hello world");
+        assert_eq!(strip_filler_words("I agree, uh.", true), "I agree.");
+        assert_eq!(strip_filler_words("Well ah!", true), "Well!");
+        assert_eq!(strip_filler_words("umm uhh er ah", true), "");
+        assert_eq!(strip_filler_words("Uh... I think", true), "I think");
+        // Legitimate words containing filler substrings stay untouched.
+        assert_eq!(
+            strip_filler_words("forum umbrella earth perhaps camera error", true),
+            "forum umbrella earth perhaps camera error"
+        );
+        // URLs, CLI flags, and double-quoted strings stay untouched.
+        assert_eq!(
+            strip_filler_words("visit https://example.com/um --ah \"um yes\"", true),
+            "visit https://example.com/um --ah \"um yes\""
+        );
     }
 }

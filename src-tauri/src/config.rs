@@ -221,6 +221,8 @@ pub struct AppConfig {
     pub smart_modes_enabled: bool,
     #[serde(default = "default_true")]
     pub smart_app_formatting: bool,
+    #[serde(default = "default_true")]
+    pub remove_filler_words: bool,
     #[serde(default = "default_smart_app_list")]
     pub smart_app_list: Vec<String>,
     #[serde(default)]
@@ -273,6 +275,7 @@ impl Default for AppConfig {
             local_whisper_port: default_local_whisper_port(),
             smart_modes_enabled: true,
             smart_app_formatting: true,
+            remove_filler_words: true,
             smart_app_list: default_smart_app_list(),
             custom_app_rules: Vec::new(),
             app_rules: Vec::new(),
@@ -489,6 +492,65 @@ pub fn contains_secret_key_names(value: &serde_json::Value) -> bool {
     }
 }
 
+/// Recursively strips secret-like object keys (API keys, tokens, passwords, etc.)
+/// from a JSON value before exporting or importing configuration backups.
+fn strip_secret_keys(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.retain(|key, _| {
+                let lowered = key.to_ascii_lowercase();
+                !FORBIDDEN_SECRET_SUBSTRINGS
+                    .iter()
+                    .any(|needle| lowered.contains(needle))
+            });
+            for val in map.values_mut() {
+                strip_secret_keys(val);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items.iter_mut() {
+                strip_secret_keys(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Serializes `AppConfig` to pretty-printed JSON with any secret-like keys stripped.
+pub fn export_safe_config_json(cfg: &AppConfig) -> String {
+    let mut normalized = cfg.clone();
+    normalized.auto_stop_silence_ms = clamp_auto_stop_silence_ms(normalized.auto_stop_silence_ms);
+    normalized.local_whisper_port =
+        crate::local_whisper::clamp_local_whisper_port(normalized.local_whisper_port);
+    normalized.dock_idle_opacity = clamp_dock_idle_opacity(normalized.dock_idle_opacity);
+    let mut value =
+        serde_json::to_value(&normalized).unwrap_or_else(|_| serde_json::json!({}));
+    strip_secret_keys(&mut value);
+    serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string())
+}
+
+/// Parses, strips any untrusted secret-like keys, clamps numeric ranges, and validates
+/// an imported settings JSON string while preserving existing Credential Manager secrets.
+pub fn import_safe_config_json(json: &str, _existing: &AppConfig) -> Result<AppConfig, String> {
+    let trimmed = json.trim();
+    if trimmed.is_empty() {
+        return Err("Backup JSON is empty".to_string());
+    }
+    let mut value: serde_json::Value =
+        serde_json::from_str(trimmed).map_err(|e| format!("Invalid JSON: {e}"))?;
+    if !value.is_object() {
+        return Err("Settings backup must be a JSON object".to_string());
+    }
+    strip_secret_keys(&mut value);
+    let mut cfg: AppConfig =
+        serde_json::from_value(value).map_err(|e| format!("Invalid settings schema: {e}"))?;
+    cfg.auto_stop_silence_ms = clamp_auto_stop_silence_ms(cfg.auto_stop_silence_ms);
+    cfg.local_whisper_port = crate::local_whisper::clamp_local_whisper_port(cfg.local_whisper_port);
+    cfg.dock_idle_opacity = clamp_dock_idle_opacity(cfg.dock_idle_opacity);
+    cfg.validate().map_err(|e| e.to_string())?;
+    Ok(cfg)
+}
+
 /// Serializes `AppConfig` to pretty-printed JSON and guarantees zero secret key names exist.
 pub fn serialize_non_secret_config(cfg: &AppConfig) -> Result<String> {
     cfg.validate()?;
@@ -608,6 +670,7 @@ mod tests {
         assert_eq!(created.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert!(created.smart_modes_enabled);
         assert!(created.smart_app_formatting);
+        assert!(created.remove_filler_words);
         assert_eq!(created.smart_app_list, default_smart_app_list());
         assert!(created.custom_app_rules.is_empty());
         assert!(created.custom_replacements.is_empty());
@@ -659,6 +722,7 @@ mod tests {
         updated.local_whisper_model = "small.en".to_string();
         updated.local_whisper_port = 8199;
         updated.smart_modes_enabled = false;
+        updated.remove_filler_words = false;
         updated.custom_app_rules = vec![CustomAppRule {
             process_name: "obsidian.exe".to_string(),
             category: "email_pro".to_string(),
@@ -721,6 +785,7 @@ mod tests {
         assert_eq!(reloaded.local_whisper_model, "small.en");
         assert_eq!(reloaded.local_whisper_port, 8199);
         assert!(!reloaded.smart_modes_enabled);
+        assert!(!reloaded.remove_filler_words);
         assert_eq!(reloaded.custom_app_rules.len(), 1);
         assert_eq!(reloaded.custom_app_rules[0].process_name, "obsidian.exe");
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
@@ -780,6 +845,7 @@ mod tests {
         assert_eq!(legacy.local_whisper_port, DEFAULT_LOCAL_WHISPER_PORT);
         assert!(legacy.smart_modes_enabled);
         assert!(legacy.smart_app_formatting);
+        assert!(legacy.remove_filler_words);
         assert_eq!(legacy.smart_app_list, default_smart_app_list());
         assert!(legacy.custom_app_rules.is_empty());
         assert_eq!(legacy.input_device_name, None);
@@ -865,6 +931,53 @@ mod tests {
 
         cfg.pause_hotkey = "ctrl+shift+d".to_string();
         assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn export_and_import_safe_config_json_strips_secrets_clamps_and_validates() {
+        let mut existing = AppConfig::default();
+        existing.custom_vocabulary = vec!["Flowing Pen".to_string()];
+        existing.dock_idle_opacity = 80;
+        existing.remove_filler_words = false;
+
+        let exported = export_safe_config_json(&existing);
+        let lower = exported.to_ascii_lowercase();
+        assert!(!lower.contains("api_key"));
+        assert!(!lower.contains("secret"));
+        assert!(!lower.contains("token"));
+
+        let imported =
+            import_safe_config_json(&exported, &existing).expect("valid safe backup should import");
+        assert_eq!(imported.dock_idle_opacity, 80);
+        assert!(!imported.remove_filler_words);
+
+        // Strips untrusted secret keys and clamps dock_idle_opacity into 30..=100.
+        let noisy = r#"{
+            "hotkey": "Ctrl+Shift+Space",
+            "edit_mode_hotkey": "Ctrl+Shift+E",
+            "dock_idle_opacity": 12,
+            "stt_api_key": "gsk_should_be_stripped",
+            "nested": { "token": "abc" }
+        }"#;
+        let clamped =
+            import_safe_config_json(noisy, &existing).expect("should strip secrets and clamp");
+        assert_eq!(clamped.dock_idle_opacity, MIN_DOCK_IDLE_OPACITY);
+
+        // Rejects invalid hotkey_mode, hotkey collisions, malformed JSON, and non-objects.
+        assert!(import_safe_config_json("", &existing).is_err());
+        assert!(import_safe_config_json("not json", &existing).is_err());
+        assert!(import_safe_config_json("[]", &existing).is_err());
+        assert!(import_safe_config_json(r#"{"hotkey_mode":"invalid"}"#, &existing).is_err());
+        assert!(import_safe_config_json(
+            r#"{"hotkey":"Ctrl+Shift+Space","edit_mode_hotkey":"Ctrl+Shift+Space"}"#,
+            &existing
+        )
+        .is_err());
+        assert!(import_safe_config_json(
+            r#"{"hotkey":"Ctrl+Shift+Space","pause_hotkey":"Ctrl+Shift+Space"}"#,
+            &existing
+        )
+        .is_err());
     }
 
     #[test]

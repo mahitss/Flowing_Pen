@@ -191,6 +191,7 @@ export interface AppConfig {
   local_whisper_port: number;
   smart_modes_enabled: boolean;
   smart_app_formatting: boolean;
+  remove_filler_words: boolean;
   smart_app_list: string[];
   custom_app_rules: CustomAppRule[];
   app_rules: AppRule[];
@@ -272,6 +273,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   local_whisper_port: 8178,
   smart_modes_enabled: true,
   smart_app_formatting: true,
+  remove_filler_words: true,
   smart_app_list: [...DEFAULT_SMART_APP_LIST],
   custom_app_rules: [],
   app_rules: [],
@@ -341,6 +343,18 @@ export async function exportNonSecretConfig(): Promise<string> {
 
 export async function importNonSecretConfig(json: string): Promise<AppConfig> {
   return invoke<AppConfig>("import_non_secret_config", { json });
+}
+
+export async function exportSafeSettings(): Promise<string> {
+  return invoke<string>("export_safe_settings");
+}
+
+export async function importSafeSettings(json: string): Promise<AppConfig> {
+  return invoke<AppConfig>("import_safe_settings", { json });
+}
+
+export async function undoLastDictation(): Promise<string> {
+  return invoke<string>("undo_last_dictation");
 }
 
 export async function saveApiKey(slot: ApiKeySlot, key: string): Promise<void> {

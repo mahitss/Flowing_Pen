@@ -11,6 +11,7 @@ import {
   copyDiagnosticsSummary,
   downloadLocalWhisperModel,
   exportNonSecretConfig,
+  exportSafeSettings,
   getAutostartStatus,
   getDiagnosticsSnapshot,
   getHotkeysPaused,
@@ -20,6 +21,7 @@ import {
   getStats,
   hasLastAudio,
   importNonSecretConfig,
+  importSafeSettings,
   installLocalWhisperServer,
   listInputDevices,
   onAudioLevel,
@@ -29,6 +31,7 @@ import {
   onLocalWhisperDownloadProgress,
   onLocalWhisperProgress,
   repasteLastDictation,
+  undoLastDictation,
   resetDockPosition,
   resetDockVisuals,
   resetStats,
@@ -228,6 +231,7 @@ export function SettingsForm({
     local_whisper_port: config.local_whisper_port ?? 8178,
     smart_modes_enabled: config.smart_modes_enabled ?? true,
     smart_app_formatting: config.smart_app_formatting ?? true,
+    remove_filler_words: config.remove_filler_words ?? true,
     smart_app_list: config.smart_app_list ?? [...DEFAULT_SMART_APP_LIST],
     custom_app_rules: (config.custom_app_rules ?? []).map((r) => ({ ...r })),
     app_rules: (config.app_rules ?? []).map((r) => ({
@@ -250,6 +254,10 @@ export function SettingsForm({
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
+  const [showPasteImport, setShowPasteImport] = useState(false);
+  const [pasteImportJson, setPasteImportJson] = useState("");
+  const [exportCopied, setExportCopied] = useState(false);
+  const [dictFilter, setDictFilter] = useState("");
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [stats, setStats] = useState<DictationStats | null>(null);
   const [recentSearch, setRecentSearch] = useState("");
@@ -2136,6 +2144,29 @@ export function SettingsForm({
               />
             </div>
 
+            <div className="flex items-center justify-between gap-3 border-t border-zinc-800/70 pt-2">
+              <div>
+                <p className="text-xs font-medium text-zinc-200">
+                  Remove Filler Words
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  Strips standalone spoken fillers (um, uh, er, ah) while keeping words, URLs, flags, and quotes.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                aria-label="Remove Filler Words"
+                checked={draft.remove_filler_words}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    remove_filler_words: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 accent-emerald-500"
+              />
+            </div>
+
             <div className="space-y-1.5 border-t border-zinc-800/70 pt-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-medium text-zinc-400">
@@ -2438,6 +2469,41 @@ export function SettingsForm({
               <button
                 type="button"
                 disabled={!tauriAvailable || backupBusy}
+                onClick={() => {
+                  setBackupBusy(true);
+                  setBackupError(null);
+                  setBackupMessage(null);
+                  void exportSafeSettings()
+                    .then(() => {
+                      setExportCopied(true);
+                      setBackupMessage("Copied safe JSON settings backup to clipboard.");
+                      window.setTimeout(() => setExportCopied(false), 1800);
+                    })
+                    .catch((err) =>
+                      setBackupError(
+                        err instanceof Error ? err.message : String(err),
+                      ),
+                    )
+                    .finally(() => setBackupBusy(false));
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                {exportCopied ? "Exported ✓" : "Copy Safe JSON"}
+              </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable || backupBusy}
+                onClick={() => {
+                  setShowPasteImport((prev) => !prev);
+                  setBackupError(null);
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                {showPasteImport ? "Close Paste" : "Paste JSON"}
+              </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable || backupBusy}
                 onClick={() => backupFileInputRef.current?.click()}
                 className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
               >
@@ -2472,6 +2538,44 @@ export function SettingsForm({
               />
             </div>
           </div>
+          {showPasteImport && (
+            <div className="space-y-2 border-t border-zinc-800/70 pt-2">
+              <textarea
+                rows={4}
+                value={pasteImportJson}
+                onChange={(e) => setPasteImportJson(e.target.value)}
+                placeholder="Paste exported Flowing Pen settings JSON here…"
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 p-2 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={!tauriAvailable || backupBusy || !pasteImportJson.trim()}
+                  onClick={() => {
+                    setBackupBusy(true);
+                    setBackupError(null);
+                    setBackupMessage(null);
+                    void importSafeSettings(pasteImportJson)
+                      .then((next) => {
+                        setDraft((prev) => ({ ...prev, ...next }));
+                        setPasteImportJson("");
+                        setShowPasteImport(false);
+                        setBackupMessage("Applied pasted settings backup successfully.");
+                      })
+                      .catch((err) =>
+                        setBackupError(
+                          err instanceof Error ? err.message : String(err),
+                        ),
+                      )
+                      .finally(() => setBackupBusy(false));
+                  }}
+                  className="rounded border border-emerald-600/70 bg-emerald-950/60 px-3 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-900/60 disabled:opacity-45"
+                >
+                  Apply
+                </button>
+              </div>
+            </div>
+          )}
           {backupMessage && (
             <p className="text-[11px] text-emerald-300">{backupMessage}</p>
           )}
@@ -2716,9 +2820,39 @@ export function SettingsForm({
               Add
             </button>
           </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={dictFilter}
+              onChange={(e) => setDictFilter(e.target.value)}
+              placeholder="Search replacements & snippets…"
+              aria-label="Search replacements and snippets"
+              className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
+            {dictFilter && (
+              <button
+                type="button"
+                aria-label="Clear filter"
+                onClick={() => setDictFilter("")}
+                className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-100"
+              >
+                ×
+              </button>
+            )}
+          </div>
           {(draft.custom_replacements ?? []).length > 0 && (
             <ul className="space-y-1">
-              {(draft.custom_replacements ?? []).map((rule, idx) => (
+              {(draft.custom_replacements ?? [])
+                .map((rule, idx) => ({ rule, idx }))
+                .filter(({ rule }) => {
+                  const q = dictFilter.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    rule.from.toLowerCase().includes(q) ||
+                    rule.to.toLowerCase().includes(q)
+                  );
+                })
+                .map(({ rule, idx }) => (
                 <li
                   key={`${rule.from}-${idx}`}
                   className="flex flex-wrap items-center gap-1.5 rounded border border-zinc-800/80 bg-zinc-900/60 px-2 py-1"
@@ -2810,6 +2944,27 @@ export function SettingsForm({
                 className="rounded border border-sky-600/60 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-950/50 disabled:opacity-45"
               >
                 {retranscribing ? "Re-Transcribing…" : "Re-Transcribe Last"}
+              </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable || (recentDictations.length === 0 && !hasBufferedAudio)}
+                onClick={() => {
+                  void undoLastDictation()
+                    .then((msg) => {
+                      setRecentStatus(msg);
+                      return getRecentDictations().then((list) =>
+                        setRecentDictations(list),
+                      );
+                    })
+                    .catch((err) =>
+                      setRecentStatus(
+                        err instanceof Error ? err.message : String(err),
+                      ),
+                    );
+                }}
+                className="rounded border border-amber-600/60 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-amber-300 hover:bg-amber-950/50 disabled:opacity-45"
+              >
+                Undo Last
               </button>
               <button
                 type="button"
@@ -3179,7 +3334,16 @@ export function SettingsForm({
 
           {draft.voice_snippets.length > 0 ? (
             <ul className="space-y-1.5 pt-1">
-              {draft.voice_snippets.map((snippet) => (
+              {draft.voice_snippets
+                .filter((snippet) => {
+                  const q = dictFilter.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    snippet.trigger.toLowerCase().includes(q) ||
+                    snippet.replacement.toLowerCase().includes(q)
+                  );
+                })
+                .map((snippet) => (
                 <li
                   key={snippet.trigger}
                   className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-1.5 text-xs text-zinc-200"

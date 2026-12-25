@@ -119,6 +119,7 @@ const DOCK_MENU_TOGGLE_ID: &str = "dock-toggle";
 const DOCK_MENU_PAUSE_HOTKEYS_ID: &str = "dock-pause-hotkeys";
 const DOCK_MENU_COPY_LAST_ID: &str = "dock-copy-last";
 const DOCK_MENU_RETRANSCRIBE_ID: &str = "dock-retranscribe-last";
+const DOCK_MENU_UNDO_LAST_ID: &str = "dock-undo-last";
 const DOCK_MENU_OPEN_SETTINGS_ID: &str = "dock-open-settings";
 const MAX_DIAGNOSTIC_LOG_BYTES: u64 = 256 * 1024;
 pub const HISTORY_CAPACITY: usize = 15;
@@ -191,6 +192,10 @@ impl HistoryBuffer {
         self.entries.front().cloned()
     }
 
+    pub fn pop_latest(&mut self) -> Option<String> {
+        self.entries.pop_front()
+    }
+
     pub fn get(&self, index: usize) -> Option<String> {
         self.entries.get(index).cloned()
     }
@@ -250,6 +255,7 @@ pub struct AppState {
     pub dock_manually_hidden: AtomicBool,
     pub last_audio_wav: Mutex<Option<Vec<u8>>>,
     pub last_paste_context: Mutex<Option<(char, Instant)>>,
+    pub last_clipboard_before_paste: Mutex<Option<String>>,
     pub stats: Mutex<stats::DictationStats>,
 }
 
@@ -274,6 +280,7 @@ impl AppState {
             dock_manually_hidden: AtomicBool::new(false),
             last_audio_wav: Mutex::new(None),
             last_paste_context: Mutex::new(None),
+            last_clipboard_before_paste: Mutex::new(None),
             stats: Mutex::new(stats::load_stats()),
         }
     }
@@ -931,6 +938,9 @@ fn clear_recent_dictations(app: AppHandle, state: State<'_, AppState>) -> Result
     if let Ok(mut paste_guard) = state.last_paste_context.lock() {
         *paste_guard = None;
     }
+    if let Ok(mut clip_guard) = state.last_clipboard_before_paste.lock() {
+        *clip_guard = None;
+    }
     let _ = app.emit(HISTORY_UPDATED_EVENT, ());
     Ok(())
 }
@@ -988,8 +998,84 @@ fn clear_history(app: AppHandle, state: State<'_, AppState>) -> Result<(), Strin
     if let Ok(mut paste_guard) = state.last_paste_context.lock() {
         *paste_guard = None;
     }
+    if let Ok(mut clip_guard) = state.last_clipboard_before_paste.lock() {
+        *clip_guard = None;
+    }
     let _ = app.emit(HISTORY_UPDATED_EVENT, ());
     Ok(())
+}
+
+#[tauri::command]
+fn undo_last_dictation(app: AppHandle) -> Result<String, String> {
+    let (removed_recent, prev_clip) = {
+        let app_state = app.state::<AppState>();
+        if let Ok(mut audio_guard) = app_state.last_audio_wav.lock() {
+            *audio_guard = None;
+        }
+        if let Ok(mut paste_guard) = app_state.last_paste_context.lock() {
+            *paste_guard = None;
+        }
+        let removed = app_state
+            .recent_dictations
+            .lock()
+            .ok()
+            .and_then(|mut r| r.pop_front())
+            .is_some();
+        if let Ok(mut h) = app_state.history.lock() {
+            let _ = h.pop_latest();
+        }
+        let clip = app_state
+            .last_clipboard_before_paste
+            .lock()
+            .ok()
+            .and_then(|mut c| c.take());
+        (removed, clip)
+    };
+
+    let restored_clip = if let Some(prev) = prev_clip {
+        clipboard::write_clipboard_text(&prev)
+            .map(|()| true)
+            .unwrap_or(false)
+    } else {
+        false
+    };
+
+    let _ = app.emit(HISTORY_UPDATED_EVENT, ());
+    log_diagnostic(&format!(
+        "undid_last_dictation: removed_recent={removed_recent} restored_clip={restored_clip}"
+    ));
+
+    if restored_clip {
+        Ok("Undid last dictation & restored previous clipboard.".to_string())
+    } else if removed_recent {
+        Ok("Cleared last dictation from RAM.".to_string())
+    } else {
+        Ok("RAM dictation context cleared.".to_string())
+    }
+}
+
+#[tauri::command]
+fn export_safe_settings(state: State<'_, AppState>) -> Result<String, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    let json = config::export_safe_config_json(&cfg);
+    let _ = clipboard::write_clipboard_text(&json);
+    Ok(json)
+}
+
+#[tauri::command]
+async fn import_safe_settings(app: AppHandle, json: String) -> Result<AppConfig, String> {
+    let existing = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    let parsed = config::import_safe_config_json(&json, &existing)?;
+    update_config(app, parsed).await
 }
 
 #[tauri::command]
@@ -1794,6 +1880,14 @@ fn show_dock_context_menu(app: AppHandle) -> Result<(), String> {
         None::<&str>,
     )
     .map_err(|e| e.to_string())?;
+    let undo_item = MenuItem::with_id(
+        &app,
+        DOCK_MENU_UNDO_LAST_ID,
+        "Undo Last Dictation",
+        has_last_text || has_last_audio,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
     let sep2 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
     let open_item = MenuItem::with_id(
         &app,
@@ -1812,6 +1906,7 @@ fn show_dock_context_menu(app: AppHandle) -> Result<(), String> {
             &sep1,
             &copy_item,
             &retranscribe_item,
+            &undo_item,
             &sep2,
             &open_item,
         ],
@@ -2436,8 +2531,9 @@ async fn stop_and_process_internal(
                 formatted
             };
             let replaced = providers::apply_replacements(&ctx_formatted, &cfg.custom_replacements);
+            let defillered = app_context::strip_filler_words(&replaced, cfg.remove_filler_words);
             app_context::normalize_dictation_spacing(
-                &replaced,
+                &defillered,
                 cfg.smart_app_formatting,
                 is_terminal,
             )
@@ -2491,6 +2587,12 @@ async fn stop_and_process_internal(
         };
         if !text_for_paste.is_empty() {
             let pm = paste_mode.clone();
+            if pm != "copy_only" {
+                let prev_clip = clipboard::snapshot_clipboard_text();
+                if let Ok(mut cguard) = app.state::<AppState>().last_clipboard_before_paste.lock() {
+                    *cguard = prev_clip;
+                }
+            }
             let last_char_for_ctx = text_for_paste.chars().last();
             let paste_text_owned = text_for_paste.clone();
             let action_label = tauri::async_runtime::spawn_blocking(move || {
@@ -3036,6 +3138,11 @@ pub fn run() {
                     }
                 });
             }
+            DOCK_MENU_UNDO_LAST_ID => {
+                if let Err(err) = undo_last_dictation(app.clone()) {
+                    emit_pipeline_error(app, err);
+                }
+            }
             DOCK_MENU_OPEN_SETTINGS_ID => show_main_window(app),
             _ => {}
         })
@@ -3196,6 +3303,9 @@ pub fn run() {
             update_config,
             export_non_secret_config,
             import_non_secret_config,
+            export_safe_settings,
+            import_safe_settings,
+            undo_last_dictation,
             secrets::save_api_key,
             secrets::delete_api_key,
             secrets::has_api_key,

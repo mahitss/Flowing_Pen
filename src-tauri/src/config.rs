@@ -156,6 +156,8 @@ pub struct AppConfig {
     pub duck_audio_while_recording: bool,
     #[serde(default)]
     pub dock_pill_enabled: bool,
+    #[serde(default = "default_true")]
+    pub always_show_dock_pill: bool,
     #[serde(default)]
     pub input_device_name: Option<String>,
     pub custom_vocabulary: Vec<String>,
@@ -215,6 +217,7 @@ impl Default for AppConfig {
             sound_cues_enabled: true,
             duck_audio_while_recording: false,
             dock_pill_enabled: false,
+            always_show_dock_pill: true,
             input_device_name: None,
             custom_vocabulary: Vec::new(),
             project_dictionaries: Vec::new(),
@@ -520,6 +523,7 @@ mod tests {
         assert!(created.sound_cues_enabled);
         assert!(!created.duck_audio_while_recording);
         assert!(!created.dock_pill_enabled);
+        assert!(created.always_show_dock_pill);
         assert!(created.app_rules.is_empty());
         assert!(created.project_dictionaries.is_empty());
         assert_eq!(created.active_project_dictionary, None);
@@ -554,6 +558,7 @@ mod tests {
         updated.sound_cues_enabled = false;
         updated.duck_audio_while_recording = true;
         updated.dock_pill_enabled = true;
+        updated.always_show_dock_pill = false;
         updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
         updated.project_dictionaries = vec![ProjectDictionary {
@@ -612,6 +617,7 @@ mod tests {
         assert!(!reloaded.sound_cues_enabled);
         assert!(reloaded.duck_audio_while_recording);
         assert!(reloaded.dock_pill_enabled);
+        assert!(!reloaded.always_show_dock_pill);
         assert_eq!(reloaded.app_rules.len(), 2);
         assert_eq!(reloaded.app_rules[0].exe_name, "Code.exe");
         assert_eq!(reloaded.app_rules[0].paste_mode, "shift_insert");
@@ -674,6 +680,7 @@ mod tests {
         assert!(legacy.sound_cues_enabled);
         assert!(!legacy.duck_audio_while_recording);
         assert!(!legacy.dock_pill_enabled);
+        assert!(legacy.always_show_dock_pill);
         assert!(legacy.app_rules.is_empty());
         assert!(legacy.project_dictionaries.is_empty());
         assert_eq!(legacy.active_project_dictionary, None);

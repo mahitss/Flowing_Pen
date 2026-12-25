@@ -201,6 +201,7 @@ export function SettingsForm({
     sound_cues_enabled: config.sound_cues_enabled ?? true,
     duck_audio_while_recording: config.duck_audio_while_recording ?? false,
     dock_pill_enabled: config.dock_pill_enabled ?? false,
+    always_show_dock_pill: config.always_show_dock_pill ?? true,
     input_device_name: config.input_device_name ?? null,
     project_dictionaries: config.project_dictionaries ?? [],
     active_project_dictionary: config.active_project_dictionary ?? null,
@@ -1707,7 +1708,34 @@ export function SettingsForm({
                   dock_pill_enabled: checked,
                 }));
                 if (tauriAvailable) {
-                  void setDockPillVisible(checked);
+                  void setDockPillVisible(checked || draft.always_show_dock_pill);
+                }
+              }}
+              className="h-4 w-4 accent-emerald-500"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                Always Show Floating Mic Pill
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Keep the compact Obsidian mic pill visible on startup and after closing Settings.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Always Show Floating Mic Pill"
+              checked={draft.always_show_dock_pill}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setDraft((prev) => ({
+                  ...prev,
+                  always_show_dock_pill: checked,
+                }));
+                if (tauriAvailable) {
+                  void setDockPillVisible(checked || draft.dock_pill_enabled);
                 }
               }}
               className="h-4 w-4 accent-emerald-500"

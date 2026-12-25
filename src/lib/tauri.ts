@@ -165,6 +165,7 @@ export interface AppConfig {
   sound_cues_enabled: boolean;
   duck_audio_while_recording: boolean;
   dock_pill_enabled: boolean;
+  always_show_dock_pill: boolean;
   input_device_name: string | null;
   custom_vocabulary: string[];
   project_dictionaries: ProjectDictionary[];
@@ -200,6 +201,7 @@ export const DICTATION_METRICS_EVENT = "dictation-metrics";
 export const LOCAL_WHISPER_PROGRESS_EVENT = "local-whisper-progress";
 export const LOCAL_WHISPER_DOWNLOAD_PROGRESS_EVENT = "local-whisper-download-progress";
 export const HOTKEYS_PAUSED_EVENT = "hotkeys-paused-changed";
+export const CONFIG_UPDATED_EVENT = "config-updated";
 
 export interface AudioLevelPayload {
   level: number;
@@ -237,6 +239,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   sound_cues_enabled: true,
   duck_audio_while_recording: false,
   dock_pill_enabled: false,
+  always_show_dock_pill: true,
   input_device_name: null,
   custom_vocabulary: [],
   project_dictionaries: [],
@@ -495,6 +498,18 @@ export async function setDockPillVisible(visible: boolean): Promise<void> {
 
 export async function toggleRecording(): Promise<void> {
   return invoke<void>("toggle_recording");
+}
+
+export async function toggleDictationFromUi(): Promise<void> {
+  return invoke<void>("toggle_dictation_from_ui");
+}
+
+export async function onConfigUpdated(
+  handler: (config: AppConfig) => void,
+): Promise<UnlistenFn> {
+  return listen<AppConfig>(CONFIG_UPDATED_EVENT, (event) => {
+    handler(event.payload);
+  });
 }
 
 export async function cancelRecording(): Promise<void> {

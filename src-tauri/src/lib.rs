@@ -391,8 +391,8 @@ fn position_dock_bottom_center(app: &AppHandle) {
         let screen_size = monitor.size();
         let screen_pos = monitor.position();
         let dock_size = dock.outer_size().unwrap_or(tauri::PhysicalSize {
-            width: 56,
-            height: 22,
+            width: 76,
+            height: 32,
         });
         let x = screen_pos.x + ((screen_size.width as i32 - dock_size.width as i32) / 2);
         let y = screen_pos.y + screen_size.height as i32 - dock_size.height as i32 - 12;
@@ -406,6 +406,7 @@ fn sync_dock_visibility(app: &AppHandle, enabled: bool) {
     };
     if enabled {
         position_dock_bottom_center(app);
+        let _ = dock.set_always_on_top(true);
         let _ = dock.show();
     } else {
         let _ = dock.hide();
@@ -486,19 +487,24 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
         Err(_) => return Err("Main thread dropped hotkey update channel".to_string()),
     }
 
-    config::save_config(&new_config).map_err(|e| e.to_string())?;
-    sync_dock_visibility(&app, new_config.dock_pill_enabled);
-    rebuild_tray_menu(&app, &new_config);
+    let mut normalized = new_config;
+    normalized.auto_stop_silence_ms =
+        config::clamp_auto_stop_silence_ms(normalized.auto_stop_silence_ms);
+    config::save_config(&normalized).map_err(|e| e.to_string())?;
+    sync_dock_visibility(
+        &app,
+        normalized.always_show_dock_pill || normalized.dock_pill_enabled,
+    );
+    rebuild_tray_menu(&app, &normalized);
 
     let app_state = app.state::<AppState>();
     let mut guard = app_state
         .config
         .lock()
         .map_err(|_| "Config state lock poisoned".to_string())?;
-    let mut normalized = new_config;
-    normalized.auto_stop_silence_ms =
-        config::clamp_auto_stop_silence_ms(normalized.auto_stop_silence_ms);
     *guard = normalized.clone();
+    drop(guard);
+    let _ = app.emit("config-updated", &normalized);
     Ok(normalized)
 }
 
@@ -1323,6 +1329,11 @@ fn set_dock_pill_visible(app: AppHandle, visible: bool) {
 
 #[tauri::command]
 fn toggle_recording(app: AppHandle) {
+    handle_hotkey_toggle(app);
+}
+
+#[tauri::command]
+fn toggle_dictation_from_ui(app: AppHandle) {
     handle_hotkey_toggle(app);
 }
 
@@ -2467,7 +2478,8 @@ pub fn run() {
     let initial_config = config::load_or_create_config().unwrap_or_default();
     let initial_hotkey = initial_config.hotkey.clone();
     let initial_edit_hotkey = initial_config.edit_mode_hotkey.clone();
-    let initial_dock_enabled = initial_config.dock_pill_enabled;
+    let initial_dock_enabled =
+        initial_config.always_show_dock_pill || initial_config.dock_pill_enabled;
     let initial_whisper_auto =
         initial_config.local_whisper_enabled && initial_config.local_whisper_auto_start;
     let initial_whisper_model = initial_config.local_whisper_model.clone();
@@ -2593,6 +2605,7 @@ pub fn run() {
             list_input_devices,
             set_dock_pill_visible,
             toggle_recording,
+            toggle_dictation_from_ui,
             cancel_recording,
             get_hotkeys_paused,
             set_hotkeys_paused,

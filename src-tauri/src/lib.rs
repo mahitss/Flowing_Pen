@@ -162,6 +162,20 @@ pub fn retain_pinned_or_clear(entries: &mut VecDeque<RecentDictation>, force: bo
     }
 }
 
+pub fn format_pinned_dictations(entries: &VecDeque<RecentDictation>) -> Option<(String, usize)> {
+    let pinned: Vec<&str> = entries
+        .iter()
+        .filter(|e| e.pinned)
+        .map(|e| e.text.as_str())
+        .collect();
+    if pinned.is_empty() {
+        None
+    } else {
+        let count = pinned.len();
+        Some((pinned.join("\n\n"), count))
+    }
+}
+
 pub fn push_recent_dictation_entry(
     entries: &mut VecDeque<RecentDictation>,
     id: u64,
@@ -830,6 +844,46 @@ fn reset_stats(state: State<'_, AppState>) -> Result<stats::DictationStats, Stri
     state.session_recording_ms.store(0, Ordering::SeqCst);
     log_diagnostic("stats_reset");
     Ok(fresh)
+}
+
+#[tauri::command]
+fn get_hotkey_health(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    Ok(config::check_hotkey_health(&cfg))
+}
+
+#[tauri::command]
+fn play_sound_cue_preview(kind: String) -> Result<(), String> {
+    let cue = match kind.trim().to_ascii_lowercase().as_str() {
+        "start" => audio::AudioCue::Start,
+        "stop" => audio::AudioCue::Stop,
+        "cancel" => audio::AudioCue::Cancel,
+        "success" => audio::AudioCue::Success,
+        other => {
+            return Err(format!(
+                "Invalid cue kind '{other}'; expected 'start', 'stop', 'cancel', or 'success'."
+            ))
+        }
+    };
+    audio::play_audio_cue(cue);
+    Ok(())
+}
+
+#[tauri::command]
+fn copy_pinned_dictations(state: State<'_, AppState>) -> Result<usize, String> {
+    let guard = state
+        .recent_dictations
+        .lock()
+        .map_err(|_| "Recent dictations lock poisoned".to_string())?;
+    let Some((joined, count)) = format_pinned_dictations(&guard) else {
+        return Err("No pinned dictations to copy.".to_string());
+    };
+    drop(guard);
+    clipboard::write_clipboard_text(&joined).map_err(|e| e.to_string())?;
+    Ok(count)
 }
 
 #[tauri::command]
@@ -3468,6 +3522,9 @@ pub fn run() {
             get_recent_dictations,
             clear_recent_dictations,
             toggle_pin_recent_dictation,
+            copy_pinned_dictations,
+            play_sound_cue_preview,
+            get_hotkey_health,
             repaste_last_dictation,
             get_stats,
             get_session_stats,
@@ -3821,6 +3878,42 @@ mod tests {
 
         retain_pinned_or_clear(&mut entries, true);
         assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn format_pinned_dictations_joins_only_pinned_entries() {
+        let mut entries = VecDeque::new();
+        assert_eq!(format_pinned_dictations(&entries), None);
+
+        entries.push_back(RecentDictation {
+            id: 1,
+            text: "first pinned".to_string(),
+            engine: "local".to_string(),
+            smart_mode: "general".to_string(),
+            timestamp_ms: 1,
+            pinned: true,
+        });
+        entries.push_back(RecentDictation {
+            id: 2,
+            text: "not pinned".to_string(),
+            engine: "local".to_string(),
+            smart_mode: "general".to_string(),
+            timestamp_ms: 2,
+            pinned: false,
+        });
+        entries.push_back(RecentDictation {
+            id: 3,
+            text: "second pinned".to_string(),
+            engine: "local".to_string(),
+            smart_mode: "general".to_string(),
+            timestamp_ms: 3,
+            pinned: true,
+        });
+
+        assert_eq!(
+            format_pinned_dictations(&entries),
+            Some(("first pinned\n\nsecond pinned".to_string(), 2))
+        );
     }
 
     #[test]

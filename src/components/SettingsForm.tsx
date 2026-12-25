@@ -7,6 +7,7 @@ import {
   cancelRecording,
   checkForUpdates,
   clearRecentDictations,
+  copyPinnedDictations,
   copyTextToClipboard,
   exportDiagnosticsSummary,
   downloadLocalWhisperModel,
@@ -15,6 +16,7 @@ import {
   getAutostartStatus,
   getDiagnosticsSnapshot,
   getHotkeysPaused,
+  getHotkeyHealth,
   getLastDictationMetrics,
   getLocalWhisperStatus,
   getRecentDictations,
@@ -31,6 +33,7 @@ import {
   onHotkeysPausedChanged,
   onLocalWhisperDownloadProgress,
   onLocalWhisperProgress,
+  playSoundCuePreview,
   repasteLastDictation,
   undoLastDictation,
   resetDockPosition,
@@ -272,6 +275,8 @@ export function SettingsForm({
   const [stats, setStats] = useState<DictationStats | null>(null);
   const [sessionStats, setSessionStats] = useState<SessionStats | null>(null);
   const [recentSearch, setRecentSearch] = useState("");
+  const [copiedPinnedCount, setCopiedPinnedCount] = useState<number | null>(null);
+  const [hotkeyHealth, setHotkeyHealth] = useState<string[]>([]);
   const [wavPath, setWavPath] = useState("");
   const [wavBusy, setWavBusy] = useState(false);
   const [wavError, setWavError] = useState<string | null>(null);
@@ -414,6 +419,11 @@ export function SettingsForm({
       void hasLastAudio()
         .then((has) => {
           if (!disposed) setHasBufferedAudio(has);
+        })
+        .catch(() => {});
+      void getHotkeyHealth()
+        .then((issues) => {
+          if (!disposed) setHotkeyHealth(issues);
         })
         .catch(() => {});
     };
@@ -1650,6 +1660,26 @@ export function SettingsForm({
             </p>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 sm:col-span-3">
+            <span className="text-[10px] font-medium text-zinc-400">
+              Hotkey Health:
+            </span>
+            {hotkeyHealth.length === 0 ? (
+              <span className="rounded border border-emerald-700/50 bg-emerald-950/40 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                All hotkeys valid
+              </span>
+            ) : (
+              hotkeyHealth.map((msg, idx) => (
+                <span
+                  key={idx}
+                  className="rounded border border-amber-700/60 bg-amber-950/40 px-2 py-0.5 text-[11px] text-amber-200"
+                >
+                  {msg}
+                </span>
+              ))
+            )}
+          </div>
+
           <div className="space-y-1">
             <label
               htmlFor="max-seconds"
@@ -1873,18 +1903,30 @@ export function SettingsForm({
                 Subtle chimes on start, stop, cancel, and paste.
               </p>
             </div>
-            <input
-              type="checkbox"
-              aria-label="Sound Cues"
-              checked={draft.sound_cues_enabled}
-              onChange={(e) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  sound_cues_enabled: e.target.checked,
-                }))
-              }
-              className="h-4 w-4 accent-emerald-500"
-            />
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                disabled={!tauriAvailable}
+                onClick={() => {
+                  void playSoundCuePreview("success").catch(() => {});
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-45"
+              >
+                Test Cue
+              </button>
+              <input
+                type="checkbox"
+                aria-label="Sound Cues"
+                checked={draft.sound_cues_enabled}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    sound_cues_enabled: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 accent-emerald-500"
+              />
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2">
@@ -3214,6 +3256,31 @@ export function SettingsForm({
               </button>
               <button
                 type="button"
+                disabled={
+                  !tauriAvailable ||
+                  !recentDictations.some((entry) => entry.pinned)
+                }
+                onClick={() => {
+                  void copyPinnedDictations()
+                    .then((count) => {
+                      setCopiedPinnedCount(count);
+                      setRecentStatus(`Copied ${count} pinned dictation(s).`);
+                      window.setTimeout(() => setCopiedPinnedCount(null), 1800);
+                    })
+                    .catch((err) =>
+                      setRecentStatus(
+                        err instanceof Error ? err.message : String(err),
+                      ),
+                    );
+                }}
+                className="rounded border border-amber-600/60 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-950/50 disabled:opacity-45"
+              >
+                {copiedPinnedCount !== null
+                  ? `Copied ${copiedPinnedCount} ✓`
+                  : "Copy Pinned"}
+              </button>
+              <button
+                type="button"
                 disabled={!tauriAvailable || recentDictations.length === 0}
                 onClick={() => {
                   void repasteLastDictation()
@@ -3251,13 +3318,26 @@ export function SettingsForm({
             </div>
           </div>
 
-          <input
-            type="text"
-            value={recentSearch}
-            onChange={(e) => setRecentSearch(e.target.value)}
-            placeholder="Filter recent dictations…"
-            className="w-full rounded border border-zinc-800 bg-zinc-900/70 px-2.5 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
-          />
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={recentSearch}
+              onChange={(e) => setRecentSearch(e.target.value)}
+              placeholder="Search history…"
+              aria-label="Search history"
+              className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900/70 px-2.5 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+            />
+            {recentSearch && (
+              <button
+                type="button"
+                aria-label="Clear history search"
+                onClick={() => setRecentSearch("")}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-100"
+              >
+                ×
+              </button>
+            )}
+          </div>
 
           {recentStatus && (
             <p className="text-[10px] text-zinc-400">{recentStatus}</p>

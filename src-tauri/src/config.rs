@@ -647,6 +647,45 @@ pub fn load_latest_config_backup(config_path: &Path) -> Result<AppConfig, String
     import_safe_config_json(&contents, &AppConfig::default())
 }
 
+/// Checks all 5 configured hotkey fields for blank required entries, invalid syntax,
+/// and duplicate bindings. Returns an empty `Vec` when all hotkeys are healthy.
+pub fn check_hotkey_health(cfg: &AppConfig) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let fields = [
+        ("Dictation", cfg.hotkey.as_str(), true),
+        ("Edit Mode", cfg.edit_mode_hotkey.as_str(), true),
+        ("Toggle Pill", cfg.toggle_dock_hotkey.as_str(), false),
+        ("Pause / Resume", cfg.pause_hotkey.as_str(), false),
+        ("Quick-Undo", cfg.undo_hotkey.as_str(), false),
+    ];
+
+    let mut seen: Vec<(u32, &str, String)> = Vec::new();
+    for (label, raw, required) in fields {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            if required {
+                warnings.push(format!("{label} hotkey is empty."));
+            }
+            continue;
+        }
+        match crate::hotkey::parse_hotkey(trimmed) {
+            Ok(hk) => {
+                if let Some((_, existing_label, _)) = seen.iter().find(|(id, _, _)| *id == hk.id()) {
+                    warnings.push(format!(
+                        "{label} hotkey '{trimmed}' conflicts with {existing_label}."
+                    ));
+                } else {
+                    seen.push((hk.id(), label, trimmed.to_string()));
+                }
+            }
+            Err(_) => {
+                warnings.push(format!("{label} hotkey '{trimmed}' is invalid."));
+            }
+        }
+    }
+    warnings
+}
+
 /// Validates and persists `config.json` to an explicit path.
 pub fn save_config_at(path: &Path, cfg: &AppConfig) -> Result<()> {
     let mut normalized = cfg.clone();
@@ -1088,6 +1127,28 @@ mod tests {
         assert!(!config_backup_path(&cfg_path, 4).exists());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn check_hotkey_health_detects_healthy_duplicates_and_invalid() {
+        let healthy = AppConfig::default();
+        assert!(check_hotkey_health(&healthy).is_empty());
+
+        let mut dup = AppConfig::default();
+        dup.pause_hotkey = dup.hotkey.clone();
+        dup.undo_hotkey = dup.edit_mode_hotkey.clone();
+        let dup_warnings = check_hotkey_health(&dup);
+        assert_eq!(dup_warnings.len(), 2);
+        assert!(dup_warnings[0].contains("conflicts with Dictation"));
+        assert!(dup_warnings[1].contains("conflicts with Edit Mode"));
+
+        let mut bad = AppConfig::default();
+        bad.toggle_dock_hotkey = "NotAHotkey".to_string();
+        bad.hotkey = "   ".to_string();
+        let bad_warnings = check_hotkey_health(&bad);
+        assert_eq!(bad_warnings.len(), 2);
+        assert!(bad_warnings[0].contains("is empty"));
+        assert!(bad_warnings[1].contains("is invalid"));
     }
 
     #[test]

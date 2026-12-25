@@ -414,6 +414,20 @@ export async function togglePinRecentDictation(
   return invoke<RecentDictation[]>("toggle_pin_recent_dictation", { id });
 }
 
+export async function copyPinnedDictations(): Promise<number> {
+  return invoke<number>("copy_pinned_dictations");
+}
+
+export async function playSoundCuePreview(
+  kind: "start" | "stop" | "cancel" | "success",
+): Promise<void> {
+  return invoke<void>("play_sound_cue_preview", { kind });
+}
+
+export async function getHotkeyHealth(): Promise<string[]> {
+  return invoke<string[]>("get_hotkey_health");
+}
+
 export async function getStats(): Promise<DictationStats> {
   return invoke<DictationStats>("get_stats");
 }

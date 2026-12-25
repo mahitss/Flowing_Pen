@@ -388,6 +388,104 @@ fn position_pill_bottom_center(app: &AppHandle) {
     }
 }
 
+const DOCK_SNAP_THRESHOLD_PX: i32 = 24;
+const DOCK_EDGE_MARGIN_PX: i32 = 12;
+
+fn snap_dock_position(
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    bounds: (i32, i32, i32, i32),
+    threshold: i32,
+) -> (i32, i32) {
+    let (left, top, right, bottom) = bounds;
+    let margin = DOCK_EDGE_MARGIN_PX;
+
+    let min_x = left + margin;
+    let max_x = (right - width - margin).max(min_x);
+    let center_x = left + ((right - left - width) / 2);
+
+    let min_y = top + margin;
+    let max_y = (bottom - height - margin).max(min_y);
+
+    let mut sx = x.clamp(left, (right - width).max(left));
+    let mut sy = y.clamp(top, (bottom - height).max(top));
+
+    if (sx - center_x).abs() <= threshold {
+        sx = center_x;
+    } else if (sx - min_x).abs() <= threshold {
+        sx = min_x;
+    } else if (sx - max_x).abs() <= threshold {
+        sx = max_x;
+    }
+
+    if (sy - min_y).abs() <= threshold {
+        sy = min_y;
+    } else if (sy - max_y).abs() <= threshold {
+        sy = max_y;
+    }
+
+    (sx, sy)
+}
+
+fn is_rect_covering_bounds(
+    rect: (i32, i32, i32, i32),
+    monitor_bounds: &[(i32, i32, i32, i32)],
+) -> bool {
+    let (rl, rt, rr, rb) = rect;
+    monitor_bounds.iter().any(|&(ml, mt, mr, mb)| {
+        rl <= ml + 1 && rt <= mt + 1 && rr >= mr - 1 && rb >= mb - 1
+    })
+}
+
+#[cfg(windows)]
+fn is_foreground_window_fullscreen(monitor_bounds: &[(i32, i32, i32, i32)]) -> bool {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowRect,
+        GetWindowThreadProcessId,
+    };
+
+    if monitor_bounds.is_empty() {
+        return false;
+    }
+
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return false;
+        }
+        if hwnd == GetDesktopWindow() || hwnd == GetShellWindow() {
+            return false;
+        }
+        let mut fg_pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut fg_pid);
+        if fg_pid == GetCurrentProcessId() {
+            return false;
+        }
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetWindowRect(hwnd, &mut rect) == 0 {
+            return false;
+        }
+        is_rect_covering_bounds(
+            (rect.left, rect.top, rect.right, rect.bottom),
+            monitor_bounds,
+        )
+    }
+}
+
+#[cfg(not(windows))]
+fn is_foreground_window_fullscreen(_monitor_bounds: &[(i32, i32, i32, i32)]) -> bool {
+    false
+}
+
 fn is_point_visible_on_bounds(
     x: i32,
     y: i32,
@@ -1404,23 +1502,62 @@ fn move_dock_window(app: AppHandle, x: i32, y: i32) {
 }
 
 #[tauri::command]
-fn set_dock_position(app: AppHandle, x: i32, y: i32) -> Result<(), String> {
-    if let Some(dock) = app.get_webview_window("dock") {
-        let _ = dock.set_position(PhysicalPosition::new(x, y));
-    }
+fn set_dock_position(app: AppHandle, x: i32, y: i32) -> Result<(i32, i32), String> {
+    let (snapped_x, snapped_y) = if let Some(dock) = app.get_webview_window("dock") {
+        let dock_size = dock.outer_size().unwrap_or(tauri::PhysicalSize {
+            width: 76,
+            height: 32,
+        });
+        let cx = x.saturating_add(dock_size.width as i32 / 2);
+        let cy = y.saturating_add(dock_size.height as i32 / 2);
+        let active_bounds = dock
+            .available_monitors()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|m| {
+                let bx = m.position().x;
+                let by = m.position().y;
+                (bx, by, bx + m.size().width as i32, by + m.size().height as i32)
+            })
+            .find(|&(l, t, r, b)| cx >= l && cx < r && cy >= t && cy < b)
+            .or_else(|| {
+                dock.primary_monitor().ok().flatten().map(|m| {
+                    let bx = m.position().x;
+                    let by = m.position().y;
+                    (bx, by, bx + m.size().width as i32, by + m.size().height as i32)
+                })
+            });
+
+        let (sx, sy) = match active_bounds {
+            Some(bounds) => snap_dock_position(
+                x,
+                y,
+                dock_size.width as i32,
+                dock_size.height as i32,
+                bounds,
+                DOCK_SNAP_THRESHOLD_PX,
+            ),
+            None => (x, y),
+        };
+        let _ = dock.set_position(PhysicalPosition::new(sx, sy));
+        (sx, sy)
+    } else {
+        (x, y)
+    };
+
     let updated = {
         let app_state = app.state::<AppState>();
         let mut guard = app_state
             .config
             .lock()
             .map_err(|_| "Config state lock poisoned".to_string())?;
-        guard.dock_pill_x = Some(x);
-        guard.dock_pill_y = Some(y);
+        guard.dock_pill_x = Some(snapped_x);
+        guard.dock_pill_y = Some(snapped_y);
         guard.clone()
     };
     config::save_config(&updated).map_err(|e| e.to_string())?;
     let _ = app.emit("config-updated", &updated);
-    Ok(())
+    Ok((snapped_x, snapped_y))
 }
 
 #[tauri::command]
@@ -2759,6 +2896,72 @@ pub fn run() {
 
             sync_dock_visibility(app.handle(), initial_dock_enabled);
 
+            {
+                let fs_handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let mut hidden_for_fullscreen = false;
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_millis(1200));
+                        let (dock_enabled, auto_hide, is_busy) = {
+                            let st = fs_handle.state::<AppState>();
+                            let cfg_pair = st
+                                .config
+                                .lock()
+                                .ok()
+                                .map(|c| {
+                                    (
+                                        c.always_show_dock_pill || c.dock_pill_enabled,
+                                        c.auto_hide_fullscreen,
+                                    )
+                                })
+                                .unwrap_or((false, false));
+                            let busy = !matches!(
+                                st.pipeline_state.lock().map(|g| *g).ok(),
+                                Some(PipelineState::Idle)
+                            );
+                            (cfg_pair.0, cfg_pair.1, busy)
+                        };
+
+                        if !dock_enabled || !auto_hide {
+                            if hidden_for_fullscreen {
+                                hidden_for_fullscreen = false;
+                                if dock_enabled {
+                                    sync_dock_visibility(&fs_handle, true);
+                                }
+                            }
+                            continue;
+                        }
+
+                        if is_busy {
+                            continue;
+                        }
+
+                        let Some(dock) = fs_handle.get_webview_window("dock") else {
+                            continue;
+                        };
+                        let bounds: Vec<(i32, i32, i32, i32)> = dock
+                            .available_monitors()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|m| {
+                                let bx = m.position().x;
+                                let by = m.position().y;
+                                (bx, by, bx + m.size().width as i32, by + m.size().height as i32)
+                            })
+                            .collect();
+
+                        let fullscreen = is_foreground_window_fullscreen(&bounds);
+                        if fullscreen && !hidden_for_fullscreen {
+                            hidden_for_fullscreen = true;
+                            let _ = dock.hide();
+                        } else if !fullscreen && hidden_for_fullscreen {
+                            hidden_for_fullscreen = false;
+                            sync_dock_visibility(&fs_handle, true);
+                        }
+                    }
+                });
+            }
+
             if initial_whisper_auto {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
@@ -3055,6 +3258,31 @@ mod tests {
         assert!(!is_point_visible_on_bounds(4200, 500, 76, 32, &monitors));
         assert!(!is_point_visible_on_bounds(-500, 200, 76, 32, &monitors));
         assert!(!is_point_visible_on_bounds(100, 100, 76, 32, &[]));
+    }
+
+    #[test]
+    fn snap_dock_position_snaps_edges_center_and_leaves_free() {
+        let bounds = (0, 0, 1920, 1080);
+        // Horizontal center (922) + bottom margin (1036)
+        assert_eq!(snap_dock_position(935, 1020, 76, 32, bounds, 24), (922, 1036));
+        // Left edge + top edge
+        assert_eq!(snap_dock_position(20, 18, 76, 32, bounds, 24), (12, 12));
+        // Right edge (1920 - 76 - 12 = 1832)
+        assert_eq!(snap_dock_position(1820, 400, 76, 32, bounds, 24), (1832, 400));
+        // Free placement untouched
+        assert_eq!(snap_dock_position(450, 520, 76, 32, bounds, 24), (450, 520));
+    }
+
+    #[test]
+    fn rect_covering_bounds_distinguishes_fullscreen_from_maximized() {
+        let monitors = vec![(0, 0, 1920, 1080)];
+        // Exact fullscreen & borderless 1px tolerance
+        assert!(is_rect_covering_bounds((0, 0, 1920, 1080), &monitors));
+        assert!(is_rect_covering_bounds((-1, -1, 1921, 1081), &monitors));
+        // Maximized window stopping above taskbar
+        assert!(!is_rect_covering_bounds((0, 0, 1920, 1032), &monitors));
+        // Normal window
+        assert!(!is_rect_covering_bounds((100, 100, 900, 700), &monitors));
     }
 
     #[test]

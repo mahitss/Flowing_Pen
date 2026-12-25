@@ -203,6 +203,7 @@ export function SettingsForm({
     duck_audio_while_recording: config.duck_audio_while_recording ?? false,
     dock_pill_enabled: config.dock_pill_enabled ?? false,
     always_show_dock_pill: config.always_show_dock_pill ?? true,
+    auto_hide_fullscreen: config.auto_hide_fullscreen ?? true,
     dock_pill_x: config.dock_pill_x ?? null,
     dock_pill_y: config.dock_pill_y ?? null,
     input_device_name: config.input_device_name ?? null,
@@ -1768,6 +1769,29 @@ export function SettingsForm({
                 className="h-4 w-4 accent-emerald-500"
               />
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                Auto-Hide in Fullscreen
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Hides the floating pill over fullscreen games, videos, and presentations.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Auto-Hide in Fullscreen"
+              checked={draft.auto_hide_fullscreen}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  auto_hide_fullscreen: e.target.checked,
+                }))
+              }
+              className="h-4 w-4 accent-emerald-500"
+            />
           </div>
 
           <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">

@@ -166,6 +166,7 @@ export interface AppConfig {
   duck_audio_while_recording: boolean;
   dock_pill_enabled: boolean;
   always_show_dock_pill: boolean;
+  auto_hide_fullscreen: boolean;
   dock_pill_x: number | null;
   dock_pill_y: number | null;
   input_device_name: string | null;
@@ -242,6 +243,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   duck_audio_while_recording: false,
   dock_pill_enabled: false,
   always_show_dock_pill: true,
+  auto_hide_fullscreen: true,
   dock_pill_x: null,
   dock_pill_y: null,
   input_device_name: null,

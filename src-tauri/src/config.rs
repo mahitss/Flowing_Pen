@@ -158,6 +158,8 @@ pub struct AppConfig {
     pub dock_pill_enabled: bool,
     #[serde(default = "default_true")]
     pub always_show_dock_pill: bool,
+    #[serde(default = "default_true")]
+    pub auto_hide_fullscreen: bool,
     #[serde(default)]
     pub dock_pill_x: Option<i32>,
     #[serde(default)]
@@ -222,6 +224,7 @@ impl Default for AppConfig {
             duck_audio_while_recording: false,
             dock_pill_enabled: false,
             always_show_dock_pill: true,
+            auto_hide_fullscreen: true,
             dock_pill_x: None,
             dock_pill_y: None,
             input_device_name: None,
@@ -530,6 +533,7 @@ mod tests {
         assert!(!created.duck_audio_while_recording);
         assert!(!created.dock_pill_enabled);
         assert!(created.always_show_dock_pill);
+        assert!(created.auto_hide_fullscreen);
         assert!(created.app_rules.is_empty());
         assert!(created.project_dictionaries.is_empty());
         assert_eq!(created.active_project_dictionary, None);
@@ -565,6 +569,7 @@ mod tests {
         updated.duck_audio_while_recording = true;
         updated.dock_pill_enabled = true;
         updated.always_show_dock_pill = false;
+        updated.auto_hide_fullscreen = false;
         updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
         updated.project_dictionaries = vec![ProjectDictionary {
@@ -624,6 +629,7 @@ mod tests {
         assert!(reloaded.duck_audio_while_recording);
         assert!(reloaded.dock_pill_enabled);
         assert!(!reloaded.always_show_dock_pill);
+        assert!(!reloaded.auto_hide_fullscreen);
         assert_eq!(reloaded.app_rules.len(), 2);
         assert_eq!(reloaded.app_rules[0].exe_name, "Code.exe");
         assert_eq!(reloaded.app_rules[0].paste_mode, "shift_insert");
@@ -687,6 +693,7 @@ mod tests {
         assert!(!legacy.duck_audio_while_recording);
         assert!(!legacy.dock_pill_enabled);
         assert!(legacy.always_show_dock_pill);
+        assert!(legacy.auto_hide_fullscreen);
         assert!(legacy.app_rules.is_empty());
         assert!(legacy.project_dictionaries.is_empty());
         assert_eq!(legacy.active_project_dictionary, None);

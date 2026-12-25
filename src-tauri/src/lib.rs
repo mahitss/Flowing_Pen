@@ -176,6 +176,41 @@ pub fn format_pinned_dictations(entries: &VecDeque<RecentDictation>) -> Option<(
     }
 }
 
+/// Formats recent dictation entries as Markdown (`as_markdown = true`) or plain text.
+pub fn format_history_export(entries: &VecDeque<RecentDictation>, as_markdown: bool) -> String {
+    if entries.is_empty() {
+        return String::new();
+    }
+    if as_markdown {
+        let body = entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let pin_tag = if e.pinned { "[Pinned] " } else { "" };
+                format!(
+                    "### {}. {}{} · {}\n\n{}",
+                    i + 1,
+                    pin_tag,
+                    e.smart_mode,
+                    e.engine,
+                    e.text
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n---\n\n");
+        format!("## Flowing Pen — Recent Dictations\n\n{body}")
+    } else {
+        entries
+            .iter()
+            .map(|e| {
+                let pin_tag = if e.pinned { "[PINNED] " } else { "" };
+                format!("{pin_tag}[{} | {}]\n{}", e.smart_mode, e.engine, e.text)
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n---\n\n")
+    }
+}
+
 pub fn push_recent_dictation_entry(
     entries: &mut VecDeque<RecentDictation>,
     id: u64,
@@ -870,6 +905,31 @@ fn play_sound_cue_preview(kind: String) -> Result<(), String> {
     };
     audio::play_audio_cue(cue);
     Ok(())
+}
+
+#[tauri::command]
+fn copy_history_export(format: String, state: State<'_, AppState>) -> Result<usize, String> {
+    let as_markdown = match format.trim().to_ascii_lowercase().as_str() {
+        "md" | "markdown" => true,
+        "txt" | "text" => false,
+        other => {
+            return Err(format!(
+                "Invalid export format '{other}'; expected 'md' or 'txt'."
+            ))
+        }
+    };
+    let guard = state
+        .recent_dictations
+        .lock()
+        .map_err(|_| "Recent dictations lock poisoned".to_string())?;
+    let count = guard.len();
+    if count == 0 {
+        return Err("No recent dictations to export.".to_string());
+    }
+    let formatted = format_history_export(&guard, as_markdown);
+    drop(guard);
+    clipboard::write_clipboard_text(&formatted).map_err(|e| e.to_string())?;
+    Ok(count)
 }
 
 #[tauri::command]
@@ -3523,6 +3583,7 @@ pub fn run() {
             clear_recent_dictations,
             toggle_pin_recent_dictation,
             copy_pinned_dictations,
+            copy_history_export,
             play_sound_cue_preview,
             get_hotkey_health,
             repaste_last_dictation,
@@ -3914,6 +3975,42 @@ mod tests {
             format_pinned_dictations(&entries),
             Some(("first pinned\n\nsecond pinned".to_string(), 2))
         );
+    }
+
+    #[test]
+    fn format_history_export_handles_empty_markdown_and_plain_text() {
+        let mut entries = VecDeque::new();
+        assert_eq!(format_history_export(&entries, true), "");
+        assert_eq!(format_history_export(&entries, false), "");
+
+        entries.push_back(RecentDictation {
+            id: 1,
+            text: "Shipped v2.6.0".to_string(),
+            engine: "local".to_string(),
+            smart_mode: "code_terminal".to_string(),
+            timestamp_ms: 1,
+            pinned: true,
+        });
+        entries.push_back(RecentDictation {
+            id: 2,
+            text: "Hello team".to_string(),
+            engine: "groq".to_string(),
+            smart_mode: "chat".to_string(),
+            timestamp_ms: 2,
+            pinned: false,
+        });
+
+        let md = format_history_export(&entries, true);
+        assert!(md.starts_with("## Flowing Pen — Recent Dictations"));
+        assert!(md.contains("### 1. [Pinned] code_terminal · local"));
+        assert!(md.contains("Shipped v2.6.0"));
+        assert!(md.contains("### 2. chat · groq"));
+        assert!(md.contains("\n\n---\n\n"));
+
+        let txt = format_history_export(&entries, false);
+        assert!(txt.contains("[PINNED] [code_terminal | local]\nShipped v2.6.0"));
+        assert!(txt.contains("[chat | groq]\nHello team"));
+        assert!(!txt.contains("## "));
     }
 
     #[test]

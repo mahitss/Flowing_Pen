@@ -7,6 +7,7 @@ import {
   cancelRecording,
   checkForUpdates,
   clearRecentDictations,
+  copyHistoryExport,
   copyPinnedDictations,
   copyTextToClipboard,
   exportDiagnosticsSummary,
@@ -276,6 +277,7 @@ export function SettingsForm({
   const [sessionStats, setSessionStats] = useState<SessionStats | null>(null);
   const [recentSearch, setRecentSearch] = useState("");
   const [copiedPinnedCount, setCopiedPinnedCount] = useState<number | null>(null);
+  const [copiedExportMd, setCopiedExportMd] = useState(false);
   const [hotkeyHealth, setHotkeyHealth] = useState<string[]>([]);
   const [wavPath, setWavPath] = useState("");
   const [wavBusy, setWavBusy] = useState(false);
@@ -1680,6 +1682,38 @@ export function SettingsForm({
             )}
           </div>
 
+          <div className="space-y-1.5 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-medium text-zinc-400">
+                Active Shortcuts
+              </span>
+              <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                {draft.hotkey_mode === "push_to_talk" ? "Push-to-Talk" : "Toggle"}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 text-[10px] sm:grid-cols-5">
+              {(
+                [
+                  ["Dictate", draft.hotkey],
+                  ["Edit Mode", draft.edit_mode_hotkey],
+                  ["Toggle Dock", draft.toggle_dock_hotkey],
+                  ["Pause / Resume", draft.pause_hotkey],
+                  ["Quick-Undo", draft.undo_hotkey],
+                ] as const
+              ).map(([label, binding]) => (
+                <div
+                  key={label}
+                  className="rounded border border-zinc-800/80 bg-zinc-900/60 px-2 py-1"
+                >
+                  <p className="text-zinc-500">{label}</p>
+                  <p className="truncate font-mono text-zinc-200">
+                    {binding.trim() || "Unset"}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
           <div className="space-y-1">
             <label
               htmlFor="max-seconds"
@@ -1831,6 +1865,7 @@ export function SettingsForm({
               </label>
               <button
                 type="button"
+                title="Re-scan connected microphones"
                 disabled={!tauriAvailable}
                 onClick={() => {
                   void listInputDevices()
@@ -3278,6 +3313,26 @@ export function SettingsForm({
                 {copiedPinnedCount !== null
                   ? `Copied ${copiedPinnedCount} ✓`
                   : "Copy Pinned"}
+              </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable || recentDictations.length === 0}
+                onClick={() => {
+                  void copyHistoryExport("md")
+                    .then((count) => {
+                      setCopiedExportMd(true);
+                      setRecentStatus(`Copied ${count} dictation(s) as Markdown.`);
+                      window.setTimeout(() => setCopiedExportMd(false), 1800);
+                    })
+                    .catch((err) =>
+                      setRecentStatus(
+                        err instanceof Error ? err.message : String(err),
+                      ),
+                    );
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                {copiedExportMd ? "Copied ✓" : "Export MD"}
               </button>
               <button
                 type="button"

@@ -418,6 +418,10 @@ export async function copyPinnedDictations(): Promise<number> {
   return invoke<number>("copy_pinned_dictations");
 }
 
+export async function copyHistoryExport(format: "md" | "txt"): Promise<number> {
+  return invoke<number>("copy_history_export", { format });
+}
+
 export async function playSoundCuePreview(
   kind: "start" | "stop" | "cancel" | "success",
 ): Promise<void> {

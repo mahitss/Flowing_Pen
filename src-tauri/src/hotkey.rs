@@ -10,6 +10,7 @@ struct HotkeyIds {
     dictate_id: Option<u32>,
     edit_mode_id: Option<u32>,
     toggle_dock_id: Option<u32>,
+    pause_id: Option<u32>,
     cancel_id: Option<u32>,
 }
 
@@ -18,6 +19,7 @@ struct HotkeyStateOnMainThread {
     dictate: Option<HotKey>,
     edit_mode: Option<HotKey>,
     toggle_dock: Option<HotKey>,
+    pause: Option<HotKey>,
     cancel: Option<HotKey>,
     ids: Arc<Mutex<HotkeyIds>>,
 }
@@ -63,21 +65,25 @@ pub fn parse_hotkey(hotkey_str: &str) -> Result<HotKey> {
         .with_context(|| format!("Invalid global hotkey expression: '{trimmed}'"))
 }
 
-/// Registers the dictation toggle hotkey, Edit Mode hotkey, and optional Dock toggle hotkey
-/// on the calling (main/UI) thread and spawns a single listener thread matching active hotkey IDs.
-pub fn register_hotkeys<FD, FE, FT, FC>(
+/// Registers the dictation toggle hotkey, Edit Mode hotkey, optional Toggle Dock hotkey,
+/// and optional Pause/Resume hotkey on the calling (main/UI) thread.
+#[allow(clippy::too_many_arguments)]
+pub fn register_hotkeys<FD, FE, FT, FP, FC>(
     dictate_str: &str,
     edit_mode_str: &str,
     toggle_dock_str: &str,
+    pause_str: &str,
     on_dictate: FD,
     on_edit_mode: FE,
     on_toggle_dock: FT,
+    on_pause: FP,
     on_cancel: FC,
 ) -> Result<()>
 where
     FD: Fn(HotKeyState) + Send + Sync + 'static,
     FE: Fn(HotKeyState) + Send + Sync + 'static,
     FT: Fn() + Send + Sync + 'static,
+    FP: Fn() + Send + Sync + 'static,
     FC: Fn() + Send + Sync + 'static,
 {
     let dictate_hk = parse_hotkey(dictate_str)?;
@@ -91,6 +97,18 @@ where
         let hk = parse_hotkey(toggle_dock_str)?;
         if hk.id() == dictate_hk.id() || hk.id() == edit_hk.id() {
             bail!("Toggle Dock hotkey must differ from dictation and Edit Mode shortcuts");
+        }
+        Some(hk)
+    };
+    let pause_hk = if pause_str.trim().is_empty() {
+        None
+    } else {
+        let hk = parse_hotkey(pause_str)?;
+        if hk.id() == dictate_hk.id()
+            || hk.id() == edit_hk.id()
+            || toggle_dock_hk.map(|d| d.id()) == Some(hk.id())
+        {
+            bail!("Pause hotkey must differ from dictation, Edit Mode, and Toggle Dock shortcuts");
         }
         Some(hk)
     };
@@ -116,10 +134,23 @@ where
         }
     }
 
+    if let Some(p_hk) = pause_hk {
+        if let Err(err) = manager.register(p_hk) {
+            let _ = manager.unregister(dictate_hk);
+            let _ = manager.unregister(edit_hk);
+            if let Some(dock_hk) = toggle_dock_hk {
+                let _ = manager.unregister(dock_hk);
+            }
+            return Err(err)
+                .with_context(|| format!("Failed to register Pause hotkey '{pause_str}'"));
+        }
+    }
+
     let ids = Arc::new(Mutex::new(HotkeyIds {
         dictate_id: Some(dictate_hk.id()),
         edit_mode_id: Some(edit_hk.id()),
         toggle_dock_id: toggle_dock_hk.map(|hk| hk.id()),
+        pause_id: pause_hk.map(|hk| hk.id()),
         cancel_id: None,
     }));
     let ids_for_thread = Arc::clone(&ids);
@@ -130,6 +161,7 @@ where
             dictate: Some(dictate_hk),
             edit_mode: Some(edit_hk),
             toggle_dock: toggle_dock_hk,
+            pause: pause_hk,
             cancel: None,
             ids,
         });
@@ -141,21 +173,25 @@ where
             let receiver = GlobalHotKeyEvent::receiver();
             while let Ok(event) = receiver.recv() {
                 let state = event.state();
-                let (is_dictate, is_edit, is_toggle_dock, is_cancel) = match ids_for_thread.lock() {
-                    Ok(guard) => (
-                        guard.dictate_id == Some(event.id()),
-                        guard.edit_mode_id == Some(event.id()),
-                        guard.toggle_dock_id == Some(event.id()),
-                        guard.cancel_id == Some(event.id()),
-                    ),
-                    Err(_) => continue,
-                };
+                let (is_dictate, is_edit, is_toggle_dock, is_pause, is_cancel) =
+                    match ids_for_thread.lock() {
+                        Ok(guard) => (
+                            guard.dictate_id == Some(event.id()),
+                            guard.edit_mode_id == Some(event.id()),
+                            guard.toggle_dock_id == Some(event.id()),
+                            guard.pause_id == Some(event.id()),
+                            guard.cancel_id == Some(event.id()),
+                        ),
+                        Err(_) => continue,
+                    };
                 if is_dictate {
                     on_dictate(state);
                 } else if is_edit {
                     on_edit_mode(state);
                 } else if is_toggle_dock && state == HotKeyState::Pressed {
                     on_toggle_dock();
+                } else if is_pause && state == HotKeyState::Pressed {
+                    on_pause();
                 } else if is_cancel && state == HotKeyState::Pressed {
                     on_cancel();
                 }
@@ -207,14 +243,13 @@ pub fn unregister_cancel_hotkey() {
     });
 }
 
-/// Live-updates global hotkeys (including optional Toggle Dock hotkey) on the main thread.
-///
-/// If registering any new shortcut fails (invalid syntax, duplicate, or already
-/// taken by another app), the previous shortcuts are restored automatically.
+/// Live-updates global hotkeys (including optional Toggle Dock and Pause/Resume hotkeys)
+/// on the main thread. Rolls back all previous shortcuts on failure.
 pub fn reregister_hotkeys(
     dictate_str: &str,
     edit_mode_str: &str,
     toggle_dock_str: &str,
+    pause_str: &str,
 ) -> Result<()> {
     let new_dictate = parse_hotkey(dictate_str)?;
     let new_edit = parse_hotkey(edit_mode_str)?;
@@ -230,6 +265,18 @@ pub fn reregister_hotkeys(
         }
         Some(hk)
     };
+    let new_pause = if pause_str.trim().is_empty() {
+        None
+    } else {
+        let hk = parse_hotkey(pause_str)?;
+        if hk.id() == new_dictate.id()
+            || hk.id() == new_edit.id()
+            || new_toggle_dock.map(|d| d.id()) == Some(hk.id())
+        {
+            bail!("Pause hotkey must differ from dictation, Edit Mode, and Toggle Dock shortcuts");
+        }
+        Some(hk)
+    };
 
     HOTKEY_STATE.with(|slot| {
         let mut borrow = slot.borrow_mut();
@@ -240,10 +287,12 @@ pub fn reregister_hotkeys(
         let old_dictate = state.dictate;
         let old_edit = state.edit_mode;
         let old_toggle_dock = state.toggle_dock;
+        let old_pause = state.pause;
 
         if old_dictate == Some(new_dictate)
             && old_edit == Some(new_edit)
             && old_toggle_dock == new_toggle_dock
+            && old_pause == new_pause
         {
             return Ok(());
         }
@@ -256,6 +305,9 @@ pub fn reregister_hotkeys(
             let _ = state.manager.unregister(prev);
         }
         if let Some(prev) = old_toggle_dock {
+            let _ = state.manager.unregister(prev);
+        }
+        if let Some(prev) = old_pause {
             let _ = state.manager.unregister(prev);
         }
 
@@ -282,6 +334,21 @@ pub fn reregister_hotkeys(
                 } else {
                     Ok(())
                 }
+            })
+            .and_then(|()| {
+                if let Some(p_hk) = new_pause {
+                    state.manager.register(p_hk).map_err(|err| {
+                        let _ = state.manager.unregister(new_dictate);
+                        let _ = state.manager.unregister(new_edit);
+                        if let Some(dock_hk) = new_toggle_dock {
+                            let _ = state.manager.unregister(dock_hk);
+                        }
+                        anyhow::anyhow!(err)
+                            .context(format!("Failed to register Pause hotkey '{pause_str}'"))
+                    })
+                } else {
+                    Ok(())
+                }
             });
 
         if let Err(err) = reg_result {
@@ -295,16 +362,21 @@ pub fn reregister_hotkeys(
             if let Some(prev) = old_toggle_dock {
                 let _ = state.manager.register(prev);
             }
+            if let Some(prev) = old_pause {
+                let _ = state.manager.register(prev);
+            }
             return Err(err);
         }
 
         state.dictate = Some(new_dictate);
         state.edit_mode = Some(new_edit);
         state.toggle_dock = new_toggle_dock;
+        state.pause = new_pause;
         if let Ok(mut ids) = state.ids.lock() {
             ids.dictate_id = Some(new_dictate.id());
             ids.edit_mode_id = Some(new_edit.id());
             ids.toggle_dock_id = new_toggle_dock.map(|hk| hk.id());
+            ids.pause_id = new_pause.map(|hk| hk.id());
         }
         Ok(())
     })

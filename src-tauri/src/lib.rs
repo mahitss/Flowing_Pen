@@ -624,19 +624,23 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     hotkey::parse_hotkey(&new_config.hotkey).map_err(|e| e.to_string())?;
     hotkey::parse_hotkey(&new_config.edit_mode_hotkey).map_err(|e| e.to_string())?;
 
-    let (dictate_hk, edit_hk, toggle_dock_hk) = (
+    let (dictate_hk, edit_hk, toggle_dock_hk, pause_hk) = (
         new_config.hotkey.clone(),
         new_config.edit_mode_hotkey.clone(),
         new_config.toggle_dock_hotkey.trim().to_string(),
+        new_config.pause_hotkey.trim().to_string(),
     );
     if !toggle_dock_hk.is_empty() {
         hotkey::parse_hotkey(&toggle_dock_hk).map_err(|e| e.to_string())?;
+    }
+    if !pause_hk.is_empty() {
+        hotkey::parse_hotkey(&pause_hk).map_err(|e| e.to_string())?;
     }
     let (tx, rx) = mpsc::channel::<Result<(), String>>();
     let app_for_main = app.clone();
     app_for_main
         .run_on_main_thread(move || {
-            let res = hotkey::reregister_hotkeys(&dictate_hk, &edit_hk, &toggle_dock_hk)
+            let res = hotkey::reregister_hotkeys(&dictate_hk, &edit_hk, &toggle_dock_hk, &pause_hk)
                 .map_err(|e| e.to_string());
             let _ = tx.send(res);
         })
@@ -645,14 +649,20 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     match rx.recv() {
         Ok(Ok(())) => {
             log_diagnostic(&format!(
-                "hotkey_reregistered: dictate='{}' edit='{}' toggle_dock='{}'",
-                new_config.hotkey, new_config.edit_mode_hotkey, new_config.toggle_dock_hotkey
+                "hotkey_reregistered: dictate='{}' edit='{}' toggle_dock='{}' pause='{}'",
+                new_config.hotkey,
+                new_config.edit_mode_hotkey,
+                new_config.toggle_dock_hotkey,
+                new_config.pause_hotkey
             ));
         }
         Ok(Err(err)) => {
             log_diagnostic(&format!(
-                "hotkey_reregister_failed: dictate='{}' edit='{}' toggle_dock='{}' err={err} (previous hotkeys restored)",
-                new_config.hotkey, new_config.edit_mode_hotkey, new_config.toggle_dock_hotkey
+                "hotkey_reregister_failed: dictate='{}' edit='{}' toggle_dock='{}' pause='{}' err={err} (previous hotkeys restored)",
+                new_config.hotkey,
+                new_config.edit_mode_hotkey,
+                new_config.toggle_dock_hotkey,
+                new_config.pause_hotkey
             ));
             return Err(err);
         }
@@ -664,6 +674,7 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
         config::clamp_auto_stop_silence_ms(normalized.auto_stop_silence_ms);
     normalized.dock_idle_opacity = config::clamp_dock_idle_opacity(normalized.dock_idle_opacity);
     normalized.toggle_dock_hotkey = normalized.toggle_dock_hotkey.trim().to_string();
+    normalized.pause_hotkey = normalized.pause_hotkey.trim().to_string();
     if normalized.always_show_dock_pill || normalized.dock_pill_enabled {
         app.state::<AppState>()
             .dock_manually_hidden
@@ -1607,6 +1618,43 @@ fn set_dock_position(app: AppHandle, x: i32, y: i32) -> Result<(i32, i32), Strin
     Ok((snapped_x, snapped_y))
 }
 
+pub fn build_safe_diagnostics_markdown(cfg: &AppConfig, version: &str) -> String {
+    let pos_label = match (cfg.dock_pill_x, cfg.dock_pill_y) {
+        (Some(_), Some(_)) => "custom",
+        _ => "default (bottom-center)",
+    };
+    format!(
+        "### Flowing Pen Diagnostics\n\
+         - **Version:** v{version}\n\
+         - **Hotkey Mode:** `{}`\n\
+         - **Smart App Formatting:** `{}`\n\
+         - **Dock Pill:** always_show=`{}`, auto_hide_fullscreen=`{}`, idle_opacity=`{}%`, position=`{pos_label}`\n\
+         - **Smart App Count:** {}\n\
+         - **Snippets / Dictionary:** {} snippets, {} vocabulary terms, {} replacements",
+        cfg.hotkey_mode,
+        cfg.smart_app_formatting,
+        cfg.always_show_dock_pill,
+        cfg.auto_hide_fullscreen,
+        config::clamp_dock_idle_opacity(cfg.dock_idle_opacity),
+        cfg.smart_app_list.len(),
+        cfg.voice_snippets.len(),
+        cfg.custom_vocabulary.len(),
+        cfg.custom_replacements.len(),
+    )
+}
+
+#[tauri::command]
+fn copy_diagnostics_summary(state: State<'_, AppState>) -> Result<String, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    let markdown = build_safe_diagnostics_markdown(&cfg, env!("CARGO_PKG_VERSION"));
+    clipboard::write_clipboard_text(&markdown).map_err(|e| e.to_string())?;
+    Ok(markdown)
+}
+
 #[tauri::command]
 fn reset_dock_position(app: AppHandle) -> Result<(), String> {
     let updated = {
@@ -1623,6 +1671,30 @@ fn reset_dock_position(app: AppHandle) -> Result<(), String> {
     position_dock_bottom_center(&app);
     let _ = app.emit("config-updated", &updated);
     Ok(())
+}
+
+#[tauri::command]
+fn reset_dock_visuals(app: AppHandle) -> Result<AppConfig, String> {
+    let updated = {
+        let app_state = app.state::<AppState>();
+        let mut guard = app_state
+            .config
+            .lock()
+            .map_err(|_| "Config state lock poisoned".to_string())?;
+        guard.dock_pill_x = None;
+        guard.dock_pill_y = None;
+        guard.dock_idle_opacity = config::DEFAULT_DOCK_IDLE_OPACITY;
+        guard.auto_hide_fullscreen = true;
+        guard.always_show_dock_pill = true;
+        guard.clone()
+    };
+    app.state::<AppState>()
+        .dock_manually_hidden
+        .store(false, Ordering::SeqCst);
+    config::save_config(&updated).map_err(|e| e.to_string())?;
+    sync_dock_visibility(&app, true);
+    let _ = app.emit("config-updated", &updated);
+    Ok(updated)
 }
 
 fn copy_last_dictation_to_clipboard(app: &AppHandle) {
@@ -2917,6 +2989,7 @@ pub fn run() {
     let initial_hotkey = initial_config.hotkey.clone();
     let initial_edit_hotkey = initial_config.edit_mode_hotkey.clone();
     let initial_toggle_dock_hotkey = initial_config.toggle_dock_hotkey.trim().to_string();
+    let initial_pause_hotkey = initial_config.pause_hotkey.trim().to_string();
     let initial_dock_enabled =
         initial_config.always_show_dock_pill || initial_config.dock_pill_enabled;
     let initial_whisper_auto =
@@ -3084,24 +3157,33 @@ pub fn run() {
             let dictate_handle = app.handle().clone();
             let edit_handle = app.handle().clone();
             let dock_toggle_handle = app.handle().clone();
+            let pause_handle = app.handle().clone();
             let cancel_handle = app.handle().clone();
             match hotkey::register_hotkeys(
                 &initial_hotkey,
                 &initial_edit_hotkey,
                 &initial_toggle_dock_hotkey,
+                &initial_pause_hotkey,
                 move |key_state| handle_hotkey_event(dictate_handle.clone(), key_state),
                 move |key_state| handle_edit_mode_event(edit_handle.clone(), key_state),
                 move || toggle_dock_pill_visibility(&dock_toggle_handle),
+                move || {
+                    let current_paused = pause_handle
+                        .state::<AppState>()
+                        .hotkeys_paused
+                        .load(Ordering::SeqCst);
+                    set_hotkeys_paused(pause_handle.clone(), !current_paused);
+                },
                 move || cancel_recording_via_esc(&cancel_handle),
             ) {
                 Ok(()) => {
                     log_diagnostic(&format!(
-                        "hotkey_registered: dictate='{initial_hotkey}' edit='{initial_edit_hotkey}' toggle_dock='{initial_toggle_dock_hotkey}'"
+                        "hotkey_registered: dictate='{initial_hotkey}' edit='{initial_edit_hotkey}' toggle_dock='{initial_toggle_dock_hotkey}' pause='{initial_pause_hotkey}'"
                     ));
                 }
                 Err(err) => {
                     let msg = format!(
-                        "Hotkey registration failed (dictate='{initial_hotkey}', edit='{initial_edit_hotkey}', toggle_dock='{initial_toggle_dock_hotkey}'): {err}"
+                        "Hotkey registration failed (dictate='{initial_hotkey}', edit='{initial_edit_hotkey}', toggle_dock='{initial_toggle_dock_hotkey}', pause='{initial_pause_hotkey}'): {err}"
                     );
                     log_diagnostic(&format!("hotkey_registration_failed: {msg}"));
                     emit_pipeline_error(app.handle(), msg);
@@ -3151,6 +3233,8 @@ pub fn run() {
             move_dock_window,
             set_dock_position,
             reset_dock_position,
+            reset_dock_visuals,
+            copy_diagnostics_summary,
             show_dock_context_menu,
             toggle_recording,
             toggle_dictation_from_ui,
@@ -3382,6 +3466,31 @@ mod tests {
         assert!(!is_rect_covering_bounds((0, 0, 1920, 1032), &monitors));
         // Normal window
         assert!(!is_rect_covering_bounds((100, 100, 900, 700), &monitors));
+    }
+
+    #[test]
+    fn safe_diagnostics_markdown_includes_summary_and_omits_secrets() {
+        let mut cfg = AppConfig::default();
+        cfg.hotkey_mode = "push_to_talk".to_string();
+        cfg.smart_app_formatting = true;
+        cfg.always_show_dock_pill = true;
+        cfg.auto_hide_fullscreen = false;
+        cfg.dock_idle_opacity = 75;
+        cfg.voice_snippets.push(config::Snippet {
+            trigger: "sig".to_string(),
+            replacement: "SECRET_SHOULD_NOT_APPEAR".to_string(),
+        });
+        cfg.custom_vocabulary.push("Tauri".to_string());
+
+        let md = build_safe_diagnostics_markdown(&cfg, "2.6.0");
+        assert!(md.contains("v2.6.0"));
+        assert!(md.contains("push_to_talk"));
+        assert!(md.contains("idle_opacity=`75%`"));
+        assert!(md.contains("1 snippets, 1 vocabulary terms, 0 replacements"));
+        assert!(!md.contains("SECRET_SHOULD_NOT_APPEAR"));
+        assert!(!md.to_ascii_lowercase().contains("api_key"));
+        assert!(!md.to_ascii_lowercase().contains("token"));
+        assert!(!md.contains("C:\\"));
     }
 
     #[test]

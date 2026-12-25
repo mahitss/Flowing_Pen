@@ -171,6 +171,7 @@ export interface AppConfig {
   auto_hide_fullscreen: boolean;
   dock_idle_opacity: number;
   toggle_dock_hotkey: string;
+  pause_hotkey: string;
   dock_pill_x: number | null;
   dock_pill_y: number | null;
   input_device_name: string | null;
@@ -251,6 +252,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   auto_hide_fullscreen: true,
   dock_idle_opacity: 65,
   toggle_dock_hotkey: "",
+  pause_hotkey: "",
   dock_pill_x: null,
   dock_pill_y: null,
   input_device_name: null,
@@ -523,6 +525,14 @@ export async function setDockPosition(x: number, y: number): Promise<void> {
 
 export async function resetDockPosition(): Promise<void> {
   return invoke<void>("reset_dock_position");
+}
+
+export async function resetDockVisuals(): Promise<AppConfig> {
+  return invoke<AppConfig>("reset_dock_visuals");
+}
+
+export async function copyDiagnosticsSummary(): Promise<string> {
+  return invoke<string>("copy_diagnostics_summary");
 }
 
 export async function showDockContextMenu(): Promise<void> {

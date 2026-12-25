@@ -8,6 +8,7 @@ import {
   checkForUpdates,
   clearRecentDictations,
   copyTextToClipboard,
+  copyDiagnosticsSummary,
   downloadLocalWhisperModel,
   exportNonSecretConfig,
   getAutostartStatus,
@@ -29,6 +30,7 @@ import {
   onLocalWhisperProgress,
   repasteLastDictation,
   resetDockPosition,
+  resetDockVisuals,
   resetStats,
   retranscribeLastAudio,
   setAutostartStatus,
@@ -207,6 +209,7 @@ export function SettingsForm({
     auto_hide_fullscreen: config.auto_hide_fullscreen ?? true,
     dock_idle_opacity: config.dock_idle_opacity ?? 65,
     toggle_dock_hotkey: config.toggle_dock_hotkey ?? "",
+    pause_hotkey: config.pause_hotkey ?? "",
     dock_pill_x: config.dock_pill_x ?? null,
     dock_pill_y: config.dock_pill_y ?? null,
     input_device_name: config.input_device_name ?? null,
@@ -242,7 +245,7 @@ export function SettingsForm({
   const [testingMic, setTestingMic] = useState(false);
   const [diagCopied, setDiagCopied] = useState(false);
   const [recordingHotkeyField, setRecordingHotkeyField] = useState<
-    "hotkey" | "edit_mode_hotkey" | "toggle_dock_hotkey" | null
+    "hotkey" | "edit_mode_hotkey" | "toggle_dock_hotkey" | "pause_hotkey" | null
   >(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
@@ -262,6 +265,8 @@ export function SettingsForm({
   const [hotkeysPaused, setHotkeysPausedState] = useState(false);
   const [readinessDismissed, setReadinessDismissed] = useState(false);
   const [dockResetDone, setDockResetDone] = useState(false);
+  const [dockVisualsResetDone, setDockVisualsResetDone] = useState(false);
+  const [diagMdCopied, setDiagMdCopied] = useState(false);
   const [hasBufferedAudio, setHasBufferedAudio] = useState(false);
   const [retranscribing, setRetranscribing] = useState(false);
   const [smartAppInput, setSmartAppInput] = useState("");
@@ -802,6 +807,20 @@ export function SettingsForm({
       );
       return;
     }
+    const pauseTrimmed = draft.pause_hotkey.trim();
+    if (
+      pauseTrimmed &&
+      (pauseTrimmed.toLowerCase() === draft.hotkey.trim().toLowerCase() ||
+        pauseTrimmed.toLowerCase() ===
+          draft.edit_mode_hotkey.trim().toLowerCase() ||
+        (toggleDockTrimmed &&
+          pauseTrimmed.toLowerCase() === toggleDockTrimmed.toLowerCase()))
+    ) {
+      setFormError(
+        "Pause / Resume hotkey must differ from Dictation, Edit Mode, and Toggle Pill hotkeys.",
+      );
+      return;
+    }
     if (maxSecondsInvalid) {
       setFormError("Max record duration must be between 1 and 600 seconds.");
       return;
@@ -816,6 +835,7 @@ export function SettingsForm({
       hotkey: draft.hotkey.trim(),
       edit_mode_hotkey: draft.edit_mode_hotkey.trim(),
       toggle_dock_hotkey: toggleDockTrimmed,
+      pause_hotkey: pauseTrimmed,
       dock_idle_opacity: Math.min(100, Math.max(30, Math.round(draft.dock_idle_opacity))),
       cleanup_prompt: draft.cleanup_prompt.trim(),
     });
@@ -1474,6 +1494,64 @@ export function SettingsForm({
 
           <div className="space-y-1">
             <label
+              htmlFor="pause-hotkey"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Pause / Resume Hotkey{" "}
+              <span className="font-normal text-zinc-500">(optional)</span>
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                id="pause-hotkey"
+                type="text"
+                placeholder="e.g. Ctrl+Shift+P"
+                value={draft.pause_hotkey}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    pause_hotkey: e.target.value,
+                  }))
+                }
+                className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setRecordingHotkeyField((prev) =>
+                    prev === "pause_hotkey" ? null : "pause_hotkey",
+                  )
+                }
+                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                  recordingHotkeyField === "pause_hotkey"
+                    ? "border-emerald-500/70 bg-emerald-950/60 text-emerald-200"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                }`}
+              >
+                {recordingHotkeyField === "pause_hotkey"
+                  ? "Press keys…"
+                  : "Record"}
+              </button>
+              {draft.pause_hotkey && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft((prev) => ({ ...prev, pause_hotkey: "" }))
+                  }
+                  className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-400 hover:text-zinc-100"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              {recordingHotkeyField === "pause_hotkey"
+                ? "Press a combo (Esc to cancel), then Save."
+                : "Temporarily pause or resume all global hotkeys."}
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <label
               htmlFor="max-seconds"
               className="text-xs font-medium text-zinc-300"
             >
@@ -1865,6 +1943,34 @@ export function SettingsForm({
               >
                 {dockResetDone ? "Reset ✓" : "Reset Position"}
               </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable}
+                onClick={() => {
+                  setDraft((prev) => ({
+                    ...prev,
+                    dock_pill_x: null,
+                    dock_pill_y: null,
+                    dock_idle_opacity: 65,
+                    auto_hide_fullscreen: true,
+                    always_show_dock_pill: true,
+                  }));
+                  if (tauriAvailable) {
+                    void resetDockVisuals()
+                      .then(() => {
+                        setDockVisualsResetDone(true);
+                        window.setTimeout(
+                          () => setDockVisualsResetDone(false),
+                          1800,
+                        );
+                      })
+                      .catch(() => {});
+                  }
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-50"
+              >
+                {dockVisualsResetDone ? "Reset ✓" : "Reset Visuals"}
+              </button>
               <input
                 type="checkbox"
                 aria-label="Always Show Floating Mic Pill"
@@ -2235,14 +2341,31 @@ export function SettingsForm({
                   On-demand check against GitHub Releases.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={!tauriAvailable || checkingUpdate}
-                onClick={() => void handleCheckForUpdates()}
-                className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
-              >
-                {checkingUpdate ? "Checking..." : "Check for Updates"}
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!tauriAvailable}
+                  onClick={() => {
+                    void copyDiagnosticsSummary()
+                      .then(() => {
+                        setDiagMdCopied(true);
+                        window.setTimeout(() => setDiagMdCopied(false), 1800);
+                      })
+                      .catch(() => {});
+                  }}
+                  className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  {diagMdCopied ? "Copied ✓" : "Copy Diagnostics"}
+                </button>
+                <button
+                  type="button"
+                  disabled={!tauriAvailable || checkingUpdate}
+                  onClick={() => void handleCheckForUpdates()}
+                  className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  {checkingUpdate ? "Checking..." : "Check for Updates"}
+                </button>
+              </div>
             </div>
             {updateError && (
               <p className="text-[11px] text-rose-300">{updateError}</p>

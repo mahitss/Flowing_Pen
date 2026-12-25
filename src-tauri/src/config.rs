@@ -184,6 +184,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub toggle_dock_hotkey: String,
     #[serde(default)]
+    pub pause_hotkey: String,
+    #[serde(default)]
     pub dock_pill_x: Option<i32>,
     #[serde(default)]
     pub dock_pill_y: Option<i32>,
@@ -251,6 +253,7 @@ impl Default for AppConfig {
             auto_hide_fullscreen: true,
             dock_idle_opacity: DEFAULT_DOCK_IDLE_OPACITY,
             toggle_dock_hotkey: String::new(),
+            pause_hotkey: String::new(),
             dock_pill_x: None,
             dock_pill_y: None,
             input_device_name: None,
@@ -312,6 +315,14 @@ impl AppConfig {
                 || toggle_dock.eq_ignore_ascii_case(self.edit_mode_hotkey.trim()))
         {
             bail!("toggle_dock_hotkey must differ from hotkey and edit_mode_hotkey");
+        }
+        let pause_hk = self.pause_hotkey.trim();
+        if !pause_hk.is_empty()
+            && (pause_hk.eq_ignore_ascii_case(self.hotkey.trim())
+                || pause_hk.eq_ignore_ascii_case(self.edit_mode_hotkey.trim())
+                || (!toggle_dock.is_empty() && pause_hk.eq_ignore_ascii_case(toggle_dock)))
+        {
+            bail!("pause_hotkey must differ from hotkey, edit_mode_hotkey, and toggle_dock_hotkey");
         }
         if !matches!(
             self.stt_language.trim().to_ascii_lowercase().as_str(),
@@ -582,6 +593,7 @@ mod tests {
         assert!(created.auto_hide_fullscreen);
         assert_eq!(created.dock_idle_opacity, DEFAULT_DOCK_IDLE_OPACITY);
         assert_eq!(created.toggle_dock_hotkey, "");
+        assert_eq!(created.pause_hotkey, "");
         assert!(created.app_rules.is_empty());
         assert!(created.project_dictionaries.is_empty());
         assert_eq!(created.active_project_dictionary, None);
@@ -621,6 +633,7 @@ mod tests {
         updated.auto_hide_fullscreen = false;
         updated.dock_idle_opacity = 80;
         updated.toggle_dock_hotkey = "Ctrl+Shift+D".to_string();
+        updated.pause_hotkey = "Ctrl+Shift+P".to_string();
         updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
         updated.project_dictionaries = vec![ProjectDictionary {
@@ -684,6 +697,7 @@ mod tests {
         assert!(!reloaded.auto_hide_fullscreen);
         assert_eq!(reloaded.dock_idle_opacity, 80);
         assert_eq!(reloaded.toggle_dock_hotkey, "Ctrl+Shift+D");
+        assert_eq!(reloaded.pause_hotkey, "Ctrl+Shift+P");
         assert_eq!(reloaded.app_rules.len(), 2);
         assert_eq!(reloaded.app_rules[0].exe_name, "Code.exe");
         assert_eq!(reloaded.app_rules[0].paste_mode, "shift_insert");
@@ -751,6 +765,7 @@ mod tests {
         assert!(legacy.auto_hide_fullscreen);
         assert_eq!(legacy.dock_idle_opacity, DEFAULT_DOCK_IDLE_OPACITY);
         assert_eq!(legacy.toggle_dock_hotkey, "");
+        assert_eq!(legacy.pause_hotkey, "");
         assert!(legacy.app_rules.is_empty());
         assert!(legacy.project_dictionaries.is_empty());
         assert_eq!(legacy.active_project_dictionary, None);
@@ -832,6 +847,23 @@ mod tests {
         assert!(cfg.validate().is_err());
 
         cfg.toggle_dock_hotkey = cfg.edit_mode_hotkey.clone();
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn pause_hotkey_validates_against_other_hotkeys() {
+        let mut cfg = AppConfig::default();
+        cfg.toggle_dock_hotkey = "Ctrl+Shift+D".to_string();
+        cfg.pause_hotkey = "Ctrl+Shift+P".to_string();
+        assert!(cfg.validate().is_ok());
+
+        cfg.pause_hotkey = cfg.hotkey.clone();
+        assert!(cfg.validate().is_err());
+
+        cfg.pause_hotkey = cfg.edit_mode_hotkey.clone();
+        assert!(cfg.validate().is_err());
+
+        cfg.pause_hotkey = "ctrl+shift+d".to_string();
         assert!(cfg.validate().is_err());
     }
 

@@ -18,6 +18,7 @@ import {
   getLastDictationMetrics,
   getLocalWhisperStatus,
   getRecentDictations,
+  getSessionStats,
   getStats,
   hasLastAudio,
   importNonSecretConfig,
@@ -34,6 +35,7 @@ import {
   undoLastDictation,
   resetDockPosition,
   resetDockVisuals,
+  restorePreviousConfigBackup,
   resetStats,
   retranscribeLastAudio,
   setAutostartStatus,
@@ -63,6 +65,7 @@ import {
   type RecentDictation,
   type RecordingMode,
   type ReplacementRule,
+  type SessionStats,
   type SttLanguage,
   type UpdateCheckResult,
   type VoiceMacro,
@@ -267,6 +270,7 @@ export function SettingsForm({
   const [dictFilter, setDictFilter] = useState("");
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [stats, setStats] = useState<DictationStats | null>(null);
+  const [sessionStats, setSessionStats] = useState<SessionStats | null>(null);
   const [recentSearch, setRecentSearch] = useState("");
   const [wavPath, setWavPath] = useState("");
   const [wavBusy, setWavBusy] = useState(false);
@@ -400,6 +404,11 @@ export function SettingsForm({
       void getStats()
         .then((s) => {
           if (!disposed) setStats(s);
+        })
+        .catch(() => {});
+      void getSessionStats()
+        .then((ss) => {
+          if (!disposed) setSessionStats(ss);
         })
         .catch(() => {});
       void hasLastAudio()
@@ -2669,6 +2678,29 @@ export function SettingsForm({
               >
                 Import Settings
               </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable || backupBusy}
+                onClick={() => {
+                  setBackupBusy(true);
+                  setBackupError(null);
+                  setBackupMessage(null);
+                  void restorePreviousConfigBackup()
+                    .then((restored) => {
+                      setDraft((prev) => ({ ...prev, ...restored }));
+                      setBackupMessage("Restored previous config backup (config.bak.1.json).");
+                    })
+                    .catch((err) =>
+                      setBackupError(
+                        err instanceof Error ? err.message : String(err),
+                      ),
+                    )
+                    .finally(() => setBackupBusy(false));
+                }}
+                className="rounded border border-amber-700/60 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-950/50 disabled:opacity-45"
+              >
+                Restore Backup
+              </button>
               <input
                 ref={backupFileInputRef}
                 type="file"
@@ -2759,7 +2791,15 @@ export function SettingsForm({
               disabled={!tauriAvailable}
               onClick={() => {
                 void resetStats()
-                  .then((fresh) => setStats(fresh))
+                  .then((fresh) => {
+                    setStats(fresh);
+                    setSessionStats({
+                      dictations: 0,
+                      words: 0,
+                      recording_ms: 0,
+                      avg_wpm: 0,
+                    });
+                  })
                   .catch(() => {});
               }}
               className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
@@ -2792,6 +2832,20 @@ export function SettingsForm({
                 {stats?.streak_days ?? 0}
               </p>
             </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 border-t border-zinc-800/70 pt-2 text-[11px]">
+            <span className="text-[10px] font-medium text-zinc-400">
+              This Session:
+            </span>
+            <span className="rounded border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 font-mono text-zinc-200">
+              {sessionStats?.dictations ?? 0} dictations
+            </span>
+            <span className="rounded border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 font-mono text-zinc-200">
+              {sessionStats?.words ?? 0} words
+            </span>
+            <span className="rounded border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 font-mono text-emerald-300">
+              {sessionStats?.avg_wpm ?? 0} Avg WPM
+            </span>
           </div>
         </div>
 
@@ -3178,10 +3232,15 @@ export function SettingsForm({
                 type="button"
                 disabled={!tauriAvailable || recentDictations.length === 0}
                 onClick={() => {
-                  void clearRecentDictations()
-                    .then(() => {
-                      setRecentDictations([]);
-                      setRecentStatus("Cleared RAM history.");
+                  void clearRecentDictations(false)
+                    .then(() => getRecentDictations())
+                    .then((remaining) => {
+                      setRecentDictations(remaining);
+                      setRecentStatus(
+                        remaining.length > 0
+                          ? `Cleared unpinned history (${remaining.length} pinned kept).`
+                          : "Cleared RAM history.",
+                      );
                     })
                     .catch(() => {});
                 }}

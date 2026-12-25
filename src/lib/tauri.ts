@@ -122,6 +122,13 @@ export interface DictationStats {
   streak_days: number;
 }
 
+export interface SessionStats {
+  dictations: number;
+  words: number;
+  recording_ms: number;
+  avg_wpm: number;
+}
+
 export interface LastDictationMetrics {
   audio_ms?: number;
   stt_ms: number;
@@ -393,8 +400,8 @@ export async function getRecentDictations(): Promise<RecentDictation[]> {
   return invoke<RecentDictation[]>("get_recent_dictations");
 }
 
-export async function clearRecentDictations(): Promise<void> {
-  return invoke<void>("clear_recent_dictations");
+export async function clearRecentDictations(force = false): Promise<void> {
+  return invoke<void>("clear_recent_dictations", { force });
 }
 
 export async function repasteLastDictation(): Promise<void> {
@@ -409,6 +416,14 @@ export async function togglePinRecentDictation(
 
 export async function getStats(): Promise<DictationStats> {
   return invoke<DictationStats>("get_stats");
+}
+
+export async function getSessionStats(): Promise<SessionStats> {
+  return invoke<SessionStats>("get_session_stats");
+}
+
+export async function restorePreviousConfigBackup(): Promise<AppConfig> {
+  return invoke<AppConfig>("restore_previous_config_backup");
 }
 
 export async function resetStats(): Promise<DictationStats> {

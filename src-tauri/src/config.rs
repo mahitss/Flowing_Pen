@@ -600,6 +600,53 @@ pub fn parse_and_validate_backup_json(json: &str) -> Result<AppConfig> {
     Ok(cfg)
 }
 
+/// Returns sibling rolling backup path `config.bak.<index>.json` beside `config_path`.
+fn config_backup_path(config_path: &Path, index: usize) -> PathBuf {
+    let parent = config_path.parent().unwrap_or_else(|| Path::new("."));
+    parent.join(format!("config.bak.{index}.json"))
+}
+
+/// Rotates rolling config backups: `config.bak.(n-1).json` -> `config.bak.n.json`
+/// down to `config.json` -> `config.bak.1.json` (capped at `max_backups`).
+pub fn rotate_config_backups(config_path: &Path, max_backups: usize) -> Result<(), String> {
+    if max_backups == 0 || !config_path.exists() {
+        return Ok(());
+    }
+    for i in (2..=max_backups).rev() {
+        let src = config_backup_path(config_path, i - 1);
+        let dst = config_backup_path(config_path, i);
+        if src.exists() {
+            fs::copy(&src, &dst).map_err(|e| {
+                format!(
+                    "Failed to rotate backup {} -> {}: {e}",
+                    src.display(),
+                    dst.display()
+                )
+            })?;
+        }
+    }
+    let first = config_backup_path(config_path, 1);
+    fs::copy(config_path, &first).map_err(|e| {
+        format!(
+            "Failed to copy config {} -> {}: {e}",
+            config_path.display(),
+            first.display()
+        )
+    })?;
+    Ok(())
+}
+
+/// Reads, strips untrusted secret keys, clamps, and validates `config.bak.1.json`.
+pub fn load_latest_config_backup(config_path: &Path) -> Result<AppConfig, String> {
+    let backup = config_backup_path(config_path, 1);
+    if !backup.exists() {
+        return Err("No previous config backup found (config.bak.1.json).".to_string());
+    }
+    let contents = fs::read_to_string(&backup)
+        .map_err(|e| format!("Failed to read config backup {}: {e}", backup.display()))?;
+    import_safe_config_json(&contents, &AppConfig::default())
+}
+
 /// Validates and persists `config.json` to an explicit path.
 pub fn save_config_at(path: &Path, cfg: &AppConfig) -> Result<()> {
     let mut normalized = cfg.clone();
@@ -1011,6 +1058,36 @@ mod tests {
             &existing
         )
         .is_err());
+    }
+
+    #[test]
+    fn rotate_config_backups_orders_caps_and_loads_latest() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("flowing_pen_bak_test_{unique}"));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let cfg_path = dir.join("config.json");
+
+        for opacity in [40u8, 55, 70, 85] {
+            let mut cfg = AppConfig::default();
+            cfg.dock_idle_opacity = opacity;
+            rotate_config_backups(&cfg_path, 3).expect("rotate backup");
+            save_config_at(&cfg_path, &cfg).expect("save config");
+        }
+
+        let b1 = load_latest_config_backup(&cfg_path).expect("load bak 1");
+        assert_eq!(b1.dock_idle_opacity, 70);
+        let b2_raw = fs::read_to_string(config_backup_path(&cfg_path, 2)).expect("read bak 2");
+        let b2: AppConfig = serde_json::from_str(&b2_raw).expect("parse bak 2");
+        assert_eq!(b2.dock_idle_opacity, 55);
+        let b3_raw = fs::read_to_string(config_backup_path(&cfg_path, 3)).expect("read bak 3");
+        let b3: AppConfig = serde_json::from_str(&b3_raw).expect("parse bak 3");
+        assert_eq!(b3.dock_idle_opacity, 40);
+        assert!(!config_backup_path(&cfg_path, 4).exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

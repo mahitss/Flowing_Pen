@@ -138,6 +138,30 @@ pub struct RecentDictation {
     pub pinned: bool,
 }
 
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct SessionStats {
+    pub dictations: u64,
+    pub words: u64,
+    pub recording_ms: u64,
+    pub avg_wpm: u64,
+}
+
+/// Computes rounded average words-per-minute for RAM-only session stats.
+pub fn compute_avg_wpm(words: u64, recording_ms: u64) -> u64 {
+    if words == 0 || recording_ms == 0 {
+        return 0;
+    }
+    ((words as f64) / (recording_ms as f64 / 60_000.0)).round() as u64
+}
+
+pub fn retain_pinned_or_clear(entries: &mut VecDeque<RecentDictation>, force: bool) {
+    if force {
+        entries.clear();
+    } else {
+        entries.retain(|e| e.pinned);
+    }
+}
+
 pub fn push_recent_dictation_entry(
     entries: &mut VecDeque<RecentDictation>,
     id: u64,
@@ -257,6 +281,9 @@ pub struct AppState {
     pub last_paste_context: Mutex<Option<(char, Instant)>>,
     pub last_clipboard_before_paste: Mutex<Option<String>>,
     pub stats: Mutex<stats::DictationStats>,
+    pub session_dictations: std::sync::atomic::AtomicU64,
+    pub session_words: std::sync::atomic::AtomicU64,
+    pub session_recording_ms: std::sync::atomic::AtomicU64,
 }
 
 impl AppState {
@@ -282,6 +309,9 @@ impl AppState {
             last_paste_context: Mutex::new(None),
             last_clipboard_before_paste: Mutex::new(None),
             stats: Mutex::new(stats::load_stats()),
+            session_dictations: std::sync::atomic::AtomicU64::new(0),
+            session_words: std::sync::atomic::AtomicU64::new(0),
+            session_recording_ms: std::sync::atomic::AtomicU64::new(0),
         }
     }
 }
@@ -700,6 +730,11 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
             .dock_manually_hidden
             .store(false, Ordering::SeqCst);
     }
+    if let Ok(path) = config::config_path() {
+        if let Err(err) = config::rotate_config_backups(&path, 3) {
+            log_diagnostic(&format!("config_backup_rotate_failed: {err}"));
+        }
+    }
     config::save_config(&normalized).map_err(|e| e.to_string())?;
     sync_dock_visibility(
         &app,
@@ -727,9 +762,19 @@ fn get_pipeline_state(state: State<'_, AppState>) -> Result<PipelineState, Strin
         .map_err(|_| "Pipeline state lock poisoned".to_string())
 }
 
-fn record_stats_for_dictation(app: &AppHandle, text: &str) {
+fn record_stats_for_dictation(app: &AppHandle, text: &str, recording_ms: u64) {
     let app_state = app.state::<AppState>();
     let today = stats::today_utc_date();
+    let words = stats::count_words(text);
+    if words > 0 {
+        app_state
+            .session_dictations
+            .fetch_add(1, Ordering::SeqCst);
+        app_state.session_words.fetch_add(words, Ordering::SeqCst);
+        app_state
+            .session_recording_ms
+            .fetch_add(recording_ms, Ordering::SeqCst);
+    }
     let updated = {
         let Ok(mut guard) = app_state.stats.lock() else {
             return;
@@ -738,6 +783,26 @@ fn record_stats_for_dictation(app: &AppHandle, text: &str) {
         guard.clone()
     };
     let _ = stats::save_stats(&updated);
+}
+
+#[tauri::command]
+fn get_session_stats(state: State<'_, AppState>) -> SessionStats {
+    let dictations = state.session_dictations.load(Ordering::SeqCst);
+    let words = state.session_words.load(Ordering::SeqCst);
+    let recording_ms = state.session_recording_ms.load(Ordering::SeqCst);
+    SessionStats {
+        dictations,
+        words,
+        recording_ms,
+        avg_wpm: compute_avg_wpm(words, recording_ms),
+    }
+}
+
+#[tauri::command]
+async fn restore_previous_config_backup(app: AppHandle) -> Result<AppConfig, String> {
+    let path = config::config_path().map_err(|e| e.to_string())?;
+    let restored = config::load_latest_config_backup(&path)?;
+    update_config(app, restored).await
 }
 
 #[tauri::command]
@@ -760,6 +825,9 @@ fn reset_stats(state: State<'_, AppState>) -> Result<stats::DictationStats, Stri
         *guard = fresh.clone();
     }
     stats::save_stats(&fresh).map_err(|e| e.to_string())?;
+    state.session_dictations.store(0, Ordering::SeqCst);
+    state.session_words.store(0, Ordering::SeqCst);
+    state.session_recording_ms.store(0, Ordering::SeqCst);
     log_diagnostic("stats_reset");
     Ok(fresh)
 }
@@ -939,12 +1007,17 @@ async fn retranscribe_last_audio(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn clear_recent_dictations(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    state
+fn clear_recent_dictations(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    force: Option<bool>,
+) -> Result<(), String> {
+    let mut guard = state
         .recent_dictations
         .lock()
-        .map_err(|_| "Recent dictations lock poisoned".to_string())?
-        .clear();
+        .map_err(|_| "Recent dictations lock poisoned".to_string())?;
+    retain_pinned_or_clear(&mut guard, force.unwrap_or(false));
+    drop(guard);
     if let Ok(mut audio_guard) = state.last_audio_wav.lock() {
         *audio_guard = None;
     }
@@ -2426,7 +2499,7 @@ async fn stop_and_process_internal(
                         );
                     }
                     let _ = app.emit(HISTORY_UPDATED_EVENT, ());
-                    record_stats_for_dictation(&app, &expanded);
+                    record_stats_for_dictation(&app, &expanded, audio_ms);
 
                     let text_for_paste = expanded.clone();
                     let pm = paste_mode.clone();
@@ -2633,7 +2706,7 @@ async fn stop_and_process_internal(
                 );
             }
             let _ = app.emit(HISTORY_UPDATED_EVENT, ());
-            record_stats_for_dictation(&app, &final_text);
+            record_stats_for_dictation(&app, &final_text, audio_ms);
         }
 
         const CONTINUATION_WINDOW_SECS: u64 = 120;
@@ -3397,7 +3470,9 @@ pub fn run() {
             toggle_pin_recent_dictation,
             repaste_last_dictation,
             get_stats,
+            get_session_stats,
             reset_stats,
+            restore_previous_config_backup,
             transcribe_audio_file,
             transcribe_audio_bytes,
             has_last_audio,
@@ -3710,6 +3785,42 @@ mod tests {
         assert!(!lower.contains("token"));
         assert!(!lower.contains("do_not_leak"));
         assert!(!lower.contains("secret trigger"));
+    }
+
+    #[test]
+    fn compute_avg_wpm_handles_zero_and_normal_rates() {
+        assert_eq!(compute_avg_wpm(0, 60_000), 0);
+        assert_eq!(compute_avg_wpm(100, 0), 0);
+        assert_eq!(compute_avg_wpm(150, 60_000), 150);
+        assert_eq!(compute_avg_wpm(30, 15_000), 120);
+    }
+
+    #[test]
+    fn clear_recent_dictations_preserves_pinned_entries() {
+        let mut entries = VecDeque::new();
+        entries.push_back(RecentDictation {
+            id: 1,
+            text: "pinned".to_string(),
+            engine: "local".to_string(),
+            smart_mode: "general".to_string(),
+            timestamp_ms: 1,
+            pinned: true,
+        });
+        entries.push_back(RecentDictation {
+            id: 2,
+            text: "ephemeral".to_string(),
+            engine: "local".to_string(),
+            smart_mode: "general".to_string(),
+            timestamp_ms: 2,
+            pinned: false,
+        });
+
+        retain_pinned_or_clear(&mut entries, false);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, 1);
+
+        retain_pinned_or_clear(&mut entries, true);
+        assert!(entries.is_empty());
     }
 
     #[test]

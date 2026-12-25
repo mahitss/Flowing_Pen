@@ -1,20 +1,37 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   DEFAULT_CONFIG,
   getConfig,
+  getDockPosition,
   getPipelineState,
   isTauriRuntime,
+  moveDockWindow,
   onAudioLevel,
   onConfigUpdated,
   onPipelineStateChanged,
   onPipelineSuccess,
   openSettings,
+  setDockPosition,
+  showDockContextMenu,
   toggleDictationFromUi,
   type PipelineState,
 } from "../lib/tauri";
 
 const BAR_WEIGHTS = [0.5, 0.82, 1.0, 0.82, 0.5];
 const PROCESSING_BAR_HEIGHTS = [5, 7, 9, 7, 5];
+const DRAG_THRESHOLD_PX = 4;
+
+interface DragSession {
+  pointerId: number;
+  startScreenX: number;
+  startScreenY: number;
+  startWinX: number | null;
+  startWinY: number | null;
+  lastX: number | null;
+  lastY: number | null;
+  dragging: boolean;
+  rafId: number | null;
+}
 
 function MicIcon() {
   return (
@@ -47,6 +64,10 @@ export function DockPill() {
   const [level, setLevel] = useState(0);
   const [copiedFallback, setCopiedFallback] = useState(false);
   const [hotkey, setHotkey] = useState(DEFAULT_CONFIG.hotkey);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const dragRef = useRef<DragSession | null>(null);
+  const suppressClickRef = useRef(false);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -137,6 +158,9 @@ export function DockPill() {
     return () => {
       disposed = true;
       if (copiedTimer !== null) window.clearTimeout(copiedTimer);
+      if (dragRef.current?.rafId != null) {
+        window.cancelAnimationFrame(dragRef.current.rafId);
+      }
       unlistenState?.();
       unlistenLevel?.();
       unlistenSuccess?.();
@@ -156,6 +180,10 @@ export function DockPill() {
         : `Dictate ${hotkey}`;
 
   const handleToggle = () => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     if (isTauriRuntime()) void toggleDictationFromUi();
   };
 
@@ -163,16 +191,107 @@ export function DockPill() {
     if (isTauriRuntime()) void openSettings();
   };
 
+  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !isTauriRuntime()) return;
+    suppressClickRef.current = false;
+    const session: DragSession = {
+      pointerId: e.pointerId,
+      startScreenX: e.screenX,
+      startScreenY: e.screenY,
+      startWinX: null,
+      startWinY: null,
+      lastX: null,
+      lastY: null,
+      dragging: false,
+      rafId: null,
+    };
+    dragRef.current = session;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture unavailable
+    }
+    void getDockPosition()
+      .then((pos) => {
+        if (dragRef.current === session && pos) {
+          session.startWinX = pos[0];
+          session.startWinY = pos[1];
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const session = dragRef.current;
+    if (!session || session.pointerId !== e.pointerId) return;
+    const dx = e.screenX - session.startScreenX;
+    const dy = e.screenY - session.startScreenY;
+    if (!session.dragging && Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) {
+      session.dragging = true;
+      suppressClickRef.current = true;
+      setIsDragging(true);
+    }
+    if (!session.dragging || session.startWinX === null || session.startWinY === null) {
+      return;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    const nextX = Math.round(session.startWinX + dx * dpr);
+    const nextY = Math.round(session.startWinY + dy * dpr);
+    session.lastX = nextX;
+    session.lastY = nextY;
+    if (session.rafId === null) {
+      session.rafId = window.requestAnimationFrame(() => {
+        session.rafId = null;
+        if (session.lastX !== null && session.lastY !== null) {
+          void moveDockWindow(session.lastX, session.lastY);
+        }
+      });
+    }
+  };
+
+  const finishDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const session = dragRef.current;
+    if (!session || session.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    if (session.rafId !== null) {
+      window.cancelAnimationFrame(session.rafId);
+      session.rafId = null;
+    }
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore if already released
+    }
+    if (session.dragging) {
+      setIsDragging(false);
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 60);
+      if (session.lastX !== null && session.lastY !== null && isTauriRuntime()) {
+        void setDockPosition(session.lastX, session.lastY);
+      }
+    }
+  };
+
   return (
     <div className="flex h-screen w-screen items-center justify-center bg-transparent select-none">
       <div
         title={tooltip}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
         onDoubleClick={handleOpenSettings}
         onContextMenu={(e) => {
           e.preventDefault();
-          handleOpenSettings();
+          if (isTauriRuntime()) {
+            void showDockContextMenu();
+          }
         }}
         className={`group flex h-[26px] items-center justify-center rounded-full border backdrop-blur-md transition-all duration-150 ease-out ${
+          isDragging ? "cursor-grabbing" : "cursor-grab"
+        } ${
           copiedFallback
             ? "min-w-[64px] gap-1 border-emerald-400/80 bg-gradient-to-b from-emerald-500/95 to-emerald-700/95 px-2.5 shadow-[0_3px_12px_rgba(16,185,129,0.45),inset_0_1px_0_rgba(255,255,255,0.25)]"
             : isRecording

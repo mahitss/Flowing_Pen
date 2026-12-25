@@ -159,6 +159,10 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub always_show_dock_pill: bool,
     #[serde(default)]
+    pub dock_pill_x: Option<i32>,
+    #[serde(default)]
+    pub dock_pill_y: Option<i32>,
+    #[serde(default)]
     pub input_device_name: Option<String>,
     pub custom_vocabulary: Vec<String>,
     #[serde(default)]
@@ -218,6 +222,8 @@ impl Default for AppConfig {
             duck_audio_while_recording: false,
             dock_pill_enabled: false,
             always_show_dock_pill: true,
+            dock_pill_x: None,
+            dock_pill_y: None,
             input_device_name: None,
             custom_vocabulary: Vec::new(),
             project_dictionaries: Vec::new(),
@@ -721,6 +727,26 @@ mod tests {
         assert!(duplicate.validate().is_err());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dock_pill_position_round_trip_and_defaults() {
+        let mut cfg = AppConfig::default();
+        assert_eq!(cfg.dock_pill_x, None);
+        assert_eq!(cfg.dock_pill_y, None);
+
+        cfg.dock_pill_x = Some(1240);
+        cfg.dock_pill_y = Some(980);
+        let json = serde_json::to_string(&cfg).expect("serialize config with dock position");
+        let parsed: AppConfig =
+            serde_json::from_str(&json).expect("deserialize config with dock position");
+        assert_eq!(parsed.dock_pill_x, Some(1240));
+        assert_eq!(parsed.dock_pill_y, Some(980));
+
+        let legacy: AppConfig =
+            serde_json::from_str(r#"{"hotkey":"Ctrl+Shift+Space"}"#).expect("legacy config");
+        assert_eq!(legacy.dock_pill_x, None);
+        assert_eq!(legacy.dock_pill_y, None);
     }
 
     #[test]

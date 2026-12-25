@@ -166,6 +166,8 @@ export interface AppConfig {
   duck_audio_while_recording: boolean;
   dock_pill_enabled: boolean;
   always_show_dock_pill: boolean;
+  dock_pill_x: number | null;
+  dock_pill_y: number | null;
   input_device_name: string | null;
   custom_vocabulary: string[];
   project_dictionaries: ProjectDictionary[];
@@ -240,6 +242,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   duck_audio_while_recording: false,
   dock_pill_enabled: false,
   always_show_dock_pill: true,
+  dock_pill_x: null,
+  dock_pill_y: null,
   input_device_name: null,
   custom_vocabulary: [],
   project_dictionaries: [],
@@ -494,6 +498,26 @@ export async function listInputDevices(): Promise<string[]> {
 
 export async function setDockPillVisible(visible: boolean): Promise<void> {
   return invoke<void>("set_dock_pill_visible", { visible });
+}
+
+export async function getDockPosition(): Promise<[number, number] | null> {
+  return invoke<[number, number] | null>("get_dock_position");
+}
+
+export async function moveDockWindow(x: number, y: number): Promise<void> {
+  return invoke<void>("move_dock_window", { x, y });
+}
+
+export async function setDockPosition(x: number, y: number): Promise<void> {
+  return invoke<void>("set_dock_position", { x, y });
+}
+
+export async function resetDockPosition(): Promise<void> {
+  return invoke<void>("reset_dock_position");
+}
+
+export async function showDockContextMenu(): Promise<void> {
+  return invoke<void>("show_dock_context_menu");
 }
 
 export async function toggleRecording(): Promise<void> {

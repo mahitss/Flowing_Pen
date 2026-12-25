@@ -28,6 +28,7 @@ import {
   onLocalWhisperDownloadProgress,
   onLocalWhisperProgress,
   repasteLastDictation,
+  resetDockPosition,
   resetStats,
   retranscribeLastAudio,
   setAutostartStatus,
@@ -202,6 +203,8 @@ export function SettingsForm({
     duck_audio_while_recording: config.duck_audio_while_recording ?? false,
     dock_pill_enabled: config.dock_pill_enabled ?? false,
     always_show_dock_pill: config.always_show_dock_pill ?? true,
+    dock_pill_x: config.dock_pill_x ?? null,
+    dock_pill_y: config.dock_pill_y ?? null,
     input_device_name: config.input_device_name ?? null,
     project_dictionaries: config.project_dictionaries ?? [],
     active_project_dictionary: config.active_project_dictionary ?? null,
@@ -254,6 +257,7 @@ export function SettingsForm({
   const [replaceTo, setReplaceTo] = useState("");
   const [hotkeysPaused, setHotkeysPausedState] = useState(false);
   const [readinessDismissed, setReadinessDismissed] = useState(false);
+  const [dockResetDone, setDockResetDone] = useState(false);
   const [hasBufferedAudio, setHasBufferedAudio] = useState(false);
   const [retranscribing, setRetranscribing] = useState(false);
   const [smartAppInput, setSmartAppInput] = useState("");
@@ -1721,25 +1725,49 @@ export function SettingsForm({
                 Always Show Floating Mic Pill
               </p>
               <p className="text-[11px] text-zinc-500">
-                Keep the compact Obsidian mic pill visible on startup and after closing Settings.
+                Keep the compact Obsidian mic pill visible on startup and after closing Settings. Drag anywhere; right-click for quick actions.
               </p>
             </div>
-            <input
-              type="checkbox"
-              aria-label="Always Show Floating Mic Pill"
-              checked={draft.always_show_dock_pill}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                setDraft((prev) => ({
-                  ...prev,
-                  always_show_dock_pill: checked,
-                }));
-                if (tauriAvailable) {
-                  void setDockPillVisible(checked || draft.dock_pill_enabled);
-                }
-              }}
-              className="h-4 w-4 accent-emerald-500"
-            />
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                disabled={!tauriAvailable}
+                onClick={() => {
+                  setDraft((prev) => ({
+                    ...prev,
+                    dock_pill_x: null,
+                    dock_pill_y: null,
+                  }));
+                  if (tauriAvailable) {
+                    void resetDockPosition()
+                      .then(() => {
+                        setDockResetDone(true);
+                        window.setTimeout(() => setDockResetDone(false), 1800);
+                      })
+                      .catch(() => {});
+                  }
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-50"
+              >
+                {dockResetDone ? "Reset ✓" : "Reset Position"}
+              </button>
+              <input
+                type="checkbox"
+                aria-label="Always Show Floating Mic Pill"
+                checked={draft.always_show_dock_pill}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setDraft((prev) => ({
+                    ...prev,
+                    always_show_dock_pill: checked,
+                  }));
+                  if (tauriAvailable) {
+                    void setDockPillVisible(checked || draft.dock_pill_enabled);
+                  }
+                }}
+                className="h-4 w-4 accent-emerald-500"
+              />
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">

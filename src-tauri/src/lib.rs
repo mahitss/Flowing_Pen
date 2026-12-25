@@ -20,7 +20,7 @@ use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, Submenu};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
 
@@ -115,6 +115,11 @@ const TRAY_PAUSE_HOTKEYS_ID: &str = "pause-hotkeys";
 const TRAY_PROJ_DICT_NONE_ID: &str = "proj-dict-none";
 const TRAY_PROJ_DICT_PREFIX: &str = "proj-dict:";
 const TRAY_QUIT_ID: &str = "quit";
+const DOCK_MENU_TOGGLE_ID: &str = "dock-toggle";
+const DOCK_MENU_PAUSE_HOTKEYS_ID: &str = "dock-pause-hotkeys";
+const DOCK_MENU_COPY_LAST_ID: &str = "dock-copy-last";
+const DOCK_MENU_RETRANSCRIBE_ID: &str = "dock-retranscribe-last";
+const DOCK_MENU_OPEN_SETTINGS_ID: &str = "dock-open-settings";
 const MAX_DIAGNOSTIC_LOG_BYTES: u64 = 256 * 1024;
 pub const HISTORY_CAPACITY: usize = 15;
 pub const RECENT_DICTATIONS_CAPACITY: usize = 10;
@@ -383,6 +388,22 @@ fn position_pill_bottom_center(app: &AppHandle) {
     }
 }
 
+fn is_point_visible_on_bounds(
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    bounds: &[(i32, i32, u32, u32)],
+) -> bool {
+    let cx = x.saturating_add(width / 2);
+    let cy = y.saturating_add(height / 2);
+    bounds.iter().any(|&(bx, by, bw, bh)| {
+        let right = bx.saturating_add(bw as i32);
+        let bottom = by.saturating_add(bh as i32);
+        cx >= bx && cx < right && cy >= by && cy < bottom
+    })
+}
+
 fn position_dock_bottom_center(app: &AppHandle) {
     let Some(dock) = app.get_webview_window("dock") else {
         return;
@@ -400,12 +421,53 @@ fn position_dock_bottom_center(app: &AppHandle) {
     }
 }
 
+fn restore_dock_position(app: &AppHandle) {
+    let Some(dock) = app.get_webview_window("dock") else {
+        return;
+    };
+    let saved = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .ok()
+        .and_then(|c| c.dock_pill_x.zip(c.dock_pill_y));
+
+    if let Some((x, y)) = saved {
+        let dock_size = dock.outer_size().unwrap_or(tauri::PhysicalSize {
+            width: 76,
+            height: 32,
+        });
+        let mut bounds: Vec<(i32, i32, u32, u32)> = dock
+            .available_monitors()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|m| (m.position().x, m.position().y, m.size().width, m.size().height))
+            .collect();
+        if bounds.is_empty() {
+            if let Ok(Some(primary)) = dock.primary_monitor() {
+                bounds.push((
+                    primary.position().x,
+                    primary.position().y,
+                    primary.size().width,
+                    primary.size().height,
+                ));
+            }
+        }
+        if is_point_visible_on_bounds(x, y, dock_size.width as i32, dock_size.height as i32, &bounds)
+        {
+            let _ = dock.set_position(PhysicalPosition::new(x, y));
+            return;
+        }
+    }
+    position_dock_bottom_center(app);
+}
+
 fn sync_dock_visibility(app: &AppHandle, enabled: bool) {
     let Some(dock) = app.get_webview_window("dock") else {
         return;
     };
     if enabled {
-        position_dock_bottom_center(app);
+        restore_dock_position(app);
         let _ = dock.set_always_on_top(true);
         let _ = dock.show();
     } else {
@@ -1325,6 +1387,182 @@ async fn import_non_secret_config(app: AppHandle, json: String) -> Result<AppCon
 #[tauri::command]
 fn set_dock_pill_visible(app: AppHandle, visible: bool) {
     sync_dock_visibility(&app, visible);
+}
+
+#[tauri::command]
+fn get_dock_position(app: AppHandle) -> Option<(i32, i32)> {
+    let dock = app.get_webview_window("dock")?;
+    let pos = dock.outer_position().ok()?;
+    Some((pos.x, pos.y))
+}
+
+#[tauri::command]
+fn move_dock_window(app: AppHandle, x: i32, y: i32) {
+    if let Some(dock) = app.get_webview_window("dock") {
+        let _ = dock.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+#[tauri::command]
+fn set_dock_position(app: AppHandle, x: i32, y: i32) -> Result<(), String> {
+    if let Some(dock) = app.get_webview_window("dock") {
+        let _ = dock.set_position(PhysicalPosition::new(x, y));
+    }
+    let updated = {
+        let app_state = app.state::<AppState>();
+        let mut guard = app_state
+            .config
+            .lock()
+            .map_err(|_| "Config state lock poisoned".to_string())?;
+        guard.dock_pill_x = Some(x);
+        guard.dock_pill_y = Some(y);
+        guard.clone()
+    };
+    config::save_config(&updated).map_err(|e| e.to_string())?;
+    let _ = app.emit("config-updated", &updated);
+    Ok(())
+}
+
+#[tauri::command]
+fn reset_dock_position(app: AppHandle) -> Result<(), String> {
+    let updated = {
+        let app_state = app.state::<AppState>();
+        let mut guard = app_state
+            .config
+            .lock()
+            .map_err(|_| "Config state lock poisoned".to_string())?;
+        guard.dock_pill_x = None;
+        guard.dock_pill_y = None;
+        guard.clone()
+    };
+    config::save_config(&updated).map_err(|e| e.to_string())?;
+    position_dock_bottom_center(&app);
+    let _ = app.emit("config-updated", &updated);
+    Ok(())
+}
+
+fn copy_last_dictation_to_clipboard(app: &AppHandle) {
+    let latest = {
+        let app_state = app.state::<AppState>();
+        app_state
+            .recent_dictations
+            .lock()
+            .ok()
+            .and_then(|r| r.front().map(|e| e.text.clone()))
+            .or_else(|| app_state.history.lock().ok().and_then(|h| h.latest()))
+    };
+    match latest {
+        Some(text) => match clipboard::write_clipboard_text(&text) {
+            Ok(()) => {
+                log_diagnostic(&format!(
+                    "Copied last dictation to clipboard (chars={})",
+                    text.chars().count()
+                ));
+            }
+            Err(err) => {
+                emit_pipeline_error(app, err.to_string());
+            }
+        },
+        None => {
+            emit_pipeline_error(app, "No dictation history available yet.".to_string());
+        }
+    }
+}
+
+#[tauri::command]
+fn show_dock_context_menu(app: AppHandle) -> Result<(), String> {
+    let Some(dock) = app.get_webview_window("dock") else {
+        return Err("Dock window not found".to_string());
+    };
+    let app_state = app.state::<AppState>();
+    let is_recording = matches!(
+        app_state.pipeline_state.lock().map(|g| *g).ok(),
+        Some(PipelineState::Recording)
+    );
+    let hotkeys_paused = app_state.hotkeys_paused.load(Ordering::SeqCst);
+    let has_last_audio = app_state
+        .last_audio_wav
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|b| !b.is_empty()))
+        .unwrap_or(false);
+    let has_last_text = app_state
+        .recent_dictations
+        .lock()
+        .ok()
+        .map(|r| !r.is_empty())
+        .unwrap_or(false)
+        || app_state
+            .history
+            .lock()
+            .ok()
+            .and_then(|h| h.latest())
+            .is_some();
+
+    let toggle_label = if is_recording {
+        "Stop Recording"
+    } else {
+        "Dictate"
+    };
+    let pause_label = if hotkeys_paused {
+        "Resume Hotkeys"
+    } else {
+        "Pause Hotkeys"
+    };
+
+    let toggle_item =
+        MenuItem::with_id(&app, DOCK_MENU_TOGGLE_ID, toggle_label, true, None::<&str>)
+            .map_err(|e| e.to_string())?;
+    let pause_item = MenuItem::with_id(
+        &app,
+        DOCK_MENU_PAUSE_HOTKEYS_ID,
+        pause_label,
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let sep1 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+    let copy_item = MenuItem::with_id(
+        &app,
+        DOCK_MENU_COPY_LAST_ID,
+        "Copy Last Dictation",
+        has_last_text,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let retranscribe_item = MenuItem::with_id(
+        &app,
+        DOCK_MENU_RETRANSCRIBE_ID,
+        "Re-Transcribe Last",
+        has_last_audio,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let sep2 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+    let open_item = MenuItem::with_id(
+        &app,
+        DOCK_MENU_OPEN_SETTINGS_ID,
+        "Open Settings",
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+
+    let menu = Menu::with_items(
+        &app,
+        &[
+            &toggle_item,
+            &pause_item,
+            &sep1,
+            &copy_item,
+            &retranscribe_item,
+            &sep2,
+            &open_item,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    dock.popup_menu(&menu).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2388,34 +2626,7 @@ fn setup_tray(app: &mut tauri::App, initial_config: &AppConfig) -> tauri::Result
                     ));
                 }
                 TRAY_COPY_LAST_ID => {
-                    let latest = {
-                        let app_state = app.state::<AppState>();
-                        app_state
-                            .recent_dictations
-                            .lock()
-                            .ok()
-                            .and_then(|r| r.front().map(|e| e.text.clone()))
-                            .or_else(|| app_state.history.lock().ok().and_then(|h| h.latest()))
-                    };
-                    match latest {
-                        Some(text) => match clipboard::write_clipboard_text(&text) {
-                            Ok(()) => {
-                                log_diagnostic(&format!(
-                                    "Copied last dictation to clipboard (chars={})",
-                                    text.chars().count()
-                                ));
-                            }
-                            Err(err) => {
-                                emit_pipeline_error(app, err.to_string());
-                            }
-                        },
-                        None => {
-                            emit_pipeline_error(
-                                app,
-                                "No dictation history available yet.".to_string(),
-                            );
-                        }
-                    }
+                    copy_last_dictation_to_clipboard(app);
                 }
                 TRAY_COPY_RAW_ID => {
                     let raw = {
@@ -2497,6 +2708,36 @@ pub fn run() {
             show_main_window(app);
         }))
         .manage(AppState::new(initial_config))
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            DOCK_MENU_TOGGLE_ID => handle_hotkey_toggle(app.clone()),
+            DOCK_MENU_PAUSE_HOTKEYS_ID => {
+                let current_paused = app
+                    .state::<AppState>()
+                    .hotkeys_paused
+                    .load(Ordering::SeqCst);
+                set_hotkeys_paused(app.clone(), !current_paused);
+            }
+            DOCK_MENU_COPY_LAST_ID => {
+                copy_last_dictation_to_clipboard(app);
+            }
+            DOCK_MENU_RETRANSCRIBE_ID => {
+                let app_clone = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    match retranscribe_last_audio(app_clone.clone()).await {
+                        Ok(text) => {
+                            if let Err(err) = clipboard::write_clipboard_text(&text) {
+                                emit_pipeline_error(&app_clone, err.to_string());
+                            } else {
+                                let _ = app_clone.emit(PIPELINE_SUCCESS_EVENT, "copied_fallback");
+                            }
+                        }
+                        Err(err) => emit_pipeline_error(&app_clone, err),
+                    }
+                });
+            }
+            DOCK_MENU_OPEN_SETTINGS_ID => show_main_window(app),
+            _ => {}
+        })
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
@@ -2604,6 +2845,11 @@ pub fn run() {
             set_autostart_status,
             list_input_devices,
             set_dock_pill_visible,
+            get_dock_position,
+            move_dock_window,
+            set_dock_position,
+            reset_dock_position,
+            show_dock_context_menu,
             toggle_recording,
             toggle_dictation_from_ui,
             cancel_recording,
@@ -2799,6 +3045,16 @@ mod tests {
         assert!(flag.load(Ordering::SeqCst));
         assert!(!apply_hotkeys_paused(&flag, false));
         assert!(!flag.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn dock_bounds_check_handles_multi_monitor_and_offscreen() {
+        let monitors = vec![(0, 0, 1920, 1080), (1920, 0, 1920, 1080)];
+        assert!(is_point_visible_on_bounds(922, 1036, 76, 32, &monitors));
+        assert!(is_point_visible_on_bounds(2400, 500, 76, 32, &monitors));
+        assert!(!is_point_visible_on_bounds(4200, 500, 76, 32, &monitors));
+        assert!(!is_point_visible_on_bounds(-500, 200, 76, 32, &monitors));
+        assert!(!is_point_visible_on_bounds(100, 100, 76, 32, &[]));
     }
 
     #[test]

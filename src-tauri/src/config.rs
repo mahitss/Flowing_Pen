@@ -181,6 +181,8 @@ pub struct AppConfig {
     pub always_show_dock_pill: bool,
     #[serde(default = "default_true")]
     pub auto_hide_fullscreen: bool,
+    #[serde(default)]
+    pub pause_hotkeys_in_fullscreen: bool,
     #[serde(default = "default_dock_idle_opacity")]
     pub dock_idle_opacity: u8,
     #[serde(default)]
@@ -231,6 +233,8 @@ pub struct AppConfig {
     pub smart_app_formatting: bool,
     #[serde(default = "default_true")]
     pub remove_filler_words: bool,
+    #[serde(default)]
+    pub custom_filler_words: Vec<String>,
     #[serde(default = "default_smart_app_list")]
     pub smart_app_list: Vec<String>,
     #[serde(default)]
@@ -263,6 +267,7 @@ impl Default for AppConfig {
             dock_pill_enabled: false,
             always_show_dock_pill: true,
             auto_hide_fullscreen: true,
+            pause_hotkeys_in_fullscreen: false,
             dock_idle_opacity: DEFAULT_DOCK_IDLE_OPACITY,
             toggle_dock_hotkey: String::new(),
             pause_hotkey: String::new(),
@@ -289,6 +294,7 @@ impl Default for AppConfig {
             smart_modes_enabled: true,
             smart_app_formatting: true,
             remove_filler_words: true,
+            custom_filler_words: Vec::new(),
             smart_app_list: default_smart_app_list(),
             preserve_raw_apps: Vec::new(),
             custom_app_rules: Vec::new(),
@@ -846,6 +852,7 @@ mod tests {
         assert!(!created.dock_pill_enabled);
         assert!(created.always_show_dock_pill);
         assert!(created.auto_hide_fullscreen);
+        assert!(!created.pause_hotkeys_in_fullscreen);
         assert_eq!(created.dock_idle_opacity, DEFAULT_DOCK_IDLE_OPACITY);
         assert_eq!(created.toggle_dock_hotkey, "");
         assert_eq!(created.pause_hotkey, "");
@@ -867,6 +874,7 @@ mod tests {
         assert!(created.smart_modes_enabled);
         assert!(created.smart_app_formatting);
         assert!(created.remove_filler_words);
+        assert!(created.custom_filler_words.is_empty());
         assert_eq!(created.smart_app_list, default_smart_app_list());
         assert!(created.preserve_raw_apps.is_empty());
         assert!(created.custom_app_rules.is_empty());
@@ -891,6 +899,7 @@ mod tests {
         updated.dock_pill_enabled = true;
         updated.always_show_dock_pill = false;
         updated.auto_hide_fullscreen = false;
+        updated.pause_hotkeys_in_fullscreen = true;
         updated.dock_idle_opacity = 80;
         updated.toggle_dock_hotkey = "Ctrl+Shift+D".to_string();
         updated.pause_hotkey = "Ctrl+Shift+P".to_string();
@@ -924,6 +933,7 @@ mod tests {
         updated.local_whisper_port = 8199;
         updated.smart_modes_enabled = false;
         updated.remove_filler_words = false;
+        updated.custom_filler_words = vec!["like".to_string(), "actually".to_string()];
         updated.preserve_raw_apps = vec!["WindowsTerminal.exe".to_string()];
         updated.custom_app_rules = vec![CustomAppRule {
             process_name: "obsidian.exe".to_string(),
@@ -961,6 +971,7 @@ mod tests {
         assert!(reloaded.dock_pill_enabled);
         assert!(!reloaded.always_show_dock_pill);
         assert!(!reloaded.auto_hide_fullscreen);
+        assert!(reloaded.pause_hotkeys_in_fullscreen);
         assert_eq!(reloaded.dock_idle_opacity, 80);
         assert_eq!(reloaded.toggle_dock_hotkey, "Ctrl+Shift+D");
         assert_eq!(reloaded.pause_hotkey, "Ctrl+Shift+P");
@@ -991,6 +1002,7 @@ mod tests {
         assert_eq!(reloaded.local_whisper_port, 8199);
         assert!(!reloaded.smart_modes_enabled);
         assert!(!reloaded.remove_filler_words);
+        assert_eq!(reloaded.custom_filler_words, vec!["like", "actually"]);
         assert_eq!(reloaded.preserve_raw_apps, vec!["WindowsTerminal.exe"]);
         assert_eq!(reloaded.custom_app_rules.len(), 1);
         assert_eq!(reloaded.custom_app_rules[0].process_name, "obsidian.exe");
@@ -1034,6 +1046,7 @@ mod tests {
         assert!(!legacy.dock_pill_enabled);
         assert!(legacy.always_show_dock_pill);
         assert!(legacy.auto_hide_fullscreen);
+        assert!(!legacy.pause_hotkeys_in_fullscreen);
         assert_eq!(legacy.dock_idle_opacity, DEFAULT_DOCK_IDLE_OPACITY);
         assert_eq!(legacy.toggle_dock_hotkey, "");
         assert_eq!(legacy.pause_hotkey, "");
@@ -1055,6 +1068,7 @@ mod tests {
         assert!(legacy.smart_modes_enabled);
         assert!(legacy.smart_app_formatting);
         assert!(legacy.remove_filler_words);
+        assert!(legacy.custom_filler_words.is_empty());
         assert_eq!(legacy.smart_app_list, default_smart_app_list());
         assert!(legacy.preserve_raw_apps.is_empty());
         assert!(legacy.custom_app_rules.is_empty());

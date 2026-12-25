@@ -105,6 +105,13 @@ pub struct AudioLevelPayload {
     pub level: f32,
 }
 
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct MicLevelTestResult {
+    pub peak: f32,
+    pub rms: f32,
+    pub samples: usize,
+}
+
 const TRAY_OPEN_ID: &str = "open";
 const TRAY_TOGGLE_ID: &str = "toggle";
 const TRAY_COPY_LAST_ID: &str = "copy-last";
@@ -2287,6 +2294,48 @@ fn list_input_devices() -> Vec<String> {
 }
 
 #[tauri::command]
+async fn test_microphone_level(
+    app: AppHandle,
+    duration_ms: Option<u64>,
+) -> Result<MicLevelTestResult, String> {
+    let clamped_ms = duration_ms.unwrap_or(1400).clamp(300, 5000);
+    let preferred_device = {
+        let app_state = app.state::<AppState>();
+        let current = app_state
+            .pipeline_state
+            .lock()
+            .map(|g| *g)
+            .map_err(|_| "Pipeline state lock poisoned".to_string())?;
+        if current != PipelineState::Idle {
+            return Err("Stop active recording before testing the microphone.".to_string());
+        }
+        app_state
+            .config
+            .lock()
+            .ok()
+            .and_then(|c| c.input_device_name.clone())
+    };
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let recorder = audio::AudioRecorder::start_with_device_and_level_callback(
+            6,
+            preferred_device,
+            |_| {},
+        )
+        .map_err(|e| e.to_string())?;
+        std::thread::sleep(std::time::Duration::from_millis(clamped_ms));
+        let capture = recorder.stop().map_err(|e| e.to_string())?;
+        Ok(MicLevelTestResult {
+            peak: capture.peak,
+            rms: capture.rms,
+            samples: capture.captured_samples,
+        })
+    })
+    .await
+    .map_err(|e| format!("Mic test task failed: {e}"))?
+}
+
+#[tauri::command]
 fn start_recording(app: AppHandle) -> Result<(), String> {
     start_recording_internal(&app, None)
 }
@@ -2896,7 +2945,11 @@ async fn stop_and_process_internal(
                 formatted
             };
             let replaced = providers::apply_replacements(&ctx_formatted, &cfg.custom_replacements);
-            let defillered = app_context::strip_filler_words(&replaced, cfg.remove_filler_words);
+            let defillered = app_context::strip_filler_words_with_list(
+                &replaced,
+                cfg.remove_filler_words,
+                &cfg.custom_filler_words,
+            );
             app_context::normalize_dictation_spacing(
                 &defillered,
                 cfg.smart_app_formatting,
@@ -3539,11 +3592,12 @@ pub fn run() {
                 let fs_handle = app.handle().clone();
                 std::thread::spawn(move || {
                     let mut hidden_for_fullscreen = false;
+                    let mut paused_for_fullscreen = false;
                     loop {
                         std::thread::sleep(std::time::Duration::from_millis(1200));
-                        let (dock_enabled, auto_hide, manually_hidden, is_busy) = {
+                        let (dock_enabled, auto_hide, quiet_hotkeys_fs, manually_hidden, is_busy, currently_paused) = {
                             let st = fs_handle.state::<AppState>();
-                            let cfg_pair = st
+                            let cfg_triple = st
                                 .config
                                 .lock()
                                 .ok()
@@ -3551,29 +3605,22 @@ pub fn run() {
                                     (
                                         c.always_show_dock_pill || c.dock_pill_enabled,
                                         c.auto_hide_fullscreen,
+                                        c.pause_hotkeys_in_fullscreen,
                                     )
                                 })
-                                .unwrap_or((false, false));
+                                .unwrap_or((false, false, false));
                             let manual_hide = st.dock_manually_hidden.load(Ordering::SeqCst);
                             let busy = !matches!(
                                 st.pipeline_state.lock().map(|g| *g).ok(),
                                 Some(PipelineState::Idle)
                             );
-                            (cfg_pair.0, cfg_pair.1, manual_hide, busy)
+                            let paused = st.hotkeys_paused.load(Ordering::SeqCst);
+                            (cfg_triple.0, cfg_triple.1, cfg_triple.2, manual_hide, busy, paused)
                         };
 
-                        if manually_hidden {
-                            continue;
-                        }
-
-                        if !dock_enabled || !auto_hide {
-                            if hidden_for_fullscreen {
-                                hidden_for_fullscreen = false;
-                                if dock_enabled {
-                                    sync_dock_visibility(&fs_handle, true);
-                                }
-                            }
-                            continue;
+                        if !quiet_hotkeys_fs && paused_for_fullscreen {
+                            paused_for_fullscreen = false;
+                            set_hotkeys_paused(fs_handle.clone(), false);
                         }
 
                         if is_busy {
@@ -3594,7 +3641,40 @@ pub fn run() {
                             })
                             .collect();
 
-                        let fullscreen = is_foreground_window_fullscreen(&bounds);
+                        let fullscreen = if (dock_enabled && auto_hide && !manually_hidden)
+                            || quiet_hotkeys_fs
+                            || paused_for_fullscreen
+                            || hidden_for_fullscreen
+                        {
+                            is_foreground_window_fullscreen(&bounds)
+                        } else {
+                            false
+                        };
+
+                        if quiet_hotkeys_fs {
+                            if fullscreen && !paused_for_fullscreen && !currently_paused {
+                                paused_for_fullscreen = true;
+                                set_hotkeys_paused(fs_handle.clone(), true);
+                            } else if !fullscreen && paused_for_fullscreen {
+                                paused_for_fullscreen = false;
+                                set_hotkeys_paused(fs_handle.clone(), false);
+                            }
+                        }
+
+                        if manually_hidden {
+                            continue;
+                        }
+
+                        if !dock_enabled || !auto_hide {
+                            if hidden_for_fullscreen {
+                                hidden_for_fullscreen = false;
+                                if dock_enabled {
+                                    sync_dock_visibility(&fs_handle, true);
+                                }
+                            }
+                            continue;
+                        }
+
                         if fullscreen && !hidden_for_fullscreen {
                             hidden_for_fullscreen = true;
                             let _ = dock.hide();
@@ -3743,6 +3823,7 @@ pub fn run() {
             get_autostart_status,
             set_autostart_status,
             list_input_devices,
+            test_microphone_level,
             set_dock_pill_visible,
             get_dock_position,
             move_dock_window,

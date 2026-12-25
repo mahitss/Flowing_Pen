@@ -205,19 +205,38 @@ fn is_code_like_leading_token(text: &str) -> bool {
         || first_token.chars().skip(1).any(|c| c.is_ascii_uppercase())
 }
 
-/// Strips standalone spoken filler words (`um`, `uh`, `umm`, `uhh`, `er`, `ah`, case-insensitive)
-/// while preserving legitimate words (`forum`, `umbrella`, `earth`), URLs, CLI flags, and
-/// double-quoted strings. Cleans up leftover whitespace and orphaned punctuation.
+pub const DEFAULT_FILLER_WORDS: &[&str] = &["um", "uh", "umm", "uhh", "er", "ah"];
+
+/// Strips standalone spoken filler words using the built-in default filler list.
 pub fn strip_filler_words(text: &str, enabled: bool) -> String {
+    strip_filler_words_with_list(text, enabled, &[])
+}
+
+/// Strips standalone spoken filler words (case-insensitive) using `custom_fillers`
+/// when non-empty, or falling back to `DEFAULT_FILLER_WORDS` when empty.
+/// Preserves legitimate substrings, URLs, CLI flags, and double-quoted strings.
+pub fn strip_filler_words_with_list(
+    text: &str,
+    enabled: bool,
+    custom_fillers: &[String],
+) -> String {
     if !enabled || text.trim().is_empty() {
         return text.to_string();
     }
 
+    let active_custom: Vec<String> = custom_fillers
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+
     let is_filler_core = |word: &str| {
-        matches!(
-            word.to_ascii_lowercase().as_str(),
-            "um" | "uh" | "umm" | "uhh" | "er" | "ah"
-        )
+        let lower = word.to_ascii_lowercase();
+        if active_custom.is_empty() {
+            DEFAULT_FILLER_WORDS.contains(&lower.as_str())
+        } else {
+            active_custom.iter().any(|f| f == &lower)
+        }
     };
 
     let mut out_lines: Vec<String> = Vec::new();
@@ -767,6 +786,27 @@ mod tests {
         assert_eq!(
             strip_filler_words("visit https://example.com/um --ah \"um yes\"", true),
             "visit https://example.com/um --ah \"um yes\""
+        );
+    }
+
+    #[test]
+    fn strip_filler_words_with_list_supports_custom_and_fallback() {
+        // Empty custom list falls back to built-in defaults.
+        assert_eq!(
+            strip_filler_words_with_list("um hello uh world", true, &[]),
+            "hello world"
+        );
+
+        let custom = vec!["Like".to_string(), "  actually ".to_string()];
+        // Strips custom fillers case-insensitively with word-boundary safety.
+        assert_eq!(
+            strip_filler_words_with_list("I, like, actually dislike factually um this", true, &custom),
+            "I, dislike factually um this"
+        );
+        // Disabled mode returns text untouched.
+        assert_eq!(
+            strip_filler_words_with_list("like actually", false, &custom),
+            "like actually"
         );
     }
 

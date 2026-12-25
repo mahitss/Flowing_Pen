@@ -177,6 +177,7 @@ export interface AppConfig {
   dock_pill_enabled: boolean;
   always_show_dock_pill: boolean;
   auto_hide_fullscreen: boolean;
+  pause_hotkeys_in_fullscreen: boolean;
   dock_idle_opacity: number;
   toggle_dock_hotkey: string;
   pause_hotkey: string;
@@ -203,6 +204,7 @@ export interface AppConfig {
   smart_modes_enabled: boolean;
   smart_app_formatting: boolean;
   remove_filler_words: boolean;
+  custom_filler_words: string[];
   smart_app_list: string[];
   preserve_raw_apps: string[];
   custom_app_rules: CustomAppRule[];
@@ -226,6 +228,12 @@ export const CONFIG_UPDATED_EVENT = "config-updated";
 
 export interface AudioLevelPayload {
   level: number;
+}
+
+export interface MicLevelTestResult {
+  peak: number;
+  rms: number;
+  samples: number;
 }
 
 export const GROQ_PRESET = {
@@ -263,6 +271,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   dock_pill_enabled: false,
   always_show_dock_pill: true,
   auto_hide_fullscreen: true,
+  pause_hotkeys_in_fullscreen: false,
   dock_idle_opacity: 65,
   toggle_dock_hotkey: "",
   pause_hotkey: "",
@@ -289,6 +298,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   smart_modes_enabled: true,
   smart_app_formatting: true,
   remove_filler_words: true,
+  custom_filler_words: [],
   smart_app_list: [...DEFAULT_SMART_APP_LIST],
   preserve_raw_apps: [],
   custom_app_rules: [],
@@ -569,6 +579,14 @@ export async function setAutostartStatus(enabled: boolean): Promise<boolean> {
 
 export async function listInputDevices(): Promise<string[]> {
   return invoke<string[]>("list_input_devices");
+}
+
+export async function testMicrophoneLevel(
+  durationMs?: number,
+): Promise<MicLevelTestResult> {
+  return invoke<MicLevelTestResult>("test_microphone_level", {
+    durationMs: durationMs ?? null,
+  });
 }
 
 export async function setDockPillVisible(visible: boolean): Promise<void> {

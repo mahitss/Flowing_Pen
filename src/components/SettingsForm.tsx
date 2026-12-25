@@ -32,6 +32,7 @@ import {
   importSnippetsJson,
   installLocalWhisperServer,
   listInputDevices,
+  testMicrophoneLevel,
   onAudioLevel,
   onDictationMetrics,
   onHistoryUpdated,
@@ -68,6 +69,7 @@ import {
   type LocalWhisperModel,
   type LocalWhisperProgress,
   type LocalWhisperStatus,
+  type MicLevelTestResult,
   type OutputTemplate,
   type PasteMode,
   type ProjectDictionary,
@@ -222,6 +224,7 @@ export function SettingsForm({
     dock_pill_enabled: config.dock_pill_enabled ?? false,
     always_show_dock_pill: config.always_show_dock_pill ?? true,
     auto_hide_fullscreen: config.auto_hide_fullscreen ?? true,
+    pause_hotkeys_in_fullscreen: config.pause_hotkeys_in_fullscreen ?? false,
     dock_idle_opacity: config.dock_idle_opacity ?? 65,
     toggle_dock_hotkey: config.toggle_dock_hotkey ?? "",
     pause_hotkey: config.pause_hotkey ?? "",
@@ -247,6 +250,7 @@ export function SettingsForm({
     smart_modes_enabled: config.smart_modes_enabled ?? true,
     smart_app_formatting: config.smart_app_formatting ?? true,
     remove_filler_words: config.remove_filler_words ?? true,
+    custom_filler_words: config.custom_filler_words ?? [],
     smart_app_list: config.smart_app_list ?? [...DEFAULT_SMART_APP_LIST],
     preserve_raw_apps: config.preserve_raw_apps ?? [],
     custom_app_rules: (config.custom_app_rules ?? []).map((r) => ({ ...r })),
@@ -332,6 +336,12 @@ export function SettingsForm({
   const [snippetImportErr, setSnippetImportErr] = useState<string | null>(null);
   const [copiedSnippetKey, setCopiedSnippetKey] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [micTestBusy, setMicTestBusy] = useState(false);
+  const [micTestResult, setMicTestResult] = useState<MicLevelTestResult | null>(null);
+  const [micTestError, setMicTestError] = useState<string | null>(null);
+  const [fillerInput, setFillerInput] = useState(
+    (config.custom_filler_words ?? []).join(", "),
+  );
   const [macroTrigger, setMacroTrigger] = useState("");
   const [macroExpansion, setMacroExpansion] = useState("");
   const [ruleExe, setRuleExe] = useState("");
@@ -2083,6 +2093,56 @@ export function SettingsForm({
                 Refresh
               </button>
             </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!tauriAvailable || micTestBusy}
+                onClick={() => {
+                  setMicTestBusy(true);
+                  setMicTestError(null);
+                  setMicTestResult(null);
+                  void testMicrophoneLevel(1400)
+                    .then((res) => setMicTestResult(res))
+                    .catch((err) => setMicTestError(formatIpcError(err)))
+                    .finally(() => setMicTestBusy(false));
+                }}
+                className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                {micTestBusy ? "Testing…" : "Test Mic"}
+              </button>
+              {micTestResult && (
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-zinc-800">
+                    <div
+                      className={`h-full transition-all ${
+                        micTestResult.rms >= 0.015 || micTestResult.peak >= 0.08
+                          ? "bg-emerald-400"
+                          : "bg-amber-400"
+                      }`}
+                      style={{
+                        width: `${Math.min(100, Math.round(micTestResult.peak * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  <span
+                    className={`shrink-0 font-mono text-[10px] ${
+                      micTestResult.rms >= 0.015 || micTestResult.peak >= 0.08
+                        ? "text-emerald-300"
+                        : "text-amber-300"
+                    }`}
+                  >
+                    {micTestResult.rms >= 0.015 || micTestResult.peak >= 0.08
+                      ? `OK ${(micTestResult.peak * 100).toFixed(0)}%`
+                      : "Quiet"}
+                  </span>
+                </div>
+              )}
+              {micTestError && (
+                <span className="truncate text-[10px] text-rose-300">
+                  {micTestError}
+                </span>
+              )}
+            </div>
             <select
               id="input-device"
               value={draft.input_device_name ?? ""}
@@ -2382,18 +2442,35 @@ export function SettingsForm({
                 Hides the floating pill over fullscreen games, videos, and presentations.
               </p>
             </div>
-            <input
-              type="checkbox"
-              aria-label="Auto-Hide in Fullscreen"
-              checked={draft.auto_hide_fullscreen}
-              onChange={(e) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  auto_hide_fullscreen: e.target.checked,
-                }))
-              }
-              className="h-4 w-4 accent-emerald-500"
-            />
+            <div className="flex shrink-0 flex-wrap items-center gap-4">
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-300">
+                <input
+                  type="checkbox"
+                  aria-label="Quiet Hotkeys in Fullscreen"
+                  checked={draft.pause_hotkeys_in_fullscreen}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      pause_hotkeys_in_fullscreen: e.target.checked,
+                    }))
+                  }
+                  className="h-3.5 w-3.5 accent-emerald-500"
+                />
+                Quiet Hotkeys in Fullscreen
+              </label>
+              <input
+                type="checkbox"
+                aria-label="Auto-Hide in Fullscreen"
+                checked={draft.auto_hide_fullscreen}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    auto_hide_fullscreen: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 accent-emerald-500"
+              />
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">
@@ -2539,6 +2616,35 @@ export function SettingsForm({
                   }))
                 }
                 className="h-4 w-4 accent-emerald-500"
+              />
+            </div>
+
+            <div className="space-y-1 border-t border-zinc-800/70 pt-2">
+              <label
+                htmlFor="custom-fillers"
+                className="text-[10px] font-medium text-zinc-400"
+              >
+                Custom Filler Words{" "}
+                <span className="font-normal text-zinc-500">(optional, comma-separated)</span>
+              </label>
+              <input
+                id="custom-fillers"
+                type="text"
+                value={fillerInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setFillerInput(raw);
+                  const parsed = raw
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  setDraft((prev) => ({
+                    ...prev,
+                    custom_filler_words: parsed,
+                  }));
+                }}
+                placeholder="Defaults: um, uh, umm, uhh, er, ah"
+                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
               />
             </div>
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## Flowing Pen v2.8.0
+
+Power-workflow release spanning M074.1–M076.1: **Per-App Voice Snippets**, **Snippets JSON Import/Export**, **7-Way Global Hotkeys**, **DockPill Paused State**, **Open Config Folder**, and **Force-Clear History**.
+
+### What's New
+- **Per-App Voice Snippets & Duplicate Check:** Added `app_filter` scoping (`apply_voice_snippets_for_app`) preferring app-specific over global matches, plus `find_duplicate_snippets` surfacing inline amber warnings for duplicate `(trigger, app_filter)` pairs.
+- **Snippets JSON Import/Export & Copy Preview:** Added `export_snippets_json`, `import_snippets_json` (deduping via `merge_imported_snippets` while preserving app scopes and rotating backups), and a per-row **Copy** button on each snippet.
+- **7-Way Global Hotkeys & Active Shortcuts Copy:** Added optional `copy_last_hotkey` and `retranscribe_hotkey` with refactored 7-way collision checks & rollback, plus a **Copy** button on the **Active Shortcuts** card.
+- **DockPill Paused State, Open Config Folder & Force-Clear History:** Added amber `Hotkeys paused` indicator/tooltip on `DockPill`, `open_config_folder`, and a two-step **Clear All → Confirm?** button in Recent Dictations (passing `force: true`).
+
+### Verification
+- 80/80 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v2.7.0
 
 Power-user & reliability suite spanning M067.1–M072.1: global **Pause/Resume** & **Quick-Undo** hotkeys, **Reset Dock Visuals**, **Smart Filler-Word Cleanup**, **Preserve Raw Apps**, **rolling config backups**, **live Session WPM stats**, **pinned-preserving history clear & export**, **Hotkey Health strip**, **Active Shortcuts card**, **Sound Cue tester**, and a **secret-free diagnostics bundle**.

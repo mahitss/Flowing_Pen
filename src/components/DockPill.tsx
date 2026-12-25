@@ -3,11 +3,13 @@ import {
   DEFAULT_CONFIG,
   getConfig,
   getDockPosition,
+  getHotkeysPaused,
   getPipelineState,
   isTauriRuntime,
   moveDockWindow,
   onAudioLevel,
   onConfigUpdated,
+  onHotkeysPausedChanged,
   onPipelineStateChanged,
   onPipelineSuccess,
   openSettings,
@@ -65,6 +67,7 @@ export function DockPill() {
   const [copiedFallback, setCopiedFallback] = useState(false);
   const [hotkey, setHotkey] = useState(DEFAULT_CONFIG.hotkey);
   const [idleOpacity, setIdleOpacity] = useState(DEFAULT_CONFIG.dock_idle_opacity);
+  const [hotkeysPaused, setHotkeysPaused] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -78,7 +81,26 @@ export function DockPill() {
     let unlistenLevel: (() => void) | null = null;
     let unlistenSuccess: (() => void) | null = null;
     let unlistenConfig: (() => void) | null = null;
+    let unlistenPaused: (() => void) | null = null;
     let copiedTimer: number | null = null;
+
+    void getHotkeysPaused()
+      .then((paused) => {
+        if (!disposed) setHotkeysPaused(paused);
+      })
+      .catch(() => {});
+
+    void onHotkeysPausedChanged((paused) => {
+      if (!disposed) setHotkeysPaused(paused);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenPaused = fn;
+        }
+      })
+      .catch(() => {});
 
     void getPipelineState()
       .then((current) => {
@@ -173,6 +195,7 @@ export function DockPill() {
       unlistenLevel?.();
       unlistenSuccess?.();
       unlistenConfig?.();
+      unlistenPaused?.();
     };
   }, []);
 
@@ -190,7 +213,9 @@ export function DockPill() {
       ? `Stop recording (${hotkey})`
       : isProcessing
         ? "Processing dictation"
-        : `Dictate ${hotkey}`;
+        : hotkeysPaused
+          ? "Hotkeys paused — click to dictate or resume"
+          : `Dictate ${hotkey}`;
 
   const handleToggle = () => {
     if (suppressClickRef.current) {
@@ -382,7 +407,13 @@ export function DockPill() {
               title={tooltip}
               className="flex h-[16px] w-[16px] items-center justify-center rounded-full transition-colors hover:bg-white/10 active:scale-95"
             >
-              <span className="h-[6px] w-[6px] rounded-full bg-zinc-500 transition-colors group-hover:bg-rose-400/90" />
+              <span
+                className={`h-[6px] w-[6px] rounded-full transition-colors ${
+                  hotkeysPaused
+                    ? "bg-amber-400/90 opacity-80"
+                    : "bg-zinc-500 group-hover:bg-rose-400/90"
+                }`}
+              />
             </button>
           </>
         )}

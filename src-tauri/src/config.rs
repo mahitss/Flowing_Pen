@@ -710,6 +710,34 @@ pub fn check_hotkey_health(cfg: &AppConfig) -> Vec<String> {
     warnings
 }
 
+/// Checks `snippets` for duplicate `(trigger, app_filter)` pairs (case-insensitive, trimmed).
+/// Returns human-readable warnings (empty when all entries are unique).
+pub fn find_duplicate_snippets(snippets: &[Snippet]) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let mut seen: Vec<(String, String)> = Vec::new();
+
+    for snippet in snippets {
+        let trigger = snippet.trigger.trim();
+        if trigger.is_empty() {
+            continue;
+        }
+        let scope = snippet.app_filter.trim();
+        let key = (trigger.to_ascii_lowercase(), scope.to_ascii_lowercase());
+        if seen.contains(&key) {
+            if scope.is_empty() {
+                warnings.push(format!("Duplicate global snippet trigger '{trigger}'."));
+            } else {
+                warnings.push(format!(
+                    "Duplicate snippet trigger '{trigger}' for app '{scope}'."
+                ));
+            }
+        } else {
+            seen.push(key);
+        }
+    }
+    warnings
+}
+
 /// Validates and persists `config.json` to an explicit path.
 pub fn save_config_at(path: &Path, cfg: &AppConfig) -> Result<()> {
     let mut normalized = cfg.clone();
@@ -1196,6 +1224,57 @@ mod tests {
             serde_json::from_str(r#"{"trigger":"sig","replacement":"Best"}"#)
                 .expect("legacy snippet");
         assert_eq!(legacy_snip.app_filter, "");
+    }
+
+    #[test]
+    fn find_duplicate_snippets_checks_trigger_and_scope_pairs() {
+        // Same trigger in different scopes (global vs code.exe vs slack) is valid.
+        let unique = vec![
+            Snippet {
+                trigger: "sig".to_string(),
+                replacement: "Global".to_string(),
+                app_filter: String::new(),
+            },
+            Snippet {
+                trigger: "sig".to_string(),
+                replacement: "Code".to_string(),
+                app_filter: "code.exe".to_string(),
+            },
+            Snippet {
+                trigger: "sig".to_string(),
+                replacement: "Slack".to_string(),
+                app_filter: "slack".to_string(),
+            },
+        ];
+        assert!(find_duplicate_snippets(&unique).is_empty());
+
+        // Global duplicate + identical scoped duplicate (case-insensitive).
+        let dups = vec![
+            Snippet {
+                trigger: "sig".to_string(),
+                replacement: "A".to_string(),
+                app_filter: String::new(),
+            },
+            Snippet {
+                trigger: "SIG".to_string(),
+                replacement: "B".to_string(),
+                app_filter: "  ".to_string(),
+            },
+            Snippet {
+                trigger: "hi".to_string(),
+                replacement: "C".to_string(),
+                app_filter: "Code.exe".to_string(),
+            },
+            Snippet {
+                trigger: "Hi".to_string(),
+                replacement: "D".to_string(),
+                app_filter: "code.exe".to_string(),
+            },
+        ];
+        let warnings = find_duplicate_snippets(&dups);
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings[0].contains("global snippet trigger 'SIG'"));
+        assert!(warnings[1].contains("trigger 'Hi' for app 'code.exe'"));
     }
 
     #[test]

@@ -283,6 +283,7 @@ export function SettingsForm({
   const [recentSearch, setRecentSearch] = useState("");
   const [copiedPinnedCount, setCopiedPinnedCount] = useState<number | null>(null);
   const [copiedExportMd, setCopiedExportMd] = useState(false);
+  const [copiedShortcuts, setCopiedShortcuts] = useState(false);
   const [hotkeyHealth, setHotkeyHealth] = useState<string[]>([]);
   const [wavPath, setWavPath] = useState("");
   const [wavBusy, setWavBusy] = useState(false);
@@ -1848,9 +1849,40 @@ export function SettingsForm({
               <span className="text-[10px] font-medium text-zinc-400">
                 Active Shortcuts
               </span>
-              <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
-                {draft.hotkey_mode === "push_to_talk" ? "Push-to-Talk" : "Toggle"}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                  {draft.hotkey_mode === "push_to_talk" ? "Push-to-Talk" : "Toggle"}
+                </span>
+                <button
+                  type="button"
+                  disabled={!tauriAvailable}
+                  onClick={() => {
+                    const modeLabel =
+                      draft.hotkey_mode === "push_to_talk" ? "Push-to-Talk" : "Toggle";
+                    const rows = [
+                      ["Dictate", draft.hotkey],
+                      ["Edit Mode", draft.edit_mode_hotkey],
+                      ["Toggle Dock", draft.toggle_dock_hotkey],
+                      ["Pause / Resume", draft.pause_hotkey],
+                      ["Quick-Undo", draft.undo_hotkey],
+                      ["Copy Last", draft.copy_last_hotkey],
+                      ["Re-Transcribe", draft.retranscribe_hotkey],
+                    ]
+                      .map(([label, val]) => `- **${label}:** \`${val.trim() || "Unset"}\``)
+                      .join("\n");
+                    const md = `### Flowing Pen Active Shortcuts\n- **Hotkey Mode:** \`${modeLabel}\`\n${rows}`;
+                    void copyTextToClipboard(md)
+                      .then(() => {
+                        setCopiedShortcuts(true);
+                        window.setTimeout(() => setCopiedShortcuts(false), 1800);
+                      })
+                      .catch(() => {});
+                  }}
+                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  {copiedShortcuts ? "Copied ✓" : "Copy"}
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-1.5 text-[10px] sm:grid-cols-4">
               {(
@@ -3875,6 +3907,34 @@ export function SettingsForm({
               Add
             </button>
           </div>
+
+          {(() => {
+            const seen = new Set<string>();
+            const dupWarnings: string[] = [];
+            for (const s of draft.voice_snippets) {
+              const t = s.trigger.trim();
+              if (!t) continue;
+              const f = (s.app_filter ?? "").trim();
+              const k = `${t.toLowerCase()}::${f.toLowerCase()}`;
+              if (seen.has(k)) {
+                dupWarnings.push(
+                  f
+                    ? `Duplicate snippet '${t}' for app '${f}'.`
+                    : `Duplicate global snippet '${t}'.`,
+                );
+              } else {
+                seen.add(k);
+              }
+            }
+            if (dupWarnings.length === 0) return null;
+            return (
+              <div className="space-y-1 rounded-lg border border-amber-700/60 bg-amber-950/35 px-3 py-1.5 text-[11px] text-amber-200">
+                {dupWarnings.map((w, idx) => (
+                  <p key={idx}>{w}</p>
+                ))}
+              </div>
+            );
+          })()}
 
           {draft.voice_snippets.length > 0 ? (
             <ul className="space-y-1.5 pt-1">

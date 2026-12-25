@@ -167,6 +167,8 @@ export interface AppConfig {
   dock_pill_enabled: boolean;
   always_show_dock_pill: boolean;
   auto_hide_fullscreen: boolean;
+  dock_idle_opacity: number;
+  toggle_dock_hotkey: string;
   dock_pill_x: number | null;
   dock_pill_y: number | null;
   input_device_name: string | null;
@@ -244,6 +246,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   dock_pill_enabled: false,
   always_show_dock_pill: true,
   auto_hide_fullscreen: true,
+  dock_idle_opacity: 65,
+  toggle_dock_hotkey: "",
   dock_pill_x: null,
   dock_pill_y: null,
   input_device_name: null,

@@ -9,6 +9,7 @@ use std::thread;
 struct HotkeyIds {
     dictate_id: Option<u32>,
     edit_mode_id: Option<u32>,
+    toggle_dock_id: Option<u32>,
     cancel_id: Option<u32>,
 }
 
@@ -16,6 +17,7 @@ struct HotkeyStateOnMainThread {
     manager: GlobalHotKeyManager,
     dictate: Option<HotKey>,
     edit_mode: Option<HotKey>,
+    toggle_dock: Option<HotKey>,
     cancel: Option<HotKey>,
     ids: Arc<Mutex<HotkeyIds>>,
 }
@@ -37,18 +39,21 @@ pub fn parse_hotkey(hotkey_str: &str) -> Result<HotKey> {
         .with_context(|| format!("Invalid global hotkey expression: '{trimmed}'"))
 }
 
-/// Registers both the dictation toggle hotkey and the Edit Mode hotkey on the calling
-/// (main/UI) thread and spawns a single listener thread matching active hotkey IDs.
-pub fn register_hotkeys<FD, FE, FC>(
+/// Registers the dictation toggle hotkey, Edit Mode hotkey, and optional Dock toggle hotkey
+/// on the calling (main/UI) thread and spawns a single listener thread matching active hotkey IDs.
+pub fn register_hotkeys<FD, FE, FT, FC>(
     dictate_str: &str,
     edit_mode_str: &str,
+    toggle_dock_str: &str,
     on_dictate: FD,
     on_edit_mode: FE,
+    on_toggle_dock: FT,
     on_cancel: FC,
 ) -> Result<()>
 where
     FD: Fn(HotKeyState) + Send + Sync + 'static,
     FE: Fn(HotKeyState) + Send + Sync + 'static,
+    FT: Fn() + Send + Sync + 'static,
     FC: Fn() + Send + Sync + 'static,
 {
     let dictate_hk = parse_hotkey(dictate_str)?;
@@ -56,6 +61,15 @@ where
     if dictate_hk.id() == edit_hk.id() {
         bail!("Dictation hotkey and Edit Mode hotkey must be different shortcuts");
     }
+    let toggle_dock_hk = if toggle_dock_str.trim().is_empty() {
+        None
+    } else {
+        let hk = parse_hotkey(toggle_dock_str)?;
+        if hk.id() == dictate_hk.id() || hk.id() == edit_hk.id() {
+            bail!("Toggle Dock hotkey must differ from dictation and Edit Mode shortcuts");
+        }
+        Some(hk)
+    };
 
     let manager = GlobalHotKeyManager::new().context("Failed to initialize GlobalHotKeyManager")?;
     manager
@@ -68,9 +82,20 @@ where
             .with_context(|| format!("Failed to register Edit Mode hotkey '{edit_mode_str}'"));
     }
 
+    if let Some(dock_hk) = toggle_dock_hk {
+        if let Err(err) = manager.register(dock_hk) {
+            let _ = manager.unregister(dictate_hk);
+            let _ = manager.unregister(edit_hk);
+            return Err(err).with_context(|| {
+                format!("Failed to register Toggle Dock hotkey '{toggle_dock_str}'")
+            });
+        }
+    }
+
     let ids = Arc::new(Mutex::new(HotkeyIds {
         dictate_id: Some(dictate_hk.id()),
         edit_mode_id: Some(edit_hk.id()),
+        toggle_dock_id: toggle_dock_hk.map(|hk| hk.id()),
         cancel_id: None,
     }));
     let ids_for_thread = Arc::clone(&ids);
@@ -80,6 +105,7 @@ where
             manager,
             dictate: Some(dictate_hk),
             edit_mode: Some(edit_hk),
+            toggle_dock: toggle_dock_hk,
             cancel: None,
             ids,
         });
@@ -91,10 +117,11 @@ where
             let receiver = GlobalHotKeyEvent::receiver();
             while let Ok(event) = receiver.recv() {
                 let state = event.state();
-                let (is_dictate, is_edit, is_cancel) = match ids_for_thread.lock() {
+                let (is_dictate, is_edit, is_toggle_dock, is_cancel) = match ids_for_thread.lock() {
                     Ok(guard) => (
                         guard.dictate_id == Some(event.id()),
                         guard.edit_mode_id == Some(event.id()),
+                        guard.toggle_dock_id == Some(event.id()),
                         guard.cancel_id == Some(event.id()),
                     ),
                     Err(_) => continue,
@@ -103,6 +130,8 @@ where
                     on_dictate(state);
                 } else if is_edit {
                     on_edit_mode(state);
+                } else if is_toggle_dock && state == HotKeyState::Pressed {
+                    on_toggle_dock();
                 } else if is_cancel && state == HotKeyState::Pressed {
                     on_cancel();
                 }
@@ -154,16 +183,29 @@ pub fn unregister_cancel_hotkey() {
     });
 }
 
-/// Live-updates both global hotkeys on the main thread.
+/// Live-updates global hotkeys (including optional Toggle Dock hotkey) on the main thread.
 ///
-/// If registering either new shortcut fails (invalid syntax, duplicate, or already
+/// If registering any new shortcut fails (invalid syntax, duplicate, or already
 /// taken by another app), the previous shortcuts are restored automatically.
-pub fn reregister_hotkeys(dictate_str: &str, edit_mode_str: &str) -> Result<()> {
+pub fn reregister_hotkeys(
+    dictate_str: &str,
+    edit_mode_str: &str,
+    toggle_dock_str: &str,
+) -> Result<()> {
     let new_dictate = parse_hotkey(dictate_str)?;
     let new_edit = parse_hotkey(edit_mode_str)?;
     if new_dictate.id() == new_edit.id() {
         bail!("Dictation hotkey and Edit Mode hotkey must be different shortcuts");
     }
+    let new_toggle_dock = if toggle_dock_str.trim().is_empty() {
+        None
+    } else {
+        let hk = parse_hotkey(toggle_dock_str)?;
+        if hk.id() == new_dictate.id() || hk.id() == new_edit.id() {
+            bail!("Toggle Dock hotkey must differ from dictation and Edit Mode shortcuts");
+        }
+        Some(hk)
+    };
 
     HOTKEY_STATE.with(|slot| {
         let mut borrow = slot.borrow_mut();
@@ -173,8 +215,12 @@ pub fn reregister_hotkeys(dictate_str: &str, edit_mode_str: &str) -> Result<()> 
 
         let old_dictate = state.dictate;
         let old_edit = state.edit_mode;
+        let old_toggle_dock = state.toggle_dock;
 
-        if old_dictate == Some(new_dictate) && old_edit == Some(new_edit) {
+        if old_dictate == Some(new_dictate)
+            && old_edit == Some(new_edit)
+            && old_toggle_dock == new_toggle_dock
+        {
             return Ok(());
         }
 
@@ -183,6 +229,9 @@ pub fn reregister_hotkeys(dictate_str: &str, edit_mode_str: &str) -> Result<()> 
             let _ = state.manager.unregister(prev);
         }
         if let Some(prev) = old_edit {
+            let _ = state.manager.unregister(prev);
+        }
+        if let Some(prev) = old_toggle_dock {
             let _ = state.manager.unregister(prev);
         }
 
@@ -196,6 +245,19 @@ pub fn reregister_hotkeys(dictate_str: &str, edit_mode_str: &str) -> Result<()> 
                     anyhow::anyhow!(err)
                         .context(format!("Failed to register Edit Mode hotkey '{edit_mode_str}'"))
                 })
+            })
+            .and_then(|()| {
+                if let Some(dock_hk) = new_toggle_dock {
+                    state.manager.register(dock_hk).map_err(|err| {
+                        let _ = state.manager.unregister(new_dictate);
+                        let _ = state.manager.unregister(new_edit);
+                        anyhow::anyhow!(err).context(format!(
+                            "Failed to register Toggle Dock hotkey '{toggle_dock_str}'"
+                        ))
+                    })
+                } else {
+                    Ok(())
+                }
             });
 
         if let Err(err) = reg_result {
@@ -206,14 +268,19 @@ pub fn reregister_hotkeys(dictate_str: &str, edit_mode_str: &str) -> Result<()> 
             if let Some(prev) = old_edit {
                 let _ = state.manager.register(prev);
             }
+            if let Some(prev) = old_toggle_dock {
+                let _ = state.manager.register(prev);
+            }
             return Err(err);
         }
 
         state.dictate = Some(new_dictate);
         state.edit_mode = Some(new_edit);
+        state.toggle_dock = new_toggle_dock;
         if let Ok(mut ids) = state.ids.lock() {
             ids.dictate_id = Some(new_dictate.id());
             ids.edit_mode_id = Some(new_edit.id());
+            ids.toggle_dock_id = new_toggle_dock.map(|hk| hk.id());
         }
         Ok(())
     })

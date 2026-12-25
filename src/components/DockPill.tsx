@@ -64,6 +64,8 @@ export function DockPill() {
   const [level, setLevel] = useState(0);
   const [copiedFallback, setCopiedFallback] = useState(false);
   const [hotkey, setHotkey] = useState(DEFAULT_CONFIG.hotkey);
+  const [idleOpacity, setIdleOpacity] = useState(DEFAULT_CONFIG.dock_idle_opacity);
+  const [isHovered, setIsHovered] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
   const dragRef = useRef<DragSession | null>(null);
@@ -86,15 +88,21 @@ export function DockPill() {
 
     void getConfig()
       .then((cfg) => {
-        if (!disposed && cfg.hotkey?.trim()) {
-          setHotkey(cfg.hotkey.trim());
+        if (!disposed) {
+          if (cfg.hotkey?.trim()) setHotkey(cfg.hotkey.trim());
+          if (Number.isFinite(cfg.dock_idle_opacity)) {
+            setIdleOpacity(Math.min(100, Math.max(30, cfg.dock_idle_opacity)));
+          }
         }
       })
       .catch(() => {});
 
     void onConfigUpdated((cfg) => {
-      if (!disposed && cfg.hotkey?.trim()) {
-        setHotkey(cfg.hotkey.trim());
+      if (!disposed) {
+        if (cfg.hotkey?.trim()) setHotkey(cfg.hotkey.trim());
+        if (Number.isFinite(cfg.dock_idle_opacity)) {
+          setIdleOpacity(Math.min(100, Math.max(30, cfg.dock_idle_opacity)));
+        }
       }
     })
       .then((fn) => {
@@ -170,6 +178,11 @@ export function DockPill() {
 
   const isRecording = state === "Recording";
   const isProcessing = state === "Processing";
+  const isIdle = state === "Idle";
+  const pillOpacity =
+    isIdle && !isHovered && !isDragging && !copiedFallback
+      ? idleOpacity / 100
+      : 1;
 
   const tooltip = copiedFallback
     ? "Copied to clipboard (paste fallback)"
@@ -278,6 +291,9 @@ export function DockPill() {
     <div className="flex h-screen w-screen items-center justify-center bg-transparent select-none">
       <div
         title={tooltip}
+        style={{ opacity: pillOpacity }}
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}

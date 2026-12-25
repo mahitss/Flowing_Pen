@@ -132,21 +132,15 @@ pub fn classify_window_context(process_name: &str, window_title: Option<&str>) -
     }
 }
 
-/// Applies lightweight deterministic formatting for the active foreground app.
-/// Strips a single trailing period (preserving `...`) when `app_name` matches
-/// any entry in `smart_apps` (case-insensitive executable basename match).
-pub fn format_for_app_context_with_list(
-    text: &str,
-    app_name: &str,
-    smart_apps: &[String],
-) -> String {
+/// Returns true when `app_name` matches any entry in `smart_apps` (case-insensitive basename).
+pub fn is_app_in_smart_list(app_name: &str, smart_apps: &[String]) -> bool {
     let normalized = app_name
         .trim()
         .rsplit(['\\', '/'])
         .next()
         .unwrap_or("")
         .to_ascii_lowercase();
-    let matched = !normalized.is_empty()
+    !normalized.is_empty()
         && smart_apps.iter().any(|entry| {
             let candidate = entry
                 .trim()
@@ -155,8 +149,84 @@ pub fn format_for_app_context_with_list(
                 .unwrap_or("")
                 .to_ascii_lowercase();
             !candidate.is_empty() && candidate == normalized
-        });
-    if matched {
+        })
+}
+
+/// Normalizes edge/redundant whitespace and (for prose apps when enabled) capitalizes
+/// the leading alphabetic word without mutating URLs, paths, flags, or code identifiers.
+pub fn normalize_dictation_spacing(
+    text: &str,
+    smart_app_formatting: bool,
+    is_terminal: bool,
+) -> String {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+
+    let mut collapsed = String::with_capacity(trimmed.len());
+    for (idx, line) in trimmed.split('\n').enumerate() {
+        if idx > 0 {
+            collapsed.push('\n');
+        }
+        let line_trimmed = line.trim_end_matches('\r').trim();
+        let mut prev_space = false;
+        for ch in line_trimmed.chars() {
+            if ch == ' ' || ch == '\t' {
+                if !prev_space {
+                    collapsed.push(' ');
+                    prev_space = true;
+                }
+            } else {
+                collapsed.push(ch);
+                prev_space = false;
+            }
+        }
+    }
+
+    if !smart_app_formatting || is_terminal {
+        return collapsed;
+    }
+
+    let first_token = collapsed.split_whitespace().next().unwrap_or("");
+    let looks_code_like = first_token.contains(':')
+        || first_token.contains('/')
+        || first_token.contains('\\')
+        || first_token.contains('_')
+        || first_token.contains('.')
+        || first_token.starts_with('-')
+        || first_token.starts_with('@')
+        || first_token.starts_with('#')
+        || first_token.starts_with('$')
+        || first_token.chars().skip(1).any(|c| c.is_ascii_uppercase());
+
+    if looks_code_like {
+        return collapsed;
+    }
+
+    let mut chars = collapsed.chars();
+    let Some(first) = chars.next() else {
+        return collapsed;
+    };
+    if first.is_lowercase() {
+        let mut out = String::with_capacity(collapsed.len());
+        out.extend(first.to_uppercase());
+        out.push_str(chars.as_str());
+        out
+    } else {
+        collapsed
+    }
+}
+
+/// Applies lightweight deterministic formatting for the active foreground app.
+/// Strips a single trailing period (preserving `...`) when `app_name` matches
+/// any entry in `smart_apps` (case-insensitive executable basename match).
+pub fn format_for_app_context_with_list(
+    text: &str,
+    app_name: &str,
+    smart_apps: &[String],
+) -> String {
+    if is_app_in_smart_list(app_name, smart_apps) {
         let trimmed = text.trim_end();
         if trimmed.ends_with('.') && !trimmed.ends_with("..") {
             return trimmed[..trimmed.len() - 1].to_string();
@@ -429,5 +499,39 @@ mod tests {
             .unwrap()
             .contains("polished sentences"));
         assert!(formatting_hint_for_category(AppCategory::General).is_none());
+    }
+
+    #[test]
+    fn normalize_dictation_spacing_handles_whitespace_prose_terminal_and_empty() {
+        assert_eq!(normalize_dictation_spacing("", true, false), "");
+        assert_eq!(normalize_dictation_spacing("   \t  ", true, false), "");
+        assert_eq!(
+            normalize_dictation_spacing("  hello   world.  ", true, false),
+            "Hello world."
+        );
+        assert_eq!(
+            normalize_dictation_spacing("  git   status  ", true, true),
+            "git status"
+        );
+        assert_eq!(
+            normalize_dictation_spacing("  hello   world  ", false, false),
+            "hello world"
+        );
+        assert_eq!(
+            normalize_dictation_spacing("camelCase value", true, false),
+            "camelCase value"
+        );
+        assert_eq!(
+            normalize_dictation_spacing("https://example.com/path", true, false),
+            "https://example.com/path"
+        );
+        assert_eq!(
+            normalize_dictation_spacing("foo_bar baz", true, false),
+            "foo_bar baz"
+        );
+        assert_eq!(
+            normalize_dictation_spacing("  first   line \n  second  line  ", true, true),
+            "first line\nsecond line"
+        );
     }
 }

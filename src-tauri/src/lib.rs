@@ -247,6 +247,7 @@ pub struct AppState {
     pub user_requested_quit: AtomicBool,
     pub audio_ducked: AtomicBool,
     pub hotkeys_paused: AtomicBool,
+    pub dock_manually_hidden: AtomicBool,
     pub last_audio_wav: Mutex<Option<Vec<u8>>>,
     pub stats: Mutex<stats::DictationStats>,
 }
@@ -269,6 +270,7 @@ impl AppState {
             user_requested_quit: AtomicBool::new(false),
             audio_ducked: AtomicBool::new(false),
             hotkeys_paused: AtomicBool::new(false),
+            dock_manually_hidden: AtomicBool::new(false),
             last_audio_wav: Mutex::new(None),
             stats: Mutex::new(stats::load_stats()),
         }
@@ -620,12 +622,20 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     hotkey::parse_hotkey(&new_config.hotkey).map_err(|e| e.to_string())?;
     hotkey::parse_hotkey(&new_config.edit_mode_hotkey).map_err(|e| e.to_string())?;
 
-    let (dictate_hk, edit_hk) = (new_config.hotkey.clone(), new_config.edit_mode_hotkey.clone());
+    let (dictate_hk, edit_hk, toggle_dock_hk) = (
+        new_config.hotkey.clone(),
+        new_config.edit_mode_hotkey.clone(),
+        new_config.toggle_dock_hotkey.trim().to_string(),
+    );
+    if !toggle_dock_hk.is_empty() {
+        hotkey::parse_hotkey(&toggle_dock_hk).map_err(|e| e.to_string())?;
+    }
     let (tx, rx) = mpsc::channel::<Result<(), String>>();
     let app_for_main = app.clone();
     app_for_main
         .run_on_main_thread(move || {
-            let res = hotkey::reregister_hotkeys(&dictate_hk, &edit_hk).map_err(|e| e.to_string());
+            let res = hotkey::reregister_hotkeys(&dictate_hk, &edit_hk, &toggle_dock_hk)
+                .map_err(|e| e.to_string());
             let _ = tx.send(res);
         })
         .map_err(|e| format!("Failed to schedule hotkey update on main thread: {e}"))?;
@@ -633,14 +643,14 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     match rx.recv() {
         Ok(Ok(())) => {
             log_diagnostic(&format!(
-                "hotkey_reregistered: dictate='{}' edit='{}'",
-                new_config.hotkey, new_config.edit_mode_hotkey
+                "hotkey_reregistered: dictate='{}' edit='{}' toggle_dock='{}'",
+                new_config.hotkey, new_config.edit_mode_hotkey, new_config.toggle_dock_hotkey
             ));
         }
         Ok(Err(err)) => {
             log_diagnostic(&format!(
-                "hotkey_reregister_failed: dictate='{}' edit='{}' err={err} (previous hotkeys restored)",
-                new_config.hotkey, new_config.edit_mode_hotkey
+                "hotkey_reregister_failed: dictate='{}' edit='{}' toggle_dock='{}' err={err} (previous hotkeys restored)",
+                new_config.hotkey, new_config.edit_mode_hotkey, new_config.toggle_dock_hotkey
             ));
             return Err(err);
         }
@@ -650,6 +660,13 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     let mut normalized = new_config;
     normalized.auto_stop_silence_ms =
         config::clamp_auto_stop_silence_ms(normalized.auto_stop_silence_ms);
+    normalized.dock_idle_opacity = config::clamp_dock_idle_opacity(normalized.dock_idle_opacity);
+    normalized.toggle_dock_hotkey = normalized.toggle_dock_hotkey.trim().to_string();
+    if normalized.always_show_dock_pill || normalized.dock_pill_enabled {
+        app.state::<AppState>()
+            .dock_manually_hidden
+            .store(false, Ordering::SeqCst);
+    }
     config::save_config(&normalized).map_err(|e| e.to_string())?;
     sync_dock_visibility(
         &app,
@@ -1482,8 +1499,30 @@ async fn import_non_secret_config(app: AppHandle, json: String) -> Result<AppCon
     update_config(app, parsed).await
 }
 
+fn toggle_dock_pill_visibility(app: &AppHandle) {
+    let Some(dock) = app.get_webview_window("dock") else {
+        return;
+    };
+    let visible = dock.is_visible().unwrap_or(false);
+    let app_state = app.state::<AppState>();
+    if visible {
+        app_state.dock_manually_hidden.store(true, Ordering::SeqCst);
+        let _ = dock.hide();
+        log_diagnostic("dock_toggled_via_hotkey: visible=false");
+    } else {
+        app_state
+            .dock_manually_hidden
+            .store(false, Ordering::SeqCst);
+        sync_dock_visibility(app, true);
+        log_diagnostic("dock_toggled_via_hotkey: visible=true");
+    }
+}
+
 #[tauri::command]
 fn set_dock_pill_visible(app: AppHandle, visible: bool) {
+    app.state::<AppState>()
+        .dock_manually_hidden
+        .store(!visible, Ordering::SeqCst);
     sync_dock_visibility(&app, visible);
 }
 
@@ -2297,6 +2336,10 @@ async fn stop_and_process_internal(
         } else {
             let formatted =
                 providers::apply_app_rule_formatting(&raw_final_text, matched_rule);
+            let is_terminal = current_app
+                .as_deref()
+                .map(|app_name| app_context::is_app_in_smart_list(app_name, &cfg.smart_app_list))
+                .unwrap_or(false);
             let ctx_formatted = if cfg.smart_app_formatting {
                 if let Some(app_name) = current_app.as_deref() {
                     app_context::format_for_app_context_with_list(
@@ -2310,7 +2353,12 @@ async fn stop_and_process_internal(
             } else {
                 formatted
             };
-            providers::apply_replacements(&ctx_formatted, &cfg.custom_replacements)
+            let replaced = providers::apply_replacements(&ctx_formatted, &cfg.custom_replacements);
+            app_context::normalize_dictation_spacing(
+                &replaced,
+                cfg.smart_app_formatting,
+                is_terminal,
+            )
         };
 
         if !final_text.trim().is_empty() {
@@ -2826,6 +2874,7 @@ pub fn run() {
     let initial_config = config::load_or_create_config().unwrap_or_default();
     let initial_hotkey = initial_config.hotkey.clone();
     let initial_edit_hotkey = initial_config.edit_mode_hotkey.clone();
+    let initial_toggle_dock_hotkey = initial_config.toggle_dock_hotkey.trim().to_string();
     let initial_dock_enabled =
         initial_config.always_show_dock_pill || initial_config.dock_pill_enabled;
     let initial_whisper_auto =
@@ -2902,7 +2951,7 @@ pub fn run() {
                     let mut hidden_for_fullscreen = false;
                     loop {
                         std::thread::sleep(std::time::Duration::from_millis(1200));
-                        let (dock_enabled, auto_hide, is_busy) = {
+                        let (dock_enabled, auto_hide, manually_hidden, is_busy) = {
                             let st = fs_handle.state::<AppState>();
                             let cfg_pair = st
                                 .config
@@ -2915,12 +2964,17 @@ pub fn run() {
                                     )
                                 })
                                 .unwrap_or((false, false));
+                            let manual_hide = st.dock_manually_hidden.load(Ordering::SeqCst);
                             let busy = !matches!(
                                 st.pipeline_state.lock().map(|g| *g).ok(),
                                 Some(PipelineState::Idle)
                             );
-                            (cfg_pair.0, cfg_pair.1, busy)
+                            (cfg_pair.0, cfg_pair.1, manual_hide, busy)
                         };
+
+                        if manually_hidden {
+                            continue;
+                        }
 
                         if !dock_enabled || !auto_hide {
                             if hidden_for_fullscreen {
@@ -2987,22 +3041,25 @@ pub fn run() {
 
             let dictate_handle = app.handle().clone();
             let edit_handle = app.handle().clone();
+            let dock_toggle_handle = app.handle().clone();
             let cancel_handle = app.handle().clone();
             match hotkey::register_hotkeys(
                 &initial_hotkey,
                 &initial_edit_hotkey,
+                &initial_toggle_dock_hotkey,
                 move |key_state| handle_hotkey_event(dictate_handle.clone(), key_state),
                 move |key_state| handle_edit_mode_event(edit_handle.clone(), key_state),
+                move || toggle_dock_pill_visibility(&dock_toggle_handle),
                 move || cancel_recording_via_esc(&cancel_handle),
             ) {
                 Ok(()) => {
                     log_diagnostic(&format!(
-                        "hotkey_registered: dictate='{initial_hotkey}' edit='{initial_edit_hotkey}'"
+                        "hotkey_registered: dictate='{initial_hotkey}' edit='{initial_edit_hotkey}' toggle_dock='{initial_toggle_dock_hotkey}'"
                     ));
                 }
                 Err(err) => {
                     let msg = format!(
-                        "Hotkey registration failed (dictate='{initial_hotkey}', edit='{initial_edit_hotkey}'): {err}"
+                        "Hotkey registration failed (dictate='{initial_hotkey}', edit='{initial_edit_hotkey}', toggle_dock='{initial_toggle_dock_hotkey}'): {err}"
                     );
                     log_diagnostic(&format!("hotkey_registration_failed: {msg}"));
                     emit_pipeline_error(app.handle(), msg);

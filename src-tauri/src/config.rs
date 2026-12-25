@@ -20,6 +20,18 @@ pub const DEFAULT_AUTO_STOP_SILENCE_MS: u64 = 1800;
 pub const MIN_AUTO_STOP_SILENCE_MS: u64 = 800;
 pub const MAX_AUTO_STOP_SILENCE_MS: u64 = 5000;
 pub const DEFAULT_PASTE_MODE: &str = "ctrl_v";
+pub const DEFAULT_DOCK_IDLE_OPACITY: u8 = 65;
+pub const MIN_DOCK_IDLE_OPACITY: u8 = 30;
+pub const MAX_DOCK_IDLE_OPACITY: u8 = 100;
+
+fn default_dock_idle_opacity() -> u8 {
+    DEFAULT_DOCK_IDLE_OPACITY
+}
+
+/// Clamps idle DockPill opacity percentage into `30..=100`.
+pub fn clamp_dock_idle_opacity(opacity: u8) -> u8 {
+    opacity.clamp(MIN_DOCK_IDLE_OPACITY, MAX_DOCK_IDLE_OPACITY)
+}
 pub const DEFAULT_LOCAL_WHISPER_MODEL: &str = "base.en";
 pub const DEFAULT_LOCAL_WHISPER_PORT: u16 = 8178;
 pub const DEFAULT_SMART_APP_LIST: &[&str] = &[
@@ -160,6 +172,10 @@ pub struct AppConfig {
     pub always_show_dock_pill: bool,
     #[serde(default = "default_true")]
     pub auto_hide_fullscreen: bool,
+    #[serde(default = "default_dock_idle_opacity")]
+    pub dock_idle_opacity: u8,
+    #[serde(default)]
+    pub toggle_dock_hotkey: String,
     #[serde(default)]
     pub dock_pill_x: Option<i32>,
     #[serde(default)]
@@ -225,6 +241,8 @@ impl Default for AppConfig {
             dock_pill_enabled: false,
             always_show_dock_pill: true,
             auto_hide_fullscreen: true,
+            dock_idle_opacity: DEFAULT_DOCK_IDLE_OPACITY,
+            toggle_dock_hotkey: String::new(),
             dock_pill_x: None,
             dock_pill_y: None,
             input_device_name: None,
@@ -279,6 +297,13 @@ impl AppConfig {
             .eq_ignore_ascii_case(self.edit_mode_hotkey.trim())
         {
             bail!("hotkey and edit_mode_hotkey must be different shortcuts");
+        }
+        let toggle_dock = self.toggle_dock_hotkey.trim();
+        if !toggle_dock.is_empty()
+            && (toggle_dock.eq_ignore_ascii_case(self.hotkey.trim())
+                || toggle_dock.eq_ignore_ascii_case(self.edit_mode_hotkey.trim()))
+        {
+            bail!("toggle_dock_hotkey must differ from hotkey and edit_mode_hotkey");
         }
         if !matches!(
             self.stt_language.trim().to_ascii_lowercase().as_str(),
@@ -399,6 +424,7 @@ pub fn load_or_create_config_at(path: &Path) -> Result<AppConfig> {
     let mut cfg: AppConfig = serde_json::from_str(&contents)
         .with_context(|| format!("Failed to parse config file at {}", path.display()))?;
     cfg.auto_stop_silence_ms = clamp_auto_stop_silence_ms(cfg.auto_stop_silence_ms);
+    cfg.dock_idle_opacity = clamp_dock_idle_opacity(cfg.dock_idle_opacity);
     cfg.local_whisper_port = crate::local_whisper::clamp_local_whisper_port(cfg.local_whisper_port);
     cfg.validate()?;
     Ok(cfg)
@@ -463,6 +489,7 @@ pub fn parse_and_validate_backup_json(json: &str) -> Result<AppConfig> {
     let mut cfg: AppConfig =
         serde_json::from_value(value).context("Backup JSON does not match AppConfig schema")?;
     cfg.auto_stop_silence_ms = clamp_auto_stop_silence_ms(cfg.auto_stop_silence_ms);
+    cfg.dock_idle_opacity = clamp_dock_idle_opacity(cfg.dock_idle_opacity);
     cfg.local_whisper_port = crate::local_whisper::clamp_local_whisper_port(cfg.local_whisper_port);
     cfg.validate()?;
     Ok(cfg)
@@ -472,6 +499,7 @@ pub fn parse_and_validate_backup_json(json: &str) -> Result<AppConfig> {
 pub fn save_config_at(path: &Path, cfg: &AppConfig) -> Result<()> {
     let mut normalized = cfg.clone();
     normalized.auto_stop_silence_ms = clamp_auto_stop_silence_ms(normalized.auto_stop_silence_ms);
+    normalized.dock_idle_opacity = clamp_dock_idle_opacity(normalized.dock_idle_opacity);
     normalized.local_whisper_port =
         crate::local_whisper::clamp_local_whisper_port(normalized.local_whisper_port);
     normalized.validate()?;
@@ -534,6 +562,8 @@ mod tests {
         assert!(!created.dock_pill_enabled);
         assert!(created.always_show_dock_pill);
         assert!(created.auto_hide_fullscreen);
+        assert_eq!(created.dock_idle_opacity, DEFAULT_DOCK_IDLE_OPACITY);
+        assert_eq!(created.toggle_dock_hotkey, "");
         assert!(created.app_rules.is_empty());
         assert!(created.project_dictionaries.is_empty());
         assert_eq!(created.active_project_dictionary, None);
@@ -570,6 +600,8 @@ mod tests {
         updated.dock_pill_enabled = true;
         updated.always_show_dock_pill = false;
         updated.auto_hide_fullscreen = false;
+        updated.dock_idle_opacity = 80;
+        updated.toggle_dock_hotkey = "Ctrl+Shift+D".to_string();
         updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
         updated.project_dictionaries = vec![ProjectDictionary {
@@ -630,6 +662,8 @@ mod tests {
         assert!(reloaded.dock_pill_enabled);
         assert!(!reloaded.always_show_dock_pill);
         assert!(!reloaded.auto_hide_fullscreen);
+        assert_eq!(reloaded.dock_idle_opacity, 80);
+        assert_eq!(reloaded.toggle_dock_hotkey, "Ctrl+Shift+D");
         assert_eq!(reloaded.app_rules.len(), 2);
         assert_eq!(reloaded.app_rules[0].exe_name, "Code.exe");
         assert_eq!(reloaded.app_rules[0].paste_mode, "shift_insert");
@@ -694,6 +728,8 @@ mod tests {
         assert!(!legacy.dock_pill_enabled);
         assert!(legacy.always_show_dock_pill);
         assert!(legacy.auto_hide_fullscreen);
+        assert_eq!(legacy.dock_idle_opacity, DEFAULT_DOCK_IDLE_OPACITY);
+        assert_eq!(legacy.toggle_dock_hotkey, "");
         assert!(legacy.app_rules.is_empty());
         assert!(legacy.project_dictionaries.is_empty());
         assert_eq!(legacy.active_project_dictionary, None);
@@ -754,6 +790,24 @@ mod tests {
             serde_json::from_str(r#"{"hotkey":"Ctrl+Shift+Space"}"#).expect("legacy config");
         assert_eq!(legacy.dock_pill_x, None);
         assert_eq!(legacy.dock_pill_y, None);
+    }
+
+    #[test]
+    fn dock_opacity_clamps_and_toggle_hotkey_validates() {
+        assert_eq!(clamp_dock_idle_opacity(0), MIN_DOCK_IDLE_OPACITY);
+        assert_eq!(clamp_dock_idle_opacity(29), MIN_DOCK_IDLE_OPACITY);
+        assert_eq!(clamp_dock_idle_opacity(65), 65);
+        assert_eq!(clamp_dock_idle_opacity(150), MAX_DOCK_IDLE_OPACITY);
+
+        let mut cfg = AppConfig::default();
+        cfg.toggle_dock_hotkey = "Ctrl+Shift+D".to_string();
+        assert!(cfg.validate().is_ok());
+
+        cfg.toggle_dock_hotkey = cfg.hotkey.clone();
+        assert!(cfg.validate().is_err());
+
+        cfg.toggle_dock_hotkey = cfg.edit_mode_hotkey.clone();
+        assert!(cfg.validate().is_err());
     }
 
     #[test]

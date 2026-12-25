@@ -204,6 +204,8 @@ export function SettingsForm({
     dock_pill_enabled: config.dock_pill_enabled ?? false,
     always_show_dock_pill: config.always_show_dock_pill ?? true,
     auto_hide_fullscreen: config.auto_hide_fullscreen ?? true,
+    dock_idle_opacity: config.dock_idle_opacity ?? 65,
+    toggle_dock_hotkey: config.toggle_dock_hotkey ?? "",
     dock_pill_x: config.dock_pill_x ?? null,
     dock_pill_y: config.dock_pill_y ?? null,
     input_device_name: config.input_device_name ?? null,
@@ -239,7 +241,7 @@ export function SettingsForm({
   const [testingMic, setTestingMic] = useState(false);
   const [diagCopied, setDiagCopied] = useState(false);
   const [recordingHotkeyField, setRecordingHotkeyField] = useState<
-    "hotkey" | "edit_mode_hotkey" | null
+    "hotkey" | "edit_mode_hotkey" | "toggle_dock_hotkey" | null
   >(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
@@ -787,6 +789,18 @@ export function SettingsForm({
       setFormError("Dictation hotkey and Edit Mode hotkey must be different.");
       return;
     }
+    const toggleDockTrimmed = draft.toggle_dock_hotkey.trim();
+    if (
+      toggleDockTrimmed &&
+      (toggleDockTrimmed.toLowerCase() === draft.hotkey.trim().toLowerCase() ||
+        toggleDockTrimmed.toLowerCase() ===
+          draft.edit_mode_hotkey.trim().toLowerCase())
+    ) {
+      setFormError(
+        "Toggle Pill hotkey must differ from Dictation and Edit Mode hotkeys.",
+      );
+      return;
+    }
     if (maxSecondsInvalid) {
       setFormError("Max record duration must be between 1 and 600 seconds.");
       return;
@@ -800,6 +814,8 @@ export function SettingsForm({
       llm_model: draft.llm_model.trim(),
       hotkey: draft.hotkey.trim(),
       edit_mode_hotkey: draft.edit_mode_hotkey.trim(),
+      toggle_dock_hotkey: toggleDockTrimmed,
+      dock_idle_opacity: Math.min(100, Math.max(30, Math.round(draft.dock_idle_opacity))),
       cleanup_prompt: draft.cleanup_prompt.trim(),
     });
   }
@@ -1361,6 +1377,64 @@ export function SettingsForm({
 
           <div className="space-y-1">
             <label
+              htmlFor="toggle-dock-hotkey"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Toggle Pill Hotkey{" "}
+              <span className="font-normal text-zinc-500">(optional)</span>
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                id="toggle-dock-hotkey"
+                type="text"
+                placeholder="e.g. Ctrl+Shift+D"
+                value={draft.toggle_dock_hotkey}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    toggle_dock_hotkey: e.target.value,
+                  }))
+                }
+                className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setRecordingHotkeyField((prev) =>
+                    prev === "toggle_dock_hotkey" ? null : "toggle_dock_hotkey",
+                  )
+                }
+                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                  recordingHotkeyField === "toggle_dock_hotkey"
+                    ? "border-emerald-500/70 bg-emerald-950/60 text-emerald-200"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                }`}
+              >
+                {recordingHotkeyField === "toggle_dock_hotkey"
+                  ? "Press keys…"
+                  : "Record"}
+              </button>
+              {draft.toggle_dock_hotkey && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft((prev) => ({ ...prev, toggle_dock_hotkey: "" }))
+                  }
+                  className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-400 hover:text-zinc-100"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              {recordingHotkeyField === "toggle_dock_hotkey"
+                ? "Press a combo (Esc to cancel), then Save."
+                : "Show or hide the floating mic pill during screen shares."}
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <label
               htmlFor="max-seconds"
               className="text-xs font-medium text-zinc-300"
             >
@@ -1792,6 +1866,37 @@ export function SettingsForm({
               }
               className="h-4 w-4 accent-emerald-500"
             />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                Idle Pill Opacity
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Dims the pill while idle; restores to 100% on hover, drag, or dictation.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <input
+                type="range"
+                aria-label="Idle Pill Opacity"
+                min={30}
+                max={100}
+                step={5}
+                value={draft.dock_idle_opacity}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    dock_idle_opacity: Number(e.target.value),
+                  }))
+                }
+                className="w-28 accent-emerald-500"
+              />
+              <span className="w-9 text-right font-mono text-[11px] text-zinc-300">
+                {draft.dock_idle_opacity}%
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 sm:col-span-2">

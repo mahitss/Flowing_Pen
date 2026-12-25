@@ -110,6 +110,8 @@ pub struct ReplacementRule {
 pub struct Snippet {
     pub trigger: String,
     pub replacement: String,
+    #[serde(default)]
+    pub app_filter: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -188,6 +190,10 @@ pub struct AppConfig {
     #[serde(default)]
     pub undo_hotkey: String,
     #[serde(default)]
+    pub copy_last_hotkey: String,
+    #[serde(default)]
+    pub retranscribe_hotkey: String,
+    #[serde(default)]
     pub dock_pill_x: Option<i32>,
     #[serde(default)]
     pub dock_pill_y: Option<i32>,
@@ -261,6 +267,8 @@ impl Default for AppConfig {
             toggle_dock_hotkey: String::new(),
             pause_hotkey: String::new(),
             undo_hotkey: String::new(),
+            copy_last_hotkey: String::new(),
+            retranscribe_hotkey: String::new(),
             dock_pill_x: None,
             dock_pill_y: None,
             input_device_name: None,
@@ -334,13 +342,27 @@ impl AppConfig {
             bail!("pause_hotkey must differ from hotkey, edit_mode_hotkey, and toggle_dock_hotkey");
         }
         let undo_hk = self.undo_hotkey.trim();
-        if !undo_hk.is_empty()
-            && (undo_hk.eq_ignore_ascii_case(self.hotkey.trim())
-                || undo_hk.eq_ignore_ascii_case(self.edit_mode_hotkey.trim())
-                || (!toggle_dock.is_empty() && undo_hk.eq_ignore_ascii_case(toggle_dock))
-                || (!pause_hk.is_empty() && undo_hk.eq_ignore_ascii_case(pause_hk)))
-        {
-            bail!("undo_hotkey must differ from hotkey, edit_mode_hotkey, toggle_dock_hotkey, and pause_hotkey");
+        let copy_last_hk = self.copy_last_hotkey.trim();
+        let retranscribe_hk = self.retranscribe_hotkey.trim();
+        let hotkey_entries = [
+            ("hotkey", self.hotkey.trim()),
+            ("edit_mode_hotkey", self.edit_mode_hotkey.trim()),
+            ("toggle_dock_hotkey", toggle_dock),
+            ("pause_hotkey", pause_hk),
+            ("undo_hotkey", undo_hk),
+            ("copy_last_hotkey", copy_last_hk),
+            ("retranscribe_hotkey", retranscribe_hk),
+        ];
+        for i in 0..hotkey_entries.len() {
+            let (label_a, val_a) = hotkey_entries[i];
+            if val_a.is_empty() {
+                continue;
+            }
+            for &(label_b, val_b) in &hotkey_entries[(i + 1)..] {
+                if !val_b.is_empty() && val_a.eq_ignore_ascii_case(val_b) {
+                    bail!("{label_a} and {label_b} must be different shortcuts");
+                }
+            }
         }
         if !matches!(
             self.stt_language.trim().to_ascii_lowercase().as_str(),
@@ -647,7 +669,7 @@ pub fn load_latest_config_backup(config_path: &Path) -> Result<AppConfig, String
     import_safe_config_json(&contents, &AppConfig::default())
 }
 
-/// Checks all 5 configured hotkey fields for blank required entries, invalid syntax,
+/// Checks all 7 configured hotkey fields for blank required entries, invalid syntax,
 /// and duplicate bindings. Returns an empty `Vec` when all hotkeys are healthy.
 pub fn check_hotkey_health(cfg: &AppConfig) -> Vec<String> {
     let mut warnings = Vec::new();
@@ -657,6 +679,8 @@ pub fn check_hotkey_health(cfg: &AppConfig) -> Vec<String> {
         ("Toggle Pill", cfg.toggle_dock_hotkey.as_str(), false),
         ("Pause / Resume", cfg.pause_hotkey.as_str(), false),
         ("Quick-Undo", cfg.undo_hotkey.as_str(), false),
+        ("Copy Last", cfg.copy_last_hotkey.as_str(), false),
+        ("Re-Transcribe", cfg.retranscribe_hotkey.as_str(), false),
     ];
 
     let mut seen: Vec<(u32, &str, String)> = Vec::new();
@@ -758,6 +782,8 @@ mod tests {
         assert_eq!(created.toggle_dock_hotkey, "");
         assert_eq!(created.pause_hotkey, "");
         assert_eq!(created.undo_hotkey, "");
+        assert_eq!(created.copy_last_hotkey, "");
+        assert_eq!(created.retranscribe_hotkey, "");
         assert!(created.app_rules.is_empty());
         assert!(created.project_dictionaries.is_empty());
         assert_eq!(created.active_project_dictionary, None);
@@ -801,6 +827,8 @@ mod tests {
         updated.toggle_dock_hotkey = "Ctrl+Shift+D".to_string();
         updated.pause_hotkey = "Ctrl+Shift+P".to_string();
         updated.undo_hotkey = "Ctrl+Shift+Z".to_string();
+        updated.copy_last_hotkey = "Ctrl+Shift+C".to_string();
+        updated.retranscribe_hotkey = "Ctrl+Shift+R".to_string();
         updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
         updated.project_dictionaries = vec![ProjectDictionary {
@@ -812,6 +840,7 @@ mod tests {
         updated.voice_snippets = vec![Snippet {
             trigger: "my email".to_string(),
             replacement: "user@example.com".to_string(),
+            app_filter: "outlook.exe".to_string(),
         }];
         updated.voice_macros = vec![VoiceMacro {
             trigger: "my github".to_string(),
@@ -868,6 +897,8 @@ mod tests {
         assert_eq!(reloaded.toggle_dock_hotkey, "Ctrl+Shift+D");
         assert_eq!(reloaded.pause_hotkey, "Ctrl+Shift+P");
         assert_eq!(reloaded.undo_hotkey, "Ctrl+Shift+Z");
+        assert_eq!(reloaded.copy_last_hotkey, "Ctrl+Shift+C");
+        assert_eq!(reloaded.retranscribe_hotkey, "Ctrl+Shift+R");
         assert_eq!(reloaded.app_rules.len(), 2);
         assert_eq!(reloaded.app_rules[0].exe_name, "Code.exe");
         assert_eq!(reloaded.app_rules[0].paste_mode, "shift_insert");
@@ -939,6 +970,8 @@ mod tests {
         assert_eq!(legacy.toggle_dock_hotkey, "");
         assert_eq!(legacy.pause_hotkey, "");
         assert_eq!(legacy.undo_hotkey, "");
+        assert_eq!(legacy.copy_last_hotkey, "");
+        assert_eq!(legacy.retranscribe_hotkey, "");
         assert!(legacy.app_rules.is_empty());
         assert!(legacy.project_dictionaries.is_empty());
         assert_eq!(legacy.active_project_dictionary, None);
@@ -1149,6 +1182,20 @@ mod tests {
         assert_eq!(bad_warnings.len(), 2);
         assert!(bad_warnings[0].contains("is empty"));
         assert!(bad_warnings[1].contains("is invalid"));
+
+        let mut dup7 = AppConfig::default();
+        dup7.copy_last_hotkey = "Ctrl+Shift+Space".to_string();
+        dup7.retranscribe_hotkey = "ctrl+shift+e".to_string();
+        let dup7_warnings = check_hotkey_health(&dup7);
+        assert_eq!(dup7_warnings.len(), 2);
+        assert!(dup7_warnings[0].contains("Copy Last"));
+        assert!(dup7_warnings[1].contains("Re-Transcribe"));
+
+        // Legacy Snippet JSON without app_filter deserializes cleanly to "".
+        let legacy_snip: Snippet =
+            serde_json::from_str(r#"{"trigger":"sig","replacement":"Best"}"#)
+                .expect("legacy snippet");
+        assert_eq!(legacy_snip.app_filter, "");
     }
 
     #[test]

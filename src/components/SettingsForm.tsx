@@ -34,6 +34,7 @@ import {
   onHotkeysPausedChanged,
   onLocalWhisperDownloadProgress,
   onLocalWhisperProgress,
+  openConfigFolder,
   playSoundCuePreview,
   repasteLastDictation,
   undoLastDictation,
@@ -221,6 +222,8 @@ export function SettingsForm({
     toggle_dock_hotkey: config.toggle_dock_hotkey ?? "",
     pause_hotkey: config.pause_hotkey ?? "",
     undo_hotkey: config.undo_hotkey ?? "",
+    copy_last_hotkey: config.copy_last_hotkey ?? "",
+    retranscribe_hotkey: config.retranscribe_hotkey ?? "",
     dock_pill_x: config.dock_pill_x ?? null,
     dock_pill_y: config.dock_pill_y ?? null,
     input_device_name: config.input_device_name ?? null,
@@ -263,6 +266,8 @@ export function SettingsForm({
     | "toggle_dock_hotkey"
     | "pause_hotkey"
     | "undo_hotkey"
+    | "copy_last_hotkey"
+    | "retranscribe_hotkey"
     | null
   >(null);
   const [backupBusy, setBackupBusy] = useState(false);
@@ -314,6 +319,7 @@ export function SettingsForm({
   const [projDictTerms, setProjDictTerms] = useState("");
   const [snippetTrigger, setSnippetTrigger] = useState("");
   const [snippetReplacement, setSnippetReplacement] = useState("");
+  const [snippetAppFilter, setSnippetAppFilter] = useState("");
   const [macroTrigger, setMacroTrigger] = useState("");
   const [macroExpansion, setMacroExpansion] = useState("");
   const [ruleExe, setRuleExe] = useState("");
@@ -657,24 +663,37 @@ export function SettingsForm({
   function addSnippet() {
     const trigger = snippetTrigger.trim();
     const replacement = snippetReplacement;
+    const app_filter = snippetAppFilter.trim();
     if (!trigger || !replacement.trim()) return;
     setDraft((prev) => ({
       ...prev,
       voice_snippets: [
         ...prev.voice_snippets.filter(
-          (s) => s.trigger.toLowerCase() !== trigger.toLowerCase(),
+          (s) =>
+            !(
+              s.trigger.toLowerCase() === trigger.toLowerCase() &&
+              (s.app_filter ?? "").trim().toLowerCase() ===
+                app_filter.toLowerCase()
+            ),
         ),
-        { trigger, replacement },
+        { trigger, replacement, app_filter },
       ],
     }));
     setSnippetTrigger("");
     setSnippetReplacement("");
+    setSnippetAppFilter("");
   }
 
-  function removeSnippet(trigger: string) {
+  function removeSnippet(trigger: string, appFilter = "") {
     setDraft((prev) => ({
       ...prev,
-      voice_snippets: prev.voice_snippets.filter((s) => s.trigger !== trigger),
+      voice_snippets: prev.voice_snippets.filter(
+        (s) =>
+          !(
+            s.trigger === trigger &&
+            (s.app_filter ?? "").trim() === appFilter.trim()
+          ),
+      ),
     }));
   }
 
@@ -874,6 +893,28 @@ export function SettingsForm({
       );
       return;
     }
+    const copyLastTrimmed = draft.copy_last_hotkey.trim();
+    const retranscribeTrimmed = draft.retranscribe_hotkey.trim();
+    const allHotkeys = [
+      ["Dictation", draft.hotkey.trim()],
+      ["Edit Mode", draft.edit_mode_hotkey.trim()],
+      ["Toggle Pill", toggleDockTrimmed],
+      ["Pause / Resume", pauseTrimmed],
+      ["Quick-Undo", undoTrimmed],
+      ["Copy Last", copyLastTrimmed],
+      ["Re-Transcribe", retranscribeTrimmed],
+    ] as const;
+    for (let i = 0; i < allHotkeys.length; i += 1) {
+      const [labelA, valA] = allHotkeys[i];
+      if (!valA) continue;
+      for (let j = i + 1; j < allHotkeys.length; j += 1) {
+        const [labelB, valB] = allHotkeys[j];
+        if (valB && valA.toLowerCase() === valB.toLowerCase()) {
+          setFormError(`${labelA} hotkey conflicts with ${labelB} hotkey.`);
+          return;
+        }
+      }
+    }
     if (maxSecondsInvalid) {
       setFormError("Max record duration must be between 1 and 600 seconds.");
       return;
@@ -890,6 +931,8 @@ export function SettingsForm({
       toggle_dock_hotkey: toggleDockTrimmed,
       pause_hotkey: pauseTrimmed,
       undo_hotkey: undoTrimmed,
+      copy_last_hotkey: copyLastTrimmed,
+      retranscribe_hotkey: retranscribeTrimmed,
       dock_idle_opacity: Math.min(100, Math.max(30, Math.round(draft.dock_idle_opacity))),
       cleanup_prompt: draft.cleanup_prompt.trim(),
     });
@@ -1662,6 +1705,124 @@ export function SettingsForm({
             </p>
           </div>
 
+          <div className="space-y-1">
+            <label
+              htmlFor="copy-last-hotkey"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Copy Last Hotkey{" "}
+              <span className="font-normal text-zinc-500">(optional)</span>
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                id="copy-last-hotkey"
+                type="text"
+                placeholder="e.g. Ctrl+Shift+C"
+                value={draft.copy_last_hotkey}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    copy_last_hotkey: e.target.value,
+                  }))
+                }
+                className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setRecordingHotkeyField((prev) =>
+                    prev === "copy_last_hotkey" ? null : "copy_last_hotkey",
+                  )
+                }
+                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                  recordingHotkeyField === "copy_last_hotkey"
+                    ? "border-emerald-500/70 bg-emerald-950/60 text-emerald-200"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                }`}
+              >
+                {recordingHotkeyField === "copy_last_hotkey"
+                  ? "Press keys…"
+                  : "Record"}
+              </button>
+              {draft.copy_last_hotkey && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft((prev) => ({ ...prev, copy_last_hotkey: "" }))
+                  }
+                  className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-400 hover:text-zinc-100"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              {recordingHotkeyField === "copy_last_hotkey"
+                ? "Press a combo (Esc to cancel), then Save."
+                : "Copies the most recent dictation to clipboard."}
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="retranscribe-hotkey"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Re-Transcribe Hotkey{" "}
+              <span className="font-normal text-zinc-500">(optional)</span>
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                id="retranscribe-hotkey"
+                type="text"
+                placeholder="e.g. Ctrl+Shift+R"
+                value={draft.retranscribe_hotkey}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    retranscribe_hotkey: e.target.value,
+                  }))
+                }
+                className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setRecordingHotkeyField((prev) =>
+                    prev === "retranscribe_hotkey"
+                      ? null
+                      : "retranscribe_hotkey",
+                  )
+                }
+                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                  recordingHotkeyField === "retranscribe_hotkey"
+                    ? "border-emerald-500/70 bg-emerald-950/60 text-emerald-200"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                }`}
+              >
+                {recordingHotkeyField === "retranscribe_hotkey"
+                  ? "Press keys…"
+                  : "Record"}
+              </button>
+              {draft.retranscribe_hotkey && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft((prev) => ({ ...prev, retranscribe_hotkey: "" }))
+                  }
+                  className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-400 hover:text-zinc-100"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              {recordingHotkeyField === "retranscribe_hotkey"
+                ? "Press a combo (Esc to cancel), then Save."
+                : "Re-transcribes the last RAM-only audio to clipboard."}
+            </p>
+          </div>
+
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 sm:col-span-3">
             <span className="text-[10px] font-medium text-zinc-400">
               Hotkey Health:
@@ -1691,7 +1852,7 @@ export function SettingsForm({
                 {draft.hotkey_mode === "push_to_talk" ? "Push-to-Talk" : "Toggle"}
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-1.5 text-[10px] sm:grid-cols-5">
+            <div className="grid grid-cols-2 gap-1.5 text-[10px] sm:grid-cols-4">
               {(
                 [
                   ["Dictate", draft.hotkey],
@@ -1699,6 +1860,8 @@ export function SettingsForm({
                   ["Toggle Dock", draft.toggle_dock_hotkey],
                   ["Pause / Resume", draft.pause_hotkey],
                   ["Quick-Undo", draft.undo_hotkey],
+                  ["Copy Last", draft.copy_last_hotkey],
+                  ["Re-Transcribe", draft.retranscribe_hotkey],
                 ] as const
               ).map(([label, binding]) => (
                 <div
@@ -2778,6 +2941,20 @@ export function SettingsForm({
               >
                 Restore Backup
               </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable}
+                onClick={() => {
+                  void openConfigFolder().catch((err) =>
+                    setBackupError(
+                      err instanceof Error ? err.message : String(err),
+                    ),
+                  );
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                Open Config Folder
+              </button>
               <input
                 ref={backupFileInputRef}
                 type="file"
@@ -3656,7 +3833,7 @@ export function SettingsForm({
               Exact spoken trigger expands automatically after dictation (case-insensitive).
             </p>
           </div>
-          <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+          <div className="grid gap-2 sm:grid-cols-[0.9fr_1.2fr_0.9fr_auto]">
             <input
               type="text"
               value={snippetTrigger}
@@ -3677,6 +3854,19 @@ export function SettingsForm({
               placeholder="Replacement text"
               className="min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
             />
+            <input
+              type="text"
+              value={snippetAppFilter}
+              onChange={(e) => setSnippetAppFilter(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addSnippet();
+                }
+              }}
+              placeholder="App filter (e.g. code.exe or Slack)"
+              className="min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+            />
             <button
               type="button"
               onClick={addSnippet}
@@ -3694,22 +3884,28 @@ export function SettingsForm({
                   if (!q) return true;
                   return (
                     snippet.trigger.toLowerCase().includes(q) ||
-                    snippet.replacement.toLowerCase().includes(q)
+                    snippet.replacement.toLowerCase().includes(q) ||
+                    (snippet.app_filter ?? "").toLowerCase().includes(q)
                   );
                 })
                 .map((snippet) => (
                 <li
-                  key={snippet.trigger}
+                  key={`${snippet.trigger}::${snippet.app_filter ?? ""}`}
                   className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-1.5 text-xs text-zinc-200"
                 >
                   <div className="min-w-0 truncate">
                     <span className="font-mono text-zinc-300">{snippet.trigger}</span>
+                    {snippet.app_filter?.trim() && (
+                      <span className="ml-1.5 rounded border border-sky-700/60 bg-sky-950/50 px-1.5 py-0.5 font-mono text-[10px] text-sky-200">
+                        {snippet.app_filter.trim()}
+                      </span>
+                    )}
                     <span className="mx-2 text-zinc-500">&rarr;</span>
                     <span className="text-zinc-100">{snippet.replacement}</span>
                   </div>
                   <button
                     type="button"
-                    onClick={() => removeSnippet(snippet.trigger)}
+                    onClick={() => removeSnippet(snippet.trigger, snippet.app_filter ?? "")}
                     aria-label={`Remove snippet ${snippet.trigger}`}
                     className="shrink-0 text-zinc-400 hover:text-rose-300"
                   >

@@ -289,14 +289,33 @@ pub fn resolve_dictation_output(
     is_edit_mode: bool,
     snippets: &[config::Snippet],
 ) -> Result<(String, bool), String> {
+    resolve_dictation_output_for_app(raw_transcript, llm_result, is_edit_mode, snippets, None, None)
+}
+
+pub fn resolve_dictation_output_for_app(
+    raw_transcript: &str,
+    llm_result: Result<String, String>,
+    is_edit_mode: bool,
+    snippets: &[config::Snippet],
+    app_name: Option<&str>,
+    window_title: Option<&str>,
+) -> Result<(String, bool), String> {
     if is_edit_mode {
         return llm_result.map(|text| (text, false));
     }
 
     match llm_result {
-        Ok(cleaned) => Ok((providers::apply_voice_snippets(&cleaned, snippets), false)),
+        Ok(cleaned) => Ok((
+            providers::apply_voice_snippets_for_app(&cleaned, snippets, app_name, window_title),
+            false,
+        )),
         Err(_) => Ok((
-            providers::apply_voice_snippets(raw_transcript.trim(), snippets),
+            providers::apply_voice_snippets_for_app(
+                raw_transcript.trim(),
+                snippets,
+                app_name,
+                window_title,
+            ),
             true,
         )),
     }
@@ -710,21 +729,19 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     hotkey::parse_hotkey(&new_config.hotkey).map_err(|e| e.to_string())?;
     hotkey::parse_hotkey(&new_config.edit_mode_hotkey).map_err(|e| e.to_string())?;
 
-    let (dictate_hk, edit_hk, toggle_dock_hk, pause_hk, undo_hk) = (
+    let (dictate_hk, edit_hk, toggle_dock_hk, pause_hk, undo_hk, copy_last_hk, retranscribe_hk) = (
         new_config.hotkey.clone(),
         new_config.edit_mode_hotkey.clone(),
         new_config.toggle_dock_hotkey.trim().to_string(),
         new_config.pause_hotkey.trim().to_string(),
         new_config.undo_hotkey.trim().to_string(),
+        new_config.copy_last_hotkey.trim().to_string(),
+        new_config.retranscribe_hotkey.trim().to_string(),
     );
-    if !toggle_dock_hk.is_empty() {
-        hotkey::parse_hotkey(&toggle_dock_hk).map_err(|e| e.to_string())?;
-    }
-    if !pause_hk.is_empty() {
-        hotkey::parse_hotkey(&pause_hk).map_err(|e| e.to_string())?;
-    }
-    if !undo_hk.is_empty() {
-        hotkey::parse_hotkey(&undo_hk).map_err(|e| e.to_string())?;
+    for opt in [&toggle_dock_hk, &pause_hk, &undo_hk, &copy_last_hk, &retranscribe_hk] {
+        if !opt.is_empty() {
+            hotkey::parse_hotkey(opt).map_err(|e| e.to_string())?;
+        }
     }
     let (tx, rx) = mpsc::channel::<Result<(), String>>();
     let app_for_main = app.clone();
@@ -736,6 +753,8 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
                 &toggle_dock_hk,
                 &pause_hk,
                 &undo_hk,
+                &copy_last_hk,
+                &retranscribe_hk,
             )
             .map_err(|e| e.to_string());
             let _ = tx.send(res);
@@ -745,22 +764,26 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     match rx.recv() {
         Ok(Ok(())) => {
             log_diagnostic(&format!(
-                "hotkey_reregistered: dictate='{}' edit='{}' toggle_dock='{}' pause='{}' undo='{}'",
+                "hotkey_reregistered: dictate='{}' edit='{}' toggle_dock='{}' pause='{}' undo='{}' copy_last='{}' retranscribe='{}'",
                 new_config.hotkey,
                 new_config.edit_mode_hotkey,
                 new_config.toggle_dock_hotkey,
                 new_config.pause_hotkey,
-                new_config.undo_hotkey
+                new_config.undo_hotkey,
+                new_config.copy_last_hotkey,
+                new_config.retranscribe_hotkey
             ));
         }
         Ok(Err(err)) => {
             log_diagnostic(&format!(
-                "hotkey_reregister_failed: dictate='{}' edit='{}' toggle_dock='{}' pause='{}' undo='{}' err={err} (previous hotkeys restored)",
+                "hotkey_reregister_failed: dictate='{}' edit='{}' toggle_dock='{}' pause='{}' undo='{}' copy_last='{}' retranscribe='{}' err={err} (previous hotkeys restored)",
                 new_config.hotkey,
                 new_config.edit_mode_hotkey,
                 new_config.toggle_dock_hotkey,
                 new_config.pause_hotkey,
-                new_config.undo_hotkey
+                new_config.undo_hotkey,
+                new_config.copy_last_hotkey,
+                new_config.retranscribe_hotkey
             ));
             return Err(err);
         }
@@ -774,6 +797,8 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     normalized.toggle_dock_hotkey = normalized.toggle_dock_hotkey.trim().to_string();
     normalized.pause_hotkey = normalized.pause_hotkey.trim().to_string();
     normalized.undo_hotkey = normalized.undo_hotkey.trim().to_string();
+    normalized.copy_last_hotkey = normalized.copy_last_hotkey.trim().to_string();
+    normalized.retranscribe_hotkey = normalized.retranscribe_hotkey.trim().to_string();
     if normalized.always_show_dock_pill || normalized.dock_pill_enabled {
         app.state::<AppState>()
             .dock_manually_hidden
@@ -2177,6 +2202,38 @@ fn toggle_dictation_from_ui(app: AppHandle) {
 }
 
 #[tauri::command]
+fn open_config_folder() -> Result<(), String> {
+    let cfg_path = config::config_path().map_err(|e| e.to_string())?;
+    let dir = cfg_path
+        .parent()
+        .ok_or_else(|| "Unable to resolve parent config directory.".to_string())?;
+    fs::create_dir_all(dir)
+        .map_err(|e| format!("Failed to create config directory {}: {e}", dir.display()))?;
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open config folder: {e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open config folder: {e}"))?;
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open config folder: {e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn open_settings(app: AppHandle) {
     show_main_window(&app);
 }
@@ -2674,7 +2731,12 @@ async fn stop_and_process_internal(
         {
             route = "fast_path".to_string();
             let trimmed = raw_transcript.trim();
-            let expanded = providers::apply_voice_snippets(trimmed, &cfg.voice_snippets);
+            let expanded = providers::apply_voice_snippets_for_app(
+                trimmed,
+                &cfg.voice_snippets,
+                current_app.as_deref(),
+                current_window_title.as_deref(),
+            );
             let words = trimmed.split_whitespace().count();
             log_diagnostic(&format!(
                 "LLM skipped ({}): words={} chars={} app='{}' category='{}'",
@@ -2715,11 +2777,13 @@ async fn stop_and_process_internal(
             llm_ms = llm_start.elapsed().as_millis() as u64;
 
             let llm_err_note = llm_result.as_ref().err().cloned();
-            let (text, used_fallback) = resolve_dictation_output(
+            let (text, used_fallback) = resolve_dictation_output_for_app(
                 &raw_transcript,
                 llm_result,
                 is_edit_mode,
                 &cfg.voice_snippets,
+                current_app.as_deref(),
+                current_window_title.as_deref(),
             )?;
 
             if used_fallback {
@@ -3351,6 +3415,8 @@ pub fn run() {
     let initial_toggle_dock_hotkey = initial_config.toggle_dock_hotkey.trim().to_string();
     let initial_pause_hotkey = initial_config.pause_hotkey.trim().to_string();
     let initial_undo_hotkey = initial_config.undo_hotkey.trim().to_string();
+    let initial_copy_last_hotkey = initial_config.copy_last_hotkey.trim().to_string();
+    let initial_retranscribe_hotkey = initial_config.retranscribe_hotkey.trim().to_string();
     let initial_dock_enabled =
         initial_config.always_show_dock_pill || initial_config.dock_pill_enabled;
     let initial_whisper_auto =
@@ -3525,6 +3591,8 @@ pub fn run() {
             let dock_toggle_handle = app.handle().clone();
             let pause_handle = app.handle().clone();
             let undo_handle = app.handle().clone();
+            let copy_handle = app.handle().clone();
+            let retranscribe_handle = app.handle().clone();
             let cancel_handle = app.handle().clone();
             match hotkey::register_hotkeys(
                 &initial_hotkey,
@@ -3532,6 +3600,8 @@ pub fn run() {
                 &initial_toggle_dock_hotkey,
                 &initial_pause_hotkey,
                 &initial_undo_hotkey,
+                &initial_copy_last_hotkey,
+                &initial_retranscribe_hotkey,
                 move |key_state| handle_hotkey_event(dictate_handle.clone(), key_state),
                 move |key_state| handle_edit_mode_event(edit_handle.clone(), key_state),
                 move || toggle_dock_pill_visibility(&dock_toggle_handle),
@@ -3547,16 +3617,34 @@ pub fn run() {
                         log_diagnostic(&format!("undo_hotkey_noop: {err}"));
                     }
                 },
+                move || {
+                    copy_last_dictation_to_clipboard(&copy_handle);
+                },
+                move || {
+                    let app_clone = retranscribe_handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        match retranscribe_last_audio(app_clone.clone()).await {
+                            Ok(text) => {
+                                if let Err(err) = clipboard::write_clipboard_text(&text) {
+                                    emit_pipeline_error(&app_clone, err.to_string());
+                                } else {
+                                    let _ = app_clone.emit(PIPELINE_SUCCESS_EVENT, "copied_fallback");
+                                }
+                            }
+                            Err(err) => log_diagnostic(&format!("retranscribe_hotkey_noop: {err}")),
+                        }
+                    });
+                },
                 move || cancel_recording_via_esc(&cancel_handle),
             ) {
                 Ok(()) => {
                     log_diagnostic(&format!(
-                        "hotkey_registered: dictate='{initial_hotkey}' edit='{initial_edit_hotkey}' toggle_dock='{initial_toggle_dock_hotkey}' pause='{initial_pause_hotkey}' undo='{initial_undo_hotkey}'"
+                        "hotkey_registered: dictate='{initial_hotkey}' edit='{initial_edit_hotkey}' toggle_dock='{initial_toggle_dock_hotkey}' pause='{initial_pause_hotkey}' undo='{initial_undo_hotkey}' copy_last='{initial_copy_last_hotkey}' retranscribe='{initial_retranscribe_hotkey}'"
                     ));
                 }
                 Err(err) => {
                     let msg = format!(
-                        "Hotkey registration failed (dictate='{initial_hotkey}', edit='{initial_edit_hotkey}', toggle_dock='{initial_toggle_dock_hotkey}', pause='{initial_pause_hotkey}', undo='{initial_undo_hotkey}'): {err}"
+                        "Hotkey registration failed (dictate='{initial_hotkey}', edit='{initial_edit_hotkey}', toggle_dock='{initial_toggle_dock_hotkey}', pause='{initial_pause_hotkey}', undo='{initial_undo_hotkey}', copy_last='{initial_copy_last_hotkey}', retranscribe='{initial_retranscribe_hotkey}'): {err}"
                     );
                     log_diagnostic(&format!("hotkey_registration_failed: {msg}"));
                     emit_pipeline_error(app.handle(), msg);
@@ -3625,6 +3713,7 @@ pub fn run() {
             get_hotkeys_paused,
             set_hotkeys_paused,
             open_settings,
+            open_config_folder,
             start_recording,
             stop_and_process,
         ])
@@ -3724,6 +3813,7 @@ mod tests {
         let snippets = vec![config::Snippet {
             trigger: "sig".to_string(),
             replacement: "Best regards".to_string(),
+            app_filter: String::new(),
         }];
 
         // Dictation LLM failure falls back to raw transcript + snippet expansion.
@@ -3862,6 +3952,7 @@ mod tests {
         cfg.voice_snippets.push(config::Snippet {
             trigger: "sig".to_string(),
             replacement: "SECRET_SHOULD_NOT_APPEAR".to_string(),
+            app_filter: String::new(),
         });
         cfg.custom_vocabulary.push("Tauri".to_string());
 
@@ -3886,6 +3977,7 @@ mod tests {
         cfg.voice_snippets.push(config::Snippet {
             trigger: "secret trigger".to_string(),
             replacement: "DO_NOT_LEAK".to_string(),
+            app_filter: String::new(),
         });
 
         let json_str = build_diagnostics_bundle_json(&cfg, "2.6.0", "windows", 4, true);

@@ -44,6 +44,7 @@ export interface ReplacementRule {
 export interface VoiceSnippet {
   trigger: string;
   replacement: string;
+  app_filter?: string;
 }
 
 export interface VoiceMacro {
@@ -180,6 +181,8 @@ export interface AppConfig {
   toggle_dock_hotkey: string;
   pause_hotkey: string;
   undo_hotkey: string;
+  copy_last_hotkey: string;
+  retranscribe_hotkey: string;
   dock_pill_x: number | null;
   dock_pill_y: number | null;
   input_device_name: string | null;
@@ -264,6 +267,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   toggle_dock_hotkey: "",
   pause_hotkey: "",
   undo_hotkey: "",
+  copy_last_hotkey: "",
+  retranscribe_hotkey: "",
   dock_pill_x: null,
   dock_pill_y: null,
   input_device_name: null,
@@ -632,6 +637,10 @@ export async function onHotkeysPausedChanged(
 
 export async function openSettings(): Promise<void> {
   return invoke<void>("open_settings");
+}
+
+export async function openConfigFolder(): Promise<void> {
+  return invoke<void>("open_config_folder");
 }
 
 export async function startRecording(): Promise<void> {

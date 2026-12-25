@@ -461,30 +461,60 @@ pub fn should_use_short_phrase_fast_path(
     (1..=4).contains(&word_count)
 }
 
+/// Expands matching `voice_snippets` triggers deterministically (case-insensitive)
+/// without app scoping (delegates to `apply_voice_snippets_for_app`).
+pub fn apply_voice_snippets(text: &str, snippets: &[Snippet]) -> String {
+    apply_voice_snippets_for_app(text, snippets, None, None)
+}
+
 /// Expands matching `voice_snippets` triggers deterministically (case-insensitive).
 ///
-/// First checks for an exact trimmed match (allowing optional trailing `.` / `!` / `?`),
-/// otherwise leaves non-matching text untouched.
-pub fn apply_voice_snippets(text: &str, snippets: &[Snippet]) -> String {
+/// Snippets with a non-empty `app_filter` only match when `app_name` or `window_title`
+/// contains `app_filter` (case-insensitive). App-specific matches take precedence over
+/// global (`app_filter == ""`) snippets for the same trigger.
+pub fn apply_voice_snippets_for_app(
+    text: &str,
+    snippets: &[Snippet],
+    app_name: Option<&str>,
+    window_title: Option<&str>,
+) -> String {
     let trimmed = text.trim();
     if trimmed.is_empty() || snippets.is_empty() {
         return text.to_string();
     }
 
     let without_trailing_punct = trimmed.trim_end_matches(['.', '!', '?']).trim();
+    let app_lower = app_name.map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+    let title_lower = window_title
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let mut global_match: Option<&str> = None;
     for snippet in snippets {
         let trigger = snippet.trigger.trim();
         if trigger.is_empty() {
             continue;
         }
-        if trimmed.eq_ignore_ascii_case(trigger)
-            || without_trailing_punct.eq_ignore_ascii_case(trigger)
+        let trigger_matches = trimmed.eq_ignore_ascii_case(trigger)
+            || without_trailing_punct.eq_ignore_ascii_case(trigger);
+        if !trigger_matches {
+            continue;
+        }
+        let filter = snippet.app_filter.trim().to_ascii_lowercase();
+        if filter.is_empty() {
+            if global_match.is_none() {
+                global_match = Some(snippet.replacement.as_str());
+            }
+        } else if (!app_lower.is_empty() && app_lower.contains(&filter))
+            || (!title_lower.is_empty() && title_lower.contains(&filter))
         {
             return snippet.replacement.clone();
         }
     }
 
-    text.to_string()
+    global_match
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| text.to_string())
 }
 
 /// Applies deterministic case-insensitive word/phrase replacement rules in order.
@@ -912,10 +942,12 @@ mod tests {
             Snippet {
                 trigger: "my email".to_string(),
                 replacement: "hello@flowingpen.dev".to_string(),
+                app_filter: String::new(),
             },
             Snippet {
                 trigger: "sig".to_string(),
                 replacement: "Best regards,\nAlex".to_string(),
+                app_filter: String::new(),
             },
         ];
 
@@ -929,6 +961,53 @@ mod tests {
             "Please send this to my email address tomorrow."
         );
         assert_eq!(apply_voice_snippets("Hello world.", &snippets), "Hello world.");
+    }
+
+    #[test]
+    fn voice_snippets_app_filter_prefers_scoped_over_global() {
+        let snippets = vec![
+            Snippet {
+                trigger: "sig".to_string(),
+                replacement: "Global Sig".to_string(),
+                app_filter: String::new(),
+            },
+            Snippet {
+                trigger: "sig".to_string(),
+                replacement: "// Signed-off".to_string(),
+                app_filter: "code.exe".to_string(),
+            },
+            Snippet {
+                trigger: "sig".to_string(),
+                replacement: "Cheers (Slack)".to_string(),
+                app_filter: "slack".to_string(),
+            },
+            Snippet {
+                trigger: "onlycode".to_string(),
+                replacement: "fn main() {}".to_string(),
+                app_filter: "code.exe".to_string(),
+            },
+        ];
+
+        // Prefers code.exe scoped match over global match.
+        assert_eq!(
+            apply_voice_snippets_for_app("sig", &snippets, Some("Code.exe"), None),
+            "// Signed-off"
+        );
+        // Matches window_title substring case-insensitively.
+        assert_eq!(
+            apply_voice_snippets_for_app("sig", &snippets, Some("chrome.exe"), Some("Team Slack")),
+            "Cheers (Slack)"
+        );
+        // Falls back to global match when no filter matches.
+        assert_eq!(
+            apply_voice_snippets_for_app("sig", &snippets, Some("notepad.exe"), None),
+            "Global Sig"
+        );
+        // Does not expand scoped-only snippet in unmatched app.
+        assert_eq!(
+            apply_voice_snippets_for_app("onlycode", &snippets, Some("notepad.exe"), None),
+            "onlycode"
+        );
     }
 
     #[test]

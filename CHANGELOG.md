@@ -1,5 +1,17 @@
 # Changelog
 
+## Flowing Pen v2.6.0
+
+Effortless back-to-back dictation release adding **Consecutive Dictation Continuation Spacing** and **Push-to-Talk Hotkey Mode**.
+
+### What's New
+- **Consecutive Dictation Continuation Spacing:** Added pure `apply_continuation_spacing` backed by RAM-only `last_paste_context` (`120s` window, cleared with history/recent dictations)—automatically prepends a single space after non-whitespace predecessors in prose apps and capitalizes after `.`, `!`, or `?` while sparing terminals and code-like tokens.
+- **Push-to-Talk Hotkey Mode:** Added `hotkey_mode` (`"toggle"` vs. `"push_to_talk"`, validated via `resolve_hotkey_action`) with a compact **Hotkey Mode** segmented toggle at the top of Settings → **General**.
+
+### Verification
+- 64/64 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v2.5.0
 
 Finishing-touches release adding **idle pill opacity dimming**, an **optional global Toggle Dock hotkey**, and **smart dictation spacing & capitalization**.

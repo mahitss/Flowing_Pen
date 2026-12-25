@@ -249,6 +249,7 @@ pub struct AppState {
     pub hotkeys_paused: AtomicBool,
     pub dock_manually_hidden: AtomicBool,
     pub last_audio_wav: Mutex<Option<Vec<u8>>>,
+    pub last_paste_context: Mutex<Option<(char, Instant)>>,
     pub stats: Mutex<stats::DictationStats>,
 }
 
@@ -272,6 +273,7 @@ impl AppState {
             hotkeys_paused: AtomicBool::new(false),
             dock_manually_hidden: AtomicBool::new(false),
             last_audio_wav: Mutex::new(None),
+            last_paste_context: Mutex::new(None),
             stats: Mutex::new(stats::load_stats()),
         }
     }
@@ -915,6 +917,9 @@ fn clear_recent_dictations(app: AppHandle, state: State<'_, AppState>) -> Result
     if let Ok(mut audio_guard) = state.last_audio_wav.lock() {
         *audio_guard = None;
     }
+    if let Ok(mut paste_guard) = state.last_paste_context.lock() {
+        *paste_guard = None;
+    }
     let _ = app.emit(HISTORY_UPDATED_EVENT, ());
     Ok(())
 }
@@ -968,6 +973,9 @@ fn clear_history(app: AppHandle, state: State<'_, AppState>) -> Result<(), Strin
     guard.clear();
     if let Ok(mut audio_guard) = state.last_audio_wav.lock() {
         *audio_guard = None;
+    }
+    if let Ok(mut paste_guard) = state.last_paste_context.lock() {
+        *paste_guard = None;
     }
     let _ = app.emit(HISTORY_UPDATED_EVENT, ());
     Ok(())
@@ -1781,7 +1789,8 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
             .config
             .lock()
             .map_err(|_| "Config state lock poisoned".to_string())?;
-        let is_hold = cfg.recording_mode.trim().eq_ignore_ascii_case("hold");
+        let is_hold = cfg.hotkey_mode.trim().eq_ignore_ascii_case("push_to_talk")
+            || cfg.recording_mode.trim().eq_ignore_ascii_case("hold");
         let vad_ms = if cfg.auto_stop_silence_enabled && !is_hold {
             Some(config::clamp_auto_stop_silence_ms(cfg.auto_stop_silence_ms))
         } else {
@@ -2331,15 +2340,16 @@ async fn stop_and_process_internal(
             text
         };
 
+        let is_terminal = current_app
+            .as_deref()
+            .map(|app_name| app_context::is_app_in_smart_list(app_name, &cfg.smart_app_list))
+            .unwrap_or(false);
+
         let final_text = if is_edit_mode {
             raw_final_text
         } else {
             let formatted =
                 providers::apply_app_rule_formatting(&raw_final_text, matched_rule);
-            let is_terminal = current_app
-                .as_deref()
-                .map(|app_name| app_context::is_app_in_smart_list(app_name, &cfg.smart_app_list))
-                .unwrap_or(false);
             let ctx_formatted = if cfg.smart_app_formatting {
                 if let Some(app_name) = current_app.as_deref() {
                     app_context::format_for_app_context_with_list(
@@ -2387,14 +2397,35 @@ async fn stop_and_process_internal(
             record_stats_for_dictation(&app, &final_text);
         }
 
-        let text_for_paste = final_text.clone();
+        const CONTINUATION_WINDOW_SECS: u64 = 120;
+        let prev_char = app
+            .state::<AppState>()
+            .last_paste_context
+            .lock()
+            .ok()
+            .and_then(|guard| {
+                guard.and_then(|(ch, ts)| {
+                    if ts.elapsed() <= std::time::Duration::from_secs(CONTINUATION_WINDOW_SECS) {
+                        Some(ch)
+                    } else {
+                        None
+                    }
+                })
+            });
+        let text_for_paste = if is_edit_mode {
+            final_text.clone()
+        } else {
+            app_context::apply_continuation_spacing(&final_text, prev_char, is_terminal)
+        };
         if !text_for_paste.is_empty() {
             let pm = paste_mode.clone();
+            let last_char_for_ctx = text_for_paste.chars().last();
+            let paste_text_owned = text_for_paste.clone();
             let action_label = tauri::async_runtime::spawn_blocking(move || {
-                match clipboard::paste_with_mode(&text_for_paste, &pm) {
+                match clipboard::paste_with_mode(&paste_text_owned, &pm) {
                     Ok(label) => Ok(label),
                     Err(paste_err) => {
-                        let _ = clipboard::write_clipboard_text(&text_for_paste);
+                        let _ = clipboard::write_clipboard_text(&paste_text_owned);
                         log_diagnostic(&format!("paste_failed_copied_fallback: {paste_err}"));
                         Ok("copied_fallback")
                     }
@@ -2408,6 +2439,13 @@ async fn stop_and_process_internal(
             } else {
                 log_diagnostic("Clipboard paste & restore succeeded");
                 maybe_play_cue(&app, audio::AudioCue::Success);
+                if paste_mode != "copy_only" {
+                    if let Some(ch) = last_char_for_ctx {
+                        if let Ok(mut pguard) = app.state::<AppState>().last_paste_context.lock() {
+                            *pguard = Some((ch, Instant::now()));
+                        }
+                    }
+                }
             }
             let _ = app.emit(PIPELINE_SUCCESS_EVENT, action_label);
             if let Some(pill) = app.get_webview_window("pill") {
@@ -2479,7 +2517,10 @@ fn is_hold_mode(app: &AppHandle) -> bool {
     app_state
         .config
         .lock()
-        .map(|c| c.recording_mode.trim().eq_ignore_ascii_case("hold"))
+        .map(|c| {
+            c.hotkey_mode.trim().eq_ignore_ascii_case("push_to_talk")
+                || c.recording_mode.trim().eq_ignore_ascii_case("hold")
+        })
         .unwrap_or(false)
 }
 
@@ -2495,28 +2536,29 @@ fn handle_hotkey_event(app: AppHandle, key_state: HotKeyState) {
         return;
     };
 
-    if is_hold_mode(&app) {
-        match (key_state, current) {
-            (HotKeyState::Pressed, PipelineState::Idle) => {
-                if let Err(err) = start_recording_internal(&app, None) {
-                    emit_pipeline_error(&app, err);
-                }
-            }
-            (HotKeyState::Released, PipelineState::Recording) => {
-                let app_clone = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Err(err) = stop_and_process_internal(app_clone.clone(), None).await {
-                        emit_pipeline_error(&app_clone, err);
-                    }
-                });
-            }
-            _ => {}
-        }
-        return;
-    }
+    let mode = if is_hold_mode(&app) {
+        "push_to_talk"
+    } else {
+        "toggle"
+    };
+    let is_recording = current == PipelineState::Recording;
+    let is_processing = current == PipelineState::Processing;
 
-    if key_state == HotKeyState::Pressed {
-        handle_hotkey_toggle(app);
+    match hotkey::resolve_hotkey_action(mode, key_state, is_recording, is_processing) {
+        Some(true) => {
+            if let Err(err) = start_recording_internal(&app, None) {
+                emit_pipeline_error(&app, err);
+            }
+        }
+        Some(false) => {
+            let app_clone = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(err) = stop_and_process_internal(app_clone.clone(), None).await {
+                    emit_pipeline_error(&app_clone, err);
+                }
+            });
+        }
+        None => {}
     }
 }
 

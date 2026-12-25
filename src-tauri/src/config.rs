@@ -13,6 +13,7 @@ pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+Space";
 pub const DEFAULT_EDIT_MODE_HOTKEY: &str = "Ctrl+Shift+E";
 pub const DEFAULT_STT_LANGUAGE: &str = "en";
 pub const DEFAULT_RECORDING_MODE: &str = "toggle";
+pub const DEFAULT_HOTKEY_MODE: &str = "toggle";
 pub const DEFAULT_HINGLISH_MODE: &str = "off";
 pub const DEFAULT_OUTPUT_TEMPLATE: &str = "plain";
 pub const DEFAULT_MAX_RECORD_SECONDS: u64 = 120;
@@ -82,6 +83,10 @@ fn default_stt_language() -> String {
 
 fn default_recording_mode() -> String {
     DEFAULT_RECORDING_MODE.to_string()
+}
+
+fn default_hotkey_mode() -> String {
+    DEFAULT_HOTKEY_MODE.to_string()
 }
 
 fn default_hinglish_mode() -> String {
@@ -160,6 +165,8 @@ pub struct AppConfig {
     pub output_template: String,
     #[serde(default = "default_recording_mode")]
     pub recording_mode: String,
+    #[serde(default = "default_hotkey_mode")]
+    pub hotkey_mode: String,
     #[serde(default = "default_true")]
     pub fast_path_short_phrases: bool,
     #[serde(default = "default_true")]
@@ -235,6 +242,7 @@ impl Default for AppConfig {
             hinglish_mode: default_hinglish_mode(),
             output_template: default_output_template(),
             recording_mode: default_recording_mode(),
+            hotkey_mode: default_hotkey_mode(),
             fast_path_short_phrases: true,
             sound_cues_enabled: true,
             duck_audio_while_recording: false,
@@ -339,6 +347,15 @@ impl AppConfig {
             bail!(
                 "Invalid recording_mode '{}'; expected 'toggle' or 'hold'",
                 self.recording_mode
+            );
+        }
+        if !matches!(
+            self.hotkey_mode.trim().to_ascii_lowercase().as_str(),
+            "toggle" | "push_to_talk"
+        ) {
+            bail!(
+                "Invalid hotkey_mode '{}'; expected 'toggle' or 'push_to_talk'",
+                self.hotkey_mode
             );
         }
         if self.max_record_seconds == 0 || self.max_record_seconds > MAX_ALLOWED_RECORD_SECONDS {
@@ -556,6 +573,7 @@ mod tests {
         assert_eq!(created.hinglish_mode, DEFAULT_HINGLISH_MODE);
         assert_eq!(created.output_template, DEFAULT_OUTPUT_TEMPLATE);
         assert_eq!(created.recording_mode, DEFAULT_RECORDING_MODE);
+        assert_eq!(created.hotkey_mode, DEFAULT_HOTKEY_MODE);
         assert!(created.fast_path_short_phrases);
         assert!(created.sound_cues_enabled);
         assert!(!created.duck_audio_while_recording);
@@ -594,6 +612,7 @@ mod tests {
         updated.hinglish_mode = "preserve".to_string();
         updated.output_template = "commit_message".to_string();
         updated.recording_mode = "hold".to_string();
+        updated.hotkey_mode = "push_to_talk".to_string();
         updated.fast_path_short_phrases = false;
         updated.sound_cues_enabled = false;
         updated.duck_audio_while_recording = true;
@@ -656,6 +675,7 @@ mod tests {
         assert_eq!(reloaded.hinglish_mode, "preserve");
         assert_eq!(reloaded.output_template, "commit_message");
         assert_eq!(reloaded.recording_mode, "hold");
+        assert_eq!(reloaded.hotkey_mode, "push_to_talk");
         assert!(!reloaded.fast_path_short_phrases);
         assert!(!reloaded.sound_cues_enabled);
         assert!(reloaded.duck_audio_while_recording);
@@ -722,6 +742,7 @@ mod tests {
         assert_eq!(legacy.hinglish_mode, DEFAULT_HINGLISH_MODE);
         assert_eq!(legacy.output_template, DEFAULT_OUTPUT_TEMPLATE);
         assert_eq!(legacy.recording_mode, DEFAULT_RECORDING_MODE);
+        assert_eq!(legacy.hotkey_mode, DEFAULT_HOTKEY_MODE);
         assert!(legacy.fast_path_short_phrases);
         assert!(legacy.sound_cues_enabled);
         assert!(!legacy.duck_audio_while_recording);
@@ -755,6 +776,10 @@ mod tests {
         let mut bad_mode = AppConfig::default();
         bad_mode.recording_mode = "invalid".to_string();
         assert!(bad_mode.validate().is_err());
+
+        let mut bad_hotkey_mode = AppConfig::default();
+        bad_hotkey_mode.hotkey_mode = "invalid".to_string();
+        assert!(bad_hotkey_mode.validate().is_err());
 
         let mut bad_hinglish = AppConfig::default();
         bad_hinglish.hinglish_mode = "invalid".to_string();

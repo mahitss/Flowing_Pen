@@ -198,6 +198,7 @@ export function SettingsForm({
     hinglish_mode: config.hinglish_mode ?? "off",
     output_template: config.output_template ?? "plain",
     recording_mode: config.recording_mode ?? "toggle",
+    hotkey_mode: config.hotkey_mode ?? "toggle",
     fast_path_short_phrases: config.fast_path_short_phrases ?? true,
     sound_cues_enabled: config.sound_cues_enabled ?? true,
     duck_audio_while_recording: config.duck_audio_while_recording ?? false,
@@ -1291,6 +1292,44 @@ export function SettingsForm({
 
       <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-4">
         <h2 className="text-sm font-semibold text-zinc-100">General Settings</h2>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2">
+          <div>
+            <p className="text-xs font-medium text-zinc-200">Hotkey Mode</p>
+            <p className="text-[11px] text-zinc-500">
+              {draft.hotkey_mode === "push_to_talk"
+                ? "Hold the dictation hotkey to speak; release to transcribe and paste."
+                : "Press once to start recording and press again to stop."}
+            </p>
+          </div>
+          <div className="inline-flex rounded-lg border border-zinc-700 bg-zinc-900 p-0.5">
+            {(
+              [
+                { id: "toggle", label: "Toggle" },
+                { id: "push_to_talk", label: "Push-to-Talk" },
+              ] as const
+            ).map((option) => {
+              const active = draft.hotkey_mode === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    setDraft((prev) => ({ ...prev, hotkey_mode: option.id }))
+                  }
+                  className={`rounded-md px-3 py-1 text-[11px] font-medium transition-colors ${
+                    active
+                      ? "bg-emerald-600 text-white"
+                      : "text-zinc-400 hover:text-zinc-100"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="space-y-1">

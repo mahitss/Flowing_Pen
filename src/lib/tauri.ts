@@ -7,6 +7,7 @@ export type SttLanguage = "en" | "auto" | "hi";
 export type HinglishMode = "off" | "preserve" | "translate_en" | "multilingual_preserve";
 export type OutputTemplate = "plain" | "bullets" | "commit_message" | "pr_summary";
 export type RecordingMode = "toggle" | "hold";
+export type HotkeyMode = "toggle" | "push_to_talk";
 export type AppContextCategory = "CodeTerminal" | "Chat" | "EmailPro" | "General";
 
 export interface DiagnosticsSnapshot {
@@ -161,6 +162,7 @@ export interface AppConfig {
   hinglish_mode: HinglishMode;
   output_template: OutputTemplate;
   recording_mode: RecordingMode;
+  hotkey_mode: HotkeyMode;
   fast_path_short_phrases: boolean;
   sound_cues_enabled: boolean;
   duck_audio_while_recording: boolean;
@@ -240,6 +242,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   hinglish_mode: "off",
   output_template: "plain",
   recording_mode: "toggle",
+  hotkey_mode: "toggle",
   fast_path_short_phrases: true,
   sound_cues_enabled: true,
   duck_audio_while_recording: false,

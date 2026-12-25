@@ -152,6 +152,20 @@ pub fn is_app_in_smart_list(app_name: &str, smart_apps: &[String]) -> bool {
         })
 }
 
+fn is_code_like_leading_token(text: &str) -> bool {
+    let first_token = text.split_whitespace().next().unwrap_or("");
+    first_token.contains(':')
+        || first_token.contains('/')
+        || first_token.contains('\\')
+        || first_token.contains('_')
+        || first_token.contains('.')
+        || first_token.starts_with('-')
+        || first_token.starts_with('@')
+        || first_token.starts_with('#')
+        || first_token.starts_with('$')
+        || first_token.chars().skip(1).any(|c| c.is_ascii_uppercase())
+}
+
 /// Normalizes edge/redundant whitespace and (for prose apps when enabled) capitalizes
 /// the leading alphabetic word without mutating URLs, paths, flags, or code identifiers.
 pub fn normalize_dictation_spacing(
@@ -188,19 +202,7 @@ pub fn normalize_dictation_spacing(
         return collapsed;
     }
 
-    let first_token = collapsed.split_whitespace().next().unwrap_or("");
-    let looks_code_like = first_token.contains(':')
-        || first_token.contains('/')
-        || first_token.contains('\\')
-        || first_token.contains('_')
-        || first_token.contains('.')
-        || first_token.starts_with('-')
-        || first_token.starts_with('@')
-        || first_token.starts_with('#')
-        || first_token.starts_with('$')
-        || first_token.chars().skip(1).any(|c| c.is_ascii_uppercase());
-
-    if looks_code_like {
+    if is_code_like_leading_token(&collapsed) {
         return collapsed;
     }
 
@@ -216,6 +218,45 @@ pub fn normalize_dictation_spacing(
     } else {
         collapsed
     }
+}
+
+/// Prepends a single space for back-to-back prose dictations and capitalizes
+/// the leading word when the previous pasted character ended a sentence (`.`, `!`, `?`).
+/// Leaves terminals/code editors and empty/`None`/whitespace predecessors untouched.
+pub fn apply_continuation_spacing(
+    text: &str,
+    prev_char: Option<char>,
+    is_terminal: bool,
+) -> String {
+    if text.is_empty() || is_terminal {
+        return text.to_string();
+    }
+    let Some(prev) = prev_char else {
+        return text.to_string();
+    };
+    if prev.is_whitespace() {
+        return text.to_string();
+    }
+    let body = text.trim_start();
+    if body.is_empty() {
+        return String::new();
+    }
+    let should_capitalize = matches!(prev, '.' | '!' | '?');
+    let adjusted = if should_capitalize && !is_code_like_leading_token(body) {
+        let mut chars = body.chars();
+        match chars.next() {
+            Some(first) if first.is_lowercase() => {
+                let mut out = String::with_capacity(body.len());
+                out.extend(first.to_uppercase());
+                out.push_str(chars.as_str());
+                out
+            }
+            _ => body.to_string(),
+        }
+    } else {
+        body.to_string()
+    };
+    format!(" {adjusted}")
 }
 
 /// Applies lightweight deterministic formatting for the active foreground app.
@@ -533,5 +574,47 @@ mod tests {
             normalize_dictation_spacing("  first   line \n  second  line  ", true, true),
             "first line\nsecond line"
         );
+    }
+
+    #[test]
+    fn apply_continuation_spacing_handles_sentence_word_terminal_and_none() {
+        assert_eq!(apply_continuation_spacing("hello", None, false), "hello");
+        assert_eq!(
+            apply_continuation_spacing("hello", Some(' '), false),
+            "hello"
+        );
+        assert_eq!(
+            apply_continuation_spacing("hello", Some('\n'), false),
+            "hello"
+        );
+        assert_eq!(
+            apply_continuation_spacing("next sentence", Some('.'), false),
+            " Next sentence"
+        );
+        assert_eq!(
+            apply_continuation_spacing("great news", Some('!'), false),
+            " Great news"
+        );
+        assert_eq!(
+            apply_continuation_spacing("yes please", Some('?'), false),
+            " Yes please"
+        );
+        assert_eq!(
+            apply_continuation_spacing("and more", Some(','), false),
+            " and more"
+        );
+        assert_eq!(
+            apply_continuation_spacing("world", Some('o'), false),
+            " world"
+        );
+        assert_eq!(
+            apply_continuation_spacing("camelCase", Some('.'), false),
+            " camelCase"
+        );
+        assert_eq!(
+            apply_continuation_spacing("git status", Some('.'), true),
+            "git status"
+        );
+        assert_eq!(apply_continuation_spacing("", Some('.'), false), "");
     }
 }

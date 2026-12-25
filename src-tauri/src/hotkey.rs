@@ -28,6 +28,30 @@ thread_local! {
     static HOTKEY_STATE: RefCell<Option<HotkeyStateOnMainThread>> = const { RefCell::new(None) };
 }
 
+/// Decides whether a hotkey event should start (`Some(true)`), stop (`Some(false)`),
+/// or be ignored (`None`) for the active `hotkey_mode` (`"toggle"` vs `"push_to_talk"`).
+pub fn resolve_hotkey_action(
+    hotkey_mode: &str,
+    key_state: HotKeyState,
+    is_recording: bool,
+    is_processing: bool,
+) -> Option<bool> {
+    if is_processing {
+        return None;
+    }
+    if hotkey_mode.trim().eq_ignore_ascii_case("push_to_talk") {
+        match (key_state, is_recording) {
+            (HotKeyState::Pressed, false) => Some(true),
+            (HotKeyState::Released, true) => Some(false),
+            _ => None,
+        }
+    } else if key_state == HotKeyState::Pressed {
+        Some(!is_recording)
+    } else {
+        None
+    }
+}
+
 /// Parses and validates a global hotkey string (e.g., `Ctrl+Shift+Space`, `Ctrl+Shift+E`).
 pub fn parse_hotkey(hotkey_str: &str) -> Result<HotKey> {
     let trimmed = hotkey_str.trim();
@@ -306,5 +330,23 @@ mod tests {
         assert!(parse_hotkey("Ctrl").is_err());
         assert!(parse_hotkey("Ctrl+Shift").is_err());
         assert!(parse_hotkey("Alt+Shift").is_err());
+    }
+
+    #[test]
+    fn resolve_hotkey_action_handles_toggle_and_push_to_talk() {
+        // Toggle mode acts on Pressed only.
+        assert_eq!(resolve_hotkey_action("toggle", HotKeyState::Pressed, false, false), Some(true));
+        assert_eq!(resolve_hotkey_action("toggle", HotKeyState::Pressed, true, false), Some(false));
+        assert_eq!(resolve_hotkey_action("toggle", HotKeyState::Released, true, false), None);
+
+        // Push-to-Talk starts on Pressed and stops on Released.
+        assert_eq!(resolve_hotkey_action("push_to_talk", HotKeyState::Pressed, false, false), Some(true));
+        assert_eq!(resolve_hotkey_action("push_to_talk", HotKeyState::Pressed, true, false), None);
+        assert_eq!(resolve_hotkey_action("push_to_talk", HotKeyState::Released, true, false), Some(false));
+        assert_eq!(resolve_hotkey_action("push_to_talk", HotKeyState::Released, false, false), None);
+
+        // Processing always ignores events.
+        assert_eq!(resolve_hotkey_action("push_to_talk", HotKeyState::Pressed, false, true), None);
+        assert_eq!(resolve_hotkey_action("toggle", HotKeyState::Pressed, false, true), None);
     }
 }

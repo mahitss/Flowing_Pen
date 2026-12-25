@@ -1,5 +1,19 @@
 # Changelog
 
+## Flowing Pen v2.3.0
+
+Smart formatting & iteration release adding **Smart App Formatting**, a **configurable Smart App Executables editor**, **RAM-only Re-Transcribe Last**, and seamless integration with existing **`cpal` Sound Cues** and **Voice Snippets**.
+
+### What's New
+- **Smart App Formatting:** Automatically strips a single trailing period in terminals and code editors while preserving `...` ellipses and prose apps.
+- **Configurable Smart App Executables Editor:** Added a pill/tag editor (`smart_app_list`) with **Add**, **Remove**, and **Reset Defaults** in Settings → **General**, initialized with `WindowsTerminal.exe`, `cmd.exe`, `powershell.exe`, `pwsh.exe`, `Code.exe`, `Cursor.exe`, and `Antigravity.exe`.
+- **RAM-Only Re-Transcribe Last:** Re-run the most recent in-memory audio buffer through updated models, `voice_snippets`, or `custom_replacements`; never written to disk and cleared with history.
+- **Reused Sound Cues & Voice Snippets:** Integrated cleanly with existing synthesized `cpal` start/stop/cancel/success cues (`sound_cues_enabled`) and `voice_snippets`.
+
+### Verification
+- 56/56 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v2.2.0
 
 Hardening & polish release adding **Pause / Resume Hotkeys**, a **clipboard safety net** on paste failure, a **dismissible Readiness strip**, an **enriched secret-free `DiagnosticsSnapshot`**, and a refreshed `README.md`.

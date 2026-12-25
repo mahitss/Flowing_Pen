@@ -631,11 +631,12 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     hotkey::parse_hotkey(&new_config.hotkey).map_err(|e| e.to_string())?;
     hotkey::parse_hotkey(&new_config.edit_mode_hotkey).map_err(|e| e.to_string())?;
 
-    let (dictate_hk, edit_hk, toggle_dock_hk, pause_hk) = (
+    let (dictate_hk, edit_hk, toggle_dock_hk, pause_hk, undo_hk) = (
         new_config.hotkey.clone(),
         new_config.edit_mode_hotkey.clone(),
         new_config.toggle_dock_hotkey.trim().to_string(),
         new_config.pause_hotkey.trim().to_string(),
+        new_config.undo_hotkey.trim().to_string(),
     );
     if !toggle_dock_hk.is_empty() {
         hotkey::parse_hotkey(&toggle_dock_hk).map_err(|e| e.to_string())?;
@@ -643,12 +644,21 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     if !pause_hk.is_empty() {
         hotkey::parse_hotkey(&pause_hk).map_err(|e| e.to_string())?;
     }
+    if !undo_hk.is_empty() {
+        hotkey::parse_hotkey(&undo_hk).map_err(|e| e.to_string())?;
+    }
     let (tx, rx) = mpsc::channel::<Result<(), String>>();
     let app_for_main = app.clone();
     app_for_main
         .run_on_main_thread(move || {
-            let res = hotkey::reregister_hotkeys(&dictate_hk, &edit_hk, &toggle_dock_hk, &pause_hk)
-                .map_err(|e| e.to_string());
+            let res = hotkey::reregister_hotkeys(
+                &dictate_hk,
+                &edit_hk,
+                &toggle_dock_hk,
+                &pause_hk,
+                &undo_hk,
+            )
+            .map_err(|e| e.to_string());
             let _ = tx.send(res);
         })
         .map_err(|e| format!("Failed to schedule hotkey update on main thread: {e}"))?;
@@ -656,20 +666,22 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     match rx.recv() {
         Ok(Ok(())) => {
             log_diagnostic(&format!(
-                "hotkey_reregistered: dictate='{}' edit='{}' toggle_dock='{}' pause='{}'",
+                "hotkey_reregistered: dictate='{}' edit='{}' toggle_dock='{}' pause='{}' undo='{}'",
                 new_config.hotkey,
                 new_config.edit_mode_hotkey,
                 new_config.toggle_dock_hotkey,
-                new_config.pause_hotkey
+                new_config.pause_hotkey,
+                new_config.undo_hotkey
             ));
         }
         Ok(Err(err)) => {
             log_diagnostic(&format!(
-                "hotkey_reregister_failed: dictate='{}' edit='{}' toggle_dock='{}' pause='{}' err={err} (previous hotkeys restored)",
+                "hotkey_reregister_failed: dictate='{}' edit='{}' toggle_dock='{}' pause='{}' undo='{}' err={err} (previous hotkeys restored)",
                 new_config.hotkey,
                 new_config.edit_mode_hotkey,
                 new_config.toggle_dock_hotkey,
-                new_config.pause_hotkey
+                new_config.pause_hotkey,
+                new_config.undo_hotkey
             ));
             return Err(err);
         }
@@ -682,6 +694,7 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     normalized.dock_idle_opacity = config::clamp_dock_idle_opacity(normalized.dock_idle_opacity);
     normalized.toggle_dock_hotkey = normalized.toggle_dock_hotkey.trim().to_string();
     normalized.pause_hotkey = normalized.pause_hotkey.trim().to_string();
+    normalized.undo_hotkey = normalized.undo_hotkey.trim().to_string();
     if normalized.always_show_dock_pill || normalized.dock_pill_enabled {
         app.state::<AppState>()
             .dock_manually_hidden
@@ -1741,6 +1754,56 @@ fn copy_diagnostics_summary(state: State<'_, AppState>) -> Result<String, String
     Ok(markdown)
 }
 
+pub fn build_diagnostics_bundle_json(
+    cfg: &AppConfig,
+    version: &str,
+    os: &str,
+    history_count: usize,
+    undo_available: bool,
+) -> String {
+    serde_json::to_string_pretty(&serde_json::json!({
+        "version": version,
+        "os": os,
+        "hotkey_mode": cfg.hotkey_mode,
+        "local_whisper_enabled": cfg.local_whisper_enabled,
+        "local_whisper_port": crate::local_whisper::clamp_local_whisper_port(cfg.local_whisper_port),
+        "dock_idle_opacity": config::clamp_dock_idle_opacity(cfg.dock_idle_opacity),
+        "history_count": history_count,
+        "undo_available": undo_available,
+    }))
+    .unwrap_or_else(|_| "{}".to_string())
+}
+
+#[tauri::command]
+fn export_diagnostics_summary(state: State<'_, AppState>) -> Result<String, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    let history_count = state
+        .recent_dictations
+        .lock()
+        .map(|r| r.len())
+        .unwrap_or(0);
+    let undo_available = state
+        .last_clipboard_before_paste
+        .lock()
+        .ok()
+        .and_then(|c| c.as_ref().map(|_| true))
+        .unwrap_or(false)
+        || history_count > 0;
+    let bundle = build_diagnostics_bundle_json(
+        &cfg,
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        history_count,
+        undo_available,
+    );
+    clipboard::write_clipboard_text(&bundle).map_err(|e| e.to_string())?;
+    Ok(bundle)
+}
+
 #[tauri::command]
 fn reset_dock_position(app: AppHandle) -> Result<(), String> {
     let updated = {
@@ -2511,9 +2574,17 @@ async fn stop_and_process_internal(
             .as_deref()
             .map(|app_name| app_context::is_app_in_smart_list(app_name, &cfg.smart_app_list))
             .unwrap_or(false);
+        let preserve_raw = app_context::should_preserve_raw(
+            current_app.as_deref(),
+            current_window_title.as_deref(),
+            &cfg.preserve_raw_apps,
+        );
 
         let final_text = if is_edit_mode {
             raw_final_text
+        } else if preserve_raw {
+            let replaced = providers::apply_replacements(&raw_final_text, &cfg.custom_replacements);
+            app_context::normalize_dictation_spacing(&replaced, false, true)
         } else {
             let formatted =
                 providers::apply_app_rule_formatting(&raw_final_text, matched_rule);
@@ -2580,7 +2651,7 @@ async fn stop_and_process_internal(
                     }
                 })
             });
-        let text_for_paste = if is_edit_mode {
+        let text_for_paste = if is_edit_mode || preserve_raw {
             final_text.clone()
         } else {
             app_context::apply_continuation_spacing(&final_text, prev_char, is_terminal)
@@ -3092,6 +3163,7 @@ pub fn run() {
     let initial_edit_hotkey = initial_config.edit_mode_hotkey.clone();
     let initial_toggle_dock_hotkey = initial_config.toggle_dock_hotkey.trim().to_string();
     let initial_pause_hotkey = initial_config.pause_hotkey.trim().to_string();
+    let initial_undo_hotkey = initial_config.undo_hotkey.trim().to_string();
     let initial_dock_enabled =
         initial_config.always_show_dock_pill || initial_config.dock_pill_enabled;
     let initial_whisper_auto =
@@ -3265,12 +3337,14 @@ pub fn run() {
             let edit_handle = app.handle().clone();
             let dock_toggle_handle = app.handle().clone();
             let pause_handle = app.handle().clone();
+            let undo_handle = app.handle().clone();
             let cancel_handle = app.handle().clone();
             match hotkey::register_hotkeys(
                 &initial_hotkey,
                 &initial_edit_hotkey,
                 &initial_toggle_dock_hotkey,
                 &initial_pause_hotkey,
+                &initial_undo_hotkey,
                 move |key_state| handle_hotkey_event(dictate_handle.clone(), key_state),
                 move |key_state| handle_edit_mode_event(edit_handle.clone(), key_state),
                 move || toggle_dock_pill_visibility(&dock_toggle_handle),
@@ -3281,16 +3355,21 @@ pub fn run() {
                         .load(Ordering::SeqCst);
                     set_hotkeys_paused(pause_handle.clone(), !current_paused);
                 },
+                move || {
+                    if let Err(err) = undo_last_dictation(undo_handle.clone()) {
+                        log_diagnostic(&format!("undo_hotkey_noop: {err}"));
+                    }
+                },
                 move || cancel_recording_via_esc(&cancel_handle),
             ) {
                 Ok(()) => {
                     log_diagnostic(&format!(
-                        "hotkey_registered: dictate='{initial_hotkey}' edit='{initial_edit_hotkey}' toggle_dock='{initial_toggle_dock_hotkey}' pause='{initial_pause_hotkey}'"
+                        "hotkey_registered: dictate='{initial_hotkey}' edit='{initial_edit_hotkey}' toggle_dock='{initial_toggle_dock_hotkey}' pause='{initial_pause_hotkey}' undo='{initial_undo_hotkey}'"
                     ));
                 }
                 Err(err) => {
                     let msg = format!(
-                        "Hotkey registration failed (dictate='{initial_hotkey}', edit='{initial_edit_hotkey}', toggle_dock='{initial_toggle_dock_hotkey}', pause='{initial_pause_hotkey}'): {err}"
+                        "Hotkey registration failed (dictate='{initial_hotkey}', edit='{initial_edit_hotkey}', toggle_dock='{initial_toggle_dock_hotkey}', pause='{initial_pause_hotkey}', undo='{initial_undo_hotkey}'): {err}"
                     );
                     log_diagnostic(&format!("hotkey_registration_failed: {msg}"));
                     emit_pipeline_error(app.handle(), msg);
@@ -3345,6 +3424,7 @@ pub fn run() {
             reset_dock_position,
             reset_dock_visuals,
             copy_diagnostics_summary,
+            export_diagnostics_summary,
             show_dock_context_menu,
             toggle_recording,
             toggle_dictation_from_ui,
@@ -3601,6 +3681,35 @@ mod tests {
         assert!(!md.to_ascii_lowercase().contains("api_key"));
         assert!(!md.to_ascii_lowercase().contains("token"));
         assert!(!md.contains("C:\\"));
+    }
+
+    #[test]
+    fn diagnostics_bundle_json_includes_fields_and_omits_secrets() {
+        let mut cfg = AppConfig::default();
+        cfg.hotkey_mode = "push_to_talk".to_string();
+        cfg.local_whisper_enabled = true;
+        cfg.local_whisper_port = 8199;
+        cfg.dock_idle_opacity = 55;
+        cfg.voice_snippets.push(config::Snippet {
+            trigger: "secret trigger".to_string(),
+            replacement: "DO_NOT_LEAK".to_string(),
+        });
+
+        let json_str = build_diagnostics_bundle_json(&cfg, "2.6.0", "windows", 4, true);
+        let parsed: serde_json::Value = serde_json::from_str(&json_str).expect("valid json");
+        assert_eq!(parsed["version"], "2.6.0");
+        assert_eq!(parsed["os"], "windows");
+        assert_eq!(parsed["hotkey_mode"], "push_to_talk");
+        assert_eq!(parsed["local_whisper_enabled"], true);
+        assert_eq!(parsed["local_whisper_port"], 8199);
+        assert_eq!(parsed["dock_idle_opacity"], 55);
+        assert_eq!(parsed["history_count"], 4);
+        assert_eq!(parsed["undo_available"], true);
+        let lower = json_str.to_ascii_lowercase();
+        assert!(!lower.contains("api_key"));
+        assert!(!lower.contains("token"));
+        assert!(!lower.contains("do_not_leak"));
+        assert!(!lower.contains("secret trigger"));
     }
 
     #[test]

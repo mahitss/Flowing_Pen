@@ -132,6 +132,45 @@ pub fn classify_window_context(process_name: &str, window_title: Option<&str>) -
     }
 }
 
+/// Returns true when `app_name` (basename, case-insensitive) or `window_title` (substring,
+/// case-insensitive) matches any non-empty entry in `preserve_raw_apps`.
+pub fn should_preserve_raw(
+    app_name: Option<&str>,
+    window_title: Option<&str>,
+    preserve_raw_apps: &[String],
+) -> bool {
+    if preserve_raw_apps.is_empty() {
+        return false;
+    }
+    let norm_exe = app_name
+        .map(|s| {
+            s.trim()
+                .rsplit(['\\', '/'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase()
+        })
+        .unwrap_or_default();
+    let norm_title = window_title
+        .map(|s| s.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+
+    preserve_raw_apps.iter().any(|entry| {
+        let trimmed = entry.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        let needle_exe = trimmed
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let needle_title = trimmed.to_ascii_lowercase();
+        (!norm_exe.is_empty() && !needle_exe.is_empty() && norm_exe == needle_exe)
+            || (!norm_title.is_empty() && norm_title.contains(&needle_title))
+    })
+}
+
 /// Returns true when `app_name` matches any entry in `smart_apps` (case-insensitive basename).
 pub fn is_app_in_smart_list(app_name: &str, smart_apps: &[String]) -> bool {
     let normalized = app_name
@@ -729,5 +768,33 @@ mod tests {
             strip_filler_words("visit https://example.com/um --ah \"um yes\"", true),
             "visit https://example.com/um --ah \"um yes\""
         );
+    }
+
+    #[test]
+    fn should_preserve_raw_matches_exe_and_title_case_insensitively() {
+        let empty: Vec<String> = Vec::new();
+        assert!(!should_preserve_raw(Some("Code.exe"), Some("main.rs"), &empty));
+
+        let rules = vec![
+            "  ".to_string(),
+            "WindowsTerminal.exe".to_string(),
+            "Vim".to_string(),
+        ];
+        assert!(should_preserve_raw(
+            Some(r"C:\Apps\windowsterminal.exe"),
+            None,
+            &rules
+        ));
+        assert!(should_preserve_raw(
+            Some("alacritty.exe"),
+            Some("nvim - config.toml"),
+            &rules
+        ));
+        assert!(!should_preserve_raw(
+            Some("Discord.exe"),
+            Some("general chat"),
+            &rules
+        ));
+        assert!(!should_preserve_raw(None, None, &rules));
     }
 }

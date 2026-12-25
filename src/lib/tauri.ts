@@ -172,6 +172,7 @@ export interface AppConfig {
   dock_idle_opacity: number;
   toggle_dock_hotkey: string;
   pause_hotkey: string;
+  undo_hotkey: string;
   dock_pill_x: number | null;
   dock_pill_y: number | null;
   input_device_name: string | null;
@@ -193,6 +194,7 @@ export interface AppConfig {
   smart_app_formatting: boolean;
   remove_filler_words: boolean;
   smart_app_list: string[];
+  preserve_raw_apps: string[];
   custom_app_rules: CustomAppRule[];
   app_rules: AppRule[];
   cleanup_prompt: string;
@@ -254,6 +256,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   dock_idle_opacity: 65,
   toggle_dock_hotkey: "",
   pause_hotkey: "",
+  undo_hotkey: "",
   dock_pill_x: null,
   dock_pill_y: null,
   input_device_name: null,
@@ -275,6 +278,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   smart_app_formatting: true,
   remove_filler_words: true,
   smart_app_list: [...DEFAULT_SMART_APP_LIST],
+  preserve_raw_apps: [],
   custom_app_rules: [],
   app_rules: [],
   cleanup_prompt:
@@ -547,6 +551,10 @@ export async function resetDockVisuals(): Promise<AppConfig> {
 
 export async function copyDiagnosticsSummary(): Promise<string> {
   return invoke<string>("copy_diagnostics_summary");
+}
+
+export async function exportDiagnosticsSummary(): Promise<string> {
+  return invoke<string>("export_diagnostics_summary");
 }
 
 export async function showDockContextMenu(): Promise<void> {

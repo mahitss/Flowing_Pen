@@ -186,6 +186,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub pause_hotkey: String,
     #[serde(default)]
+    pub undo_hotkey: String,
+    #[serde(default)]
     pub dock_pill_x: Option<i32>,
     #[serde(default)]
     pub dock_pill_y: Option<i32>,
@@ -226,6 +228,8 @@ pub struct AppConfig {
     #[serde(default = "default_smart_app_list")]
     pub smart_app_list: Vec<String>,
     #[serde(default)]
+    pub preserve_raw_apps: Vec<String>,
+    #[serde(default)]
     pub custom_app_rules: Vec<CustomAppRule>,
     #[serde(default)]
     pub app_rules: Vec<AppRule>,
@@ -256,6 +260,7 @@ impl Default for AppConfig {
             dock_idle_opacity: DEFAULT_DOCK_IDLE_OPACITY,
             toggle_dock_hotkey: String::new(),
             pause_hotkey: String::new(),
+            undo_hotkey: String::new(),
             dock_pill_x: None,
             dock_pill_y: None,
             input_device_name: None,
@@ -277,6 +282,7 @@ impl Default for AppConfig {
             smart_app_formatting: true,
             remove_filler_words: true,
             smart_app_list: default_smart_app_list(),
+            preserve_raw_apps: Vec::new(),
             custom_app_rules: Vec::new(),
             app_rules: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
@@ -326,6 +332,15 @@ impl AppConfig {
                 || (!toggle_dock.is_empty() && pause_hk.eq_ignore_ascii_case(toggle_dock)))
         {
             bail!("pause_hotkey must differ from hotkey, edit_mode_hotkey, and toggle_dock_hotkey");
+        }
+        let undo_hk = self.undo_hotkey.trim();
+        if !undo_hk.is_empty()
+            && (undo_hk.eq_ignore_ascii_case(self.hotkey.trim())
+                || undo_hk.eq_ignore_ascii_case(self.edit_mode_hotkey.trim())
+                || (!toggle_dock.is_empty() && undo_hk.eq_ignore_ascii_case(toggle_dock))
+                || (!pause_hk.is_empty() && undo_hk.eq_ignore_ascii_case(pause_hk)))
+        {
+            bail!("undo_hotkey must differ from hotkey, edit_mode_hotkey, toggle_dock_hotkey, and pause_hotkey");
         }
         if !matches!(
             self.stt_language.trim().to_ascii_lowercase().as_str(),
@@ -656,6 +671,7 @@ mod tests {
         assert_eq!(created.dock_idle_opacity, DEFAULT_DOCK_IDLE_OPACITY);
         assert_eq!(created.toggle_dock_hotkey, "");
         assert_eq!(created.pause_hotkey, "");
+        assert_eq!(created.undo_hotkey, "");
         assert!(created.app_rules.is_empty());
         assert!(created.project_dictionaries.is_empty());
         assert_eq!(created.active_project_dictionary, None);
@@ -672,6 +688,7 @@ mod tests {
         assert!(created.smart_app_formatting);
         assert!(created.remove_filler_words);
         assert_eq!(created.smart_app_list, default_smart_app_list());
+        assert!(created.preserve_raw_apps.is_empty());
         assert!(created.custom_app_rules.is_empty());
         assert!(created.custom_replacements.is_empty());
         assert_eq!(created.input_device_name, None);
@@ -697,6 +714,7 @@ mod tests {
         updated.dock_idle_opacity = 80;
         updated.toggle_dock_hotkey = "Ctrl+Shift+D".to_string();
         updated.pause_hotkey = "Ctrl+Shift+P".to_string();
+        updated.undo_hotkey = "Ctrl+Shift+Z".to_string();
         updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
         updated.project_dictionaries = vec![ProjectDictionary {
@@ -723,6 +741,7 @@ mod tests {
         updated.local_whisper_port = 8199;
         updated.smart_modes_enabled = false;
         updated.remove_filler_words = false;
+        updated.preserve_raw_apps = vec!["WindowsTerminal.exe".to_string()];
         updated.custom_app_rules = vec![CustomAppRule {
             process_name: "obsidian.exe".to_string(),
             category: "email_pro".to_string(),
@@ -762,6 +781,7 @@ mod tests {
         assert_eq!(reloaded.dock_idle_opacity, 80);
         assert_eq!(reloaded.toggle_dock_hotkey, "Ctrl+Shift+D");
         assert_eq!(reloaded.pause_hotkey, "Ctrl+Shift+P");
+        assert_eq!(reloaded.undo_hotkey, "Ctrl+Shift+Z");
         assert_eq!(reloaded.app_rules.len(), 2);
         assert_eq!(reloaded.app_rules[0].exe_name, "Code.exe");
         assert_eq!(reloaded.app_rules[0].paste_mode, "shift_insert");
@@ -786,6 +806,7 @@ mod tests {
         assert_eq!(reloaded.local_whisper_port, 8199);
         assert!(!reloaded.smart_modes_enabled);
         assert!(!reloaded.remove_filler_words);
+        assert_eq!(reloaded.preserve_raw_apps, vec!["WindowsTerminal.exe"]);
         assert_eq!(reloaded.custom_app_rules.len(), 1);
         assert_eq!(reloaded.custom_app_rules[0].process_name, "obsidian.exe");
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
@@ -831,6 +852,7 @@ mod tests {
         assert_eq!(legacy.dock_idle_opacity, DEFAULT_DOCK_IDLE_OPACITY);
         assert_eq!(legacy.toggle_dock_hotkey, "");
         assert_eq!(legacy.pause_hotkey, "");
+        assert_eq!(legacy.undo_hotkey, "");
         assert!(legacy.app_rules.is_empty());
         assert!(legacy.project_dictionaries.is_empty());
         assert_eq!(legacy.active_project_dictionary, None);
@@ -847,6 +869,7 @@ mod tests {
         assert!(legacy.smart_app_formatting);
         assert!(legacy.remove_filler_words);
         assert_eq!(legacy.smart_app_list, default_smart_app_list());
+        assert!(legacy.preserve_raw_apps.is_empty());
         assert!(legacy.custom_app_rules.is_empty());
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
@@ -975,6 +998,16 @@ mod tests {
         .is_err());
         assert!(import_safe_config_json(
             r#"{"hotkey":"Ctrl+Shift+Space","pause_hotkey":"Ctrl+Shift+Space"}"#,
+            &existing
+        )
+        .is_err());
+        assert!(import_safe_config_json(
+            r#"{"hotkey":"Ctrl+Shift+Space","undo_hotkey":"Ctrl+Shift+Space"}"#,
+            &existing
+        )
+        .is_err());
+        assert!(import_safe_config_json(
+            r#"{"hotkey":"Ctrl+Shift+Space","pause_hotkey":"Ctrl+Shift+P","undo_hotkey":"ctrl+shift+p"}"#,
             &existing
         )
         .is_err());

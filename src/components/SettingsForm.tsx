@@ -8,7 +8,7 @@ import {
   checkForUpdates,
   clearRecentDictations,
   copyTextToClipboard,
-  copyDiagnosticsSummary,
+  exportDiagnosticsSummary,
   downloadLocalWhisperModel,
   exportNonSecretConfig,
   exportSafeSettings,
@@ -213,6 +213,7 @@ export function SettingsForm({
     dock_idle_opacity: config.dock_idle_opacity ?? 65,
     toggle_dock_hotkey: config.toggle_dock_hotkey ?? "",
     pause_hotkey: config.pause_hotkey ?? "",
+    undo_hotkey: config.undo_hotkey ?? "",
     dock_pill_x: config.dock_pill_x ?? null,
     dock_pill_y: config.dock_pill_y ?? null,
     input_device_name: config.input_device_name ?? null,
@@ -233,6 +234,7 @@ export function SettingsForm({
     smart_app_formatting: config.smart_app_formatting ?? true,
     remove_filler_words: config.remove_filler_words ?? true,
     smart_app_list: config.smart_app_list ?? [...DEFAULT_SMART_APP_LIST],
+    preserve_raw_apps: config.preserve_raw_apps ?? [],
     custom_app_rules: (config.custom_app_rules ?? []).map((r) => ({ ...r })),
     app_rules: (config.app_rules ?? []).map((r) => ({
       ...r,
@@ -249,7 +251,12 @@ export function SettingsForm({
   const [testingMic, setTestingMic] = useState(false);
   const [diagCopied, setDiagCopied] = useState(false);
   const [recordingHotkeyField, setRecordingHotkeyField] = useState<
-    "hotkey" | "edit_mode_hotkey" | "toggle_dock_hotkey" | "pause_hotkey" | null
+    | "hotkey"
+    | "edit_mode_hotkey"
+    | "toggle_dock_hotkey"
+    | "pause_hotkey"
+    | "undo_hotkey"
+    | null
   >(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
@@ -278,6 +285,7 @@ export function SettingsForm({
   const [hasBufferedAudio, setHasBufferedAudio] = useState(false);
   const [retranscribing, setRetranscribing] = useState(false);
   const [smartAppInput, setSmartAppInput] = useState("");
+  const [preserveRawInput, setPreserveRawInput] = useState("");
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -829,6 +837,22 @@ export function SettingsForm({
       );
       return;
     }
+    const undoTrimmed = draft.undo_hotkey.trim();
+    if (
+      undoTrimmed &&
+      (undoTrimmed.toLowerCase() === draft.hotkey.trim().toLowerCase() ||
+        undoTrimmed.toLowerCase() ===
+          draft.edit_mode_hotkey.trim().toLowerCase() ||
+        (toggleDockTrimmed &&
+          undoTrimmed.toLowerCase() === toggleDockTrimmed.toLowerCase()) ||
+        (pauseTrimmed &&
+          undoTrimmed.toLowerCase() === pauseTrimmed.toLowerCase()))
+    ) {
+      setFormError(
+        "Quick-Undo hotkey must differ from Dictation, Edit Mode, Toggle Pill, and Pause hotkeys.",
+      );
+      return;
+    }
     if (maxSecondsInvalid) {
       setFormError("Max record duration must be between 1 and 600 seconds.");
       return;
@@ -844,6 +868,7 @@ export function SettingsForm({
       edit_mode_hotkey: draft.edit_mode_hotkey.trim(),
       toggle_dock_hotkey: toggleDockTrimmed,
       pause_hotkey: pauseTrimmed,
+      undo_hotkey: undoTrimmed,
       dock_idle_opacity: Math.min(100, Math.max(30, Math.round(draft.dock_idle_opacity))),
       cleanup_prompt: draft.cleanup_prompt.trim(),
     });
@@ -1560,6 +1585,64 @@ export function SettingsForm({
 
           <div className="space-y-1">
             <label
+              htmlFor="undo-hotkey"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Quick-Undo Hotkey{" "}
+              <span className="font-normal text-zinc-500">(optional)</span>
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                id="undo-hotkey"
+                type="text"
+                placeholder="e.g. Ctrl+Shift+Z"
+                value={draft.undo_hotkey}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    undo_hotkey: e.target.value,
+                  }))
+                }
+                className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setRecordingHotkeyField((prev) =>
+                    prev === "undo_hotkey" ? null : "undo_hotkey",
+                  )
+                }
+                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                  recordingHotkeyField === "undo_hotkey"
+                    ? "border-emerald-500/70 bg-emerald-950/60 text-emerald-200"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                }`}
+              >
+                {recordingHotkeyField === "undo_hotkey"
+                  ? "Press keys…"
+                  : "Record"}
+              </button>
+              {draft.undo_hotkey && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft((prev) => ({ ...prev, undo_hotkey: "" }))
+                  }
+                  className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-400 hover:text-zinc-100"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              {recordingHotkeyField === "undo_hotkey"
+                ? "Press a combo (Esc to cancel), then Save."
+                : "Undoes the last dictation & restores previous clipboard."}
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <label
               htmlFor="max-seconds"
               className="text-xs font-medium text-zinc-300"
             >
@@ -2255,6 +2338,83 @@ export function SettingsForm({
                 </button>
               </div>
             </div>
+
+            <div className="space-y-1.5 border-t border-zinc-800/70 pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-medium text-zinc-400">
+                  Preserve Raw Apps (skip filler cleanup &amp; auto-punctuation)
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(draft.preserve_raw_apps ?? []).map((entry) => (
+                  <span
+                    key={entry}
+                    className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-amber-200"
+                  >
+                    {entry}
+                    <button
+                      type="button"
+                      aria-label={`Remove raw app ${entry}`}
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          preserve_raw_apps: (prev.preserve_raw_apps ?? []).filter(
+                            (x) => x !== entry,
+                          ),
+                        }))
+                      }
+                      className="text-zinc-500 hover:text-rose-300"
+                    >
+                      &times;
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={preserveRawInput}
+                  onChange={(e) => setPreserveRawInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const val = preserveRawInput.trim();
+                      if (!val) return;
+                      setDraft((prev) => ({
+                        ...prev,
+                        preserve_raw_apps: (prev.preserve_raw_apps ?? []).some(
+                          (x) => x.toLowerCase() === val.toLowerCase(),
+                        )
+                          ? prev.preserve_raw_apps
+                          : [...(prev.preserve_raw_apps ?? []), val],
+                      }));
+                      setPreserveRawInput("");
+                    }
+                  }}
+                  placeholder="Exe or window title (e.g., Code.exe, vim)"
+                  className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const val = preserveRawInput.trim();
+                    if (!val) return;
+                    setDraft((prev) => ({
+                      ...prev,
+                      preserve_raw_apps: (prev.preserve_raw_apps ?? []).some(
+                        (x) => x.toLowerCase() === val.toLowerCase(),
+                      )
+                        ? prev.preserve_raw_apps
+                        : [...(prev.preserve_raw_apps ?? []), val],
+                    }));
+                    setPreserveRawInput("");
+                  }}
+                  className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700"
+                >
+                  Add
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2377,7 +2537,7 @@ export function SettingsForm({
                   type="button"
                   disabled={!tauriAvailable}
                   onClick={() => {
-                    void copyDiagnosticsSummary()
+                    void exportDiagnosticsSummary()
                       .then(() => {
                         setDiagMdCopied(true);
                         window.setTimeout(() => setDiagMdCopied(false), 1800);

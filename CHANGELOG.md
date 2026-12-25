@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v2.5.0
+
+Finishing-touches release adding **idle pill opacity dimming**, an **optional global Toggle Dock hotkey**, and **smart dictation spacing & capitalization**.
+
+### What's New
+- **Idle Pill Opacity Dimming:** Added `dock_idle_opacity` (default `65%`, clamped `30–100%`) with an **Idle Pill Opacity** slider in Settings → **General**; smoothly snaps to `100%` opacity on hover, drag, recording, processing, or `copied_fallback`.
+- **Global Toggle Dock Hotkey:** Added optional `toggle_dock_hotkey` (with **Record** / **Clear** UI, collision validation, rollback on failure, and `dock_manually_hidden` protection so fullscreen auto-hide won't override a manual hide).
+- **Smart Dictation Spacing & Capitalization:** Added `normalize_dictation_spacing` trimming redundant whitespace, preserving newlines, and capitalizing prose while sparing terminals, URLs, paths, flags, and `camelCase`/`snake_case` tokens.
+
+### Verification
+- 62/62 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v2.4.0
 
 Floating pill flagship release introducing an **always-on idle Obsidian `DockPill`**, **draggable persisted positioning**, **magnetic edge & center snapping**, **automatic fullscreen hiding**, and a **native right-click context menu**.

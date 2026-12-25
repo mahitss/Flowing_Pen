@@ -1,5 +1,21 @@
 # Changelog
 
+## Flowing Pen v2.7.0
+
+Power-user & reliability suite spanning M067.1–M072.1: global **Pause/Resume** & **Quick-Undo** hotkeys, **Reset Dock Visuals**, **Smart Filler-Word Cleanup**, **Preserve Raw Apps**, **rolling config backups**, **live Session WPM stats**, **pinned-preserving history clear & export**, **Hotkey Health strip**, **Active Shortcuts card**, **Sound Cue tester**, and a **secret-free diagnostics bundle**.
+
+### What's New
+- **Global Pause/Resume & Quick-Undo Hotkeys:** Optional `pause_hotkey` and `undo_hotkey` with full 5-way collision validation and rollback across all global shortcuts, plus **Undo Last Dictation** in the `DockPill` context menu and Recent Dictations.
+- **Reset Dock Pill Visuals:** `reset_dock_visuals` restores only `dock_pill_x`, `dock_pill_y`, `dock_idle_opacity` (`65`), `auto_hide_fullscreen` (`true`), and `always_show_dock_pill` (`true`) without touching dictionary, snippets, or hotkeys.
+- **Smart Filler-Word Cleanup & Preserve Raw Apps:** Optional `remove_filler_words` strips standalone `um`/`uh`/`umm`/`uhh`/`er`/`ah` safely (preserving substrings, URLs, CLI flags, and double-quoted strings), while `preserve_raw_apps` skips cleanup/auto-punctuation by exe or window title.
+- **Rolling Config Backups & Safe Import/Export:** 3-slot `config.bak.1..3.json` rotation on config writes, `restore_previous_config_backup`, plus `export_safe_settings` / `import_safe_settings` (stripping secret-like keys, clamping ranges, validating hotkeys) and Dictionary/Snippets live search.
+- **Session WPM Stats, Pinned Clear, Copy Pinned & Export MD:** RAM-only `This Session` pill strip (`dictations`, `words`, `Avg WPM`), `clear_recent_dictations` keeping pinned entries, **Search history…** (`×` clear), **Copy Pinned**, and **Export MD** (`copy_history_export`).
+- **Hotkey Health Strip, Active Shortcuts Card, Sound Cue Tester & Diagnostics Bundle:** `check_hotkey_health`, read-only **Active Shortcuts** card, `play_sound_cue_preview` (**Test Cue**), and secret-free `export_diagnostics_summary` JSON bundle.
+
+### Verification
+- 76/76 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v2.6.0
 
 Effortless back-to-back dictation release adding **Consecutive Dictation Continuation Spacing** and **Push-to-Talk Hotkey Mode**.

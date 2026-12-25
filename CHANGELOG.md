@@ -1,5 +1,20 @@
 # Changelog
 
+## Flowing Pen v2.4.0
+
+Floating pill flagship release introducing an **always-on idle Obsidian `DockPill`**, **draggable persisted positioning**, **magnetic edge & center snapping**, **automatic fullscreen hiding**, and a **native right-click context menu**.
+
+### What's New
+- **Always-On Idle Obsidian `DockPill`:** Compact `76×32` floating mic pill with rounded Mic button, status/record dot, dynamic `Dictate <active hotkey>` tooltip, click-to-dictate (`toggle_dictation_from_ui`), and auto-show on Windows startup (`always_show_dock_pill`, default `true`).
+- **Draggable Persisted Position & Reset:** Zero-disk-I/O `requestAnimationFrame` pointer dragging with saved `(x, y)` coordinates (`dock_pill_x`, `dock_pill_y`), multi-monitor off-screen fallback to bottom-center, and a **Reset Position** button in Settings → **General**.
+- **Magnetic Edge & Center Snapping:** Snaps cleanly within `24px` of monitor edges and horizontal center with a `12px` margin on drop.
+- **Auto-Hide on Fullscreen Apps:** Native Windows foreground fullscreen detection via `windows-sys` (`auto_hide_fullscreen`, default `true`) hides the pill cleanly over fullscreen games/videos/presentations when idle without interrupting active recording or processing.
+- **Native Right-Click Context Menu:** Right-clicking the pill opens quick actions for **Dictate / Stop Recording**, **Pause / Resume Hotkeys**, **Copy Last Dictation**, **Re-Transcribe Last** (copies result to clipboard with emerald `Copied` indicator), and **Open Settings**.
+
+### Verification
+- 60/60 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v2.3.0
 
 Smart formatting & iteration release adding **Smart App Formatting**, a **configurable Smart App Executables editor**, **RAM-only Re-Transcribe Last**, and seamless integration with existing **`cpal` Sound Cues** and **Voice Snippets**.

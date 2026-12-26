@@ -1,5 +1,17 @@
 # Changelog
 
+## Flowing Pen v3.4.0
+
+Everyday ergonomics release (M091.1): **Optional Trailing Period** and **Reset Filler Defaults**.
+
+### What's New
+- **Optional Trailing Period (`ensure_trailing_period`):** Added `apply_trailing_period` appending `.` to unpunctuated standalone sentence dictations when enabled (preserving terminal/clause punctuation and closing quotes/parens; skipped in Edit Mode, Preserve Raw apps, and smart terminal mode).
+- **Reset Filler Defaults:** Added one-click **Reset Defaults** button beside **Custom Filler Words** reverting cleanly to built-in fillers (`um, uh, umm, uhh, er, ah`).
+
+### Verification
+- 92/92 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.3.0
 
 Everyday speed & polish release (M089.1): **One-Click Last-App Routing**, **Recent Dictations Search Readout**, and **Session Stats Reset**.

@@ -2614,6 +2614,15 @@ fn toggle_dictation_from_ui(app: AppHandle) {
 }
 
 #[tauri::command]
+fn get_config_dir_path() -> Result<String, String> {
+    let cfg_path = config::config_path().map_err(|e| e.to_string())?;
+    let dir = cfg_path
+        .parent()
+        .ok_or_else(|| "Unable to resolve parent config directory.".to_string())?;
+    Ok(dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 fn open_config_folder() -> Result<(), String> {
     let cfg_path = config::config_path().map_err(|e| e.to_string())?;
     let dir = cfg_path
@@ -3371,9 +3380,14 @@ async fn stop_and_process_internal(
                 cfg.smart_app_formatting,
                 is_terminal,
             );
-            app_context::apply_trailing_period(
+            let apply_prose_polish = !(cfg.smart_app_formatting && is_terminal);
+            let capped = app_context::apply_auto_capitalize_first(
                 &spaced,
-                cfg.ensure_trailing_period && !(cfg.smart_app_formatting && is_terminal),
+                cfg.auto_capitalize_first && apply_prose_polish,
+            );
+            app_context::apply_trailing_period(
+                &capped,
+                cfg.ensure_trailing_period && apply_prose_polish,
             )
         };
 
@@ -4397,6 +4411,7 @@ pub fn run() {
             get_hotkeys_paused,
             set_hotkeys_paused,
             open_settings,
+            get_config_dir_path,
             open_config_folder,
             start_recording,
             stop_and_process,

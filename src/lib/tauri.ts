@@ -212,6 +212,7 @@ export interface AppConfig {
   smart_app_formatting: boolean;
   remove_filler_words: boolean;
   ensure_trailing_period: boolean;
+  auto_capitalize_first: boolean;
   custom_filler_words: string[];
   smart_app_list: string[];
   preserve_raw_apps: string[];
@@ -312,6 +313,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   smart_app_formatting: true,
   remove_filler_words: true,
   ensure_trailing_period: false,
+  auto_capitalize_first: false,
   custom_filler_words: [],
   smart_app_list: [...DEFAULT_SMART_APP_LIST],
   preserve_raw_apps: [],
@@ -756,6 +758,10 @@ export async function openSettings(): Promise<void> {
 
 export async function openConfigFolder(): Promise<void> {
   return invoke<void>("open_config_folder");
+}
+
+export async function getConfigDirPath(): Promise<string> {
+  return invoke<string>("get_config_dir_path");
 }
 
 export async function startRecording(): Promise<void> {

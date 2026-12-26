@@ -208,6 +208,27 @@ pub fn should_ignore_app(
     should_preserve_raw(app_name, window_title, ignored_apps)
 }
 
+/// Uppercases the first alphabetic character of `text` when `enabled` is true.
+/// Leaves empty, whitespace-only, non-alphabetic, already-capitalized, and disabled text unchanged.
+pub fn apply_auto_capitalize_first(text: &str, enabled: bool) -> String {
+    if !enabled || text.is_empty() {
+        return text.to_string();
+    }
+    let Some((idx, ch)) = text.char_indices().find(|(_, c)| c.is_alphabetic()) else {
+        return text.to_string();
+    };
+    if ch.is_uppercase() {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len() + ch.len_utf8());
+    out.push_str(&text[..idx]);
+    for upper in ch.to_uppercase() {
+        out.push(upper);
+    }
+    out.push_str(&text[idx + ch.len_utf8()..]);
+    out
+}
+
 /// Appends a trailing `.` when `enabled` is true, `text` is non-empty, and it does not
 /// already end with terminal/clause punctuation or a closing quote/paren.
 pub fn apply_trailing_period(text: &str, enabled: bool) -> String {
@@ -981,5 +1002,18 @@ mod tests {
         assert_eq!(apply_trailing_period("Wait,", true), "Wait,");
         assert_eq!(apply_trailing_period("(note)", true), "(note)");
         assert_eq!(apply_trailing_period("said \"hi\"", true), "said \"hi\"");
+    }
+
+    #[test]
+    fn apply_auto_capitalize_first_handles_flag_and_unicode() {
+        assert_eq!(apply_auto_capitalize_first("hello", false), "hello");
+        assert_eq!(apply_auto_capitalize_first("", true), "");
+        assert_eq!(apply_auto_capitalize_first("   ", true), "   ");
+        assert_eq!(apply_auto_capitalize_first("1234 !", true), "1234 !");
+        assert_eq!(apply_auto_capitalize_first("Already ok", true), "Already ok");
+        assert_eq!(apply_auto_capitalize_first("hello world", true), "Hello world");
+        assert_eq!(apply_auto_capitalize_first("  leading", true), "  Leading");
+        assert_eq!(apply_auto_capitalize_first("éclair time", true), "Éclair time");
+        assert_eq!(apply_auto_capitalize_first("über cool", true), "Über cool");
     }
 }

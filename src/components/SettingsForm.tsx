@@ -24,6 +24,7 @@ import {
   getAutostartStatus,
   getConfig,
   getConfigBackupStatus,
+  getConfigDirPath,
   getDiagnosticsSnapshot,
   getDictateToScratchpad,
   getHotkeysPaused,
@@ -271,6 +272,7 @@ export function SettingsForm({
     smart_app_formatting: config.smart_app_formatting ?? true,
     remove_filler_words: config.remove_filler_words ?? true,
     ensure_trailing_period: config.ensure_trailing_period ?? false,
+    auto_capitalize_first: config.auto_capitalize_first ?? false,
     custom_filler_words: config.custom_filler_words ?? [],
     smart_app_list: config.smart_app_list ?? [...DEFAULT_SMART_APP_LIST],
     preserve_raw_apps: config.preserve_raw_apps ?? [],
@@ -334,6 +336,7 @@ export function SettingsForm({
   const [diagMdCopied, setDiagMdCopied] = useState(false);
   const [diagSavedFile, setDiagSavedFile] = useState<string | null>(null);
   const [diagSaveError, setDiagSaveError] = useState<string | null>(null);
+  const [configPathCopied, setConfigPathCopied] = useState<"diag" | "backup" | null>(null);
   const [scratchpadOpen, setScratchpadOpen] = useState(false);
   const [scratchpadText, setScratchpadText] = useState("");
   const [scratchpadCopied, setScratchpadCopied] = useState(false);
@@ -2843,6 +2846,29 @@ export function SettingsForm({
               />
             </div>
 
+            <div className="flex items-center justify-between gap-3 border-t border-zinc-800/70 pt-2">
+              <div>
+                <p className="text-xs font-medium text-zinc-200">
+                  Auto-Capitalize First Letter
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  Uppercases the first letter of plain dictation (skipped in Edit Mode, Raw Apps, and smart terminals).
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                aria-label="Auto-Capitalize First Letter"
+                checked={draft.auto_capitalize_first}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    auto_capitalize_first: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 accent-emerald-500"
+              />
+            </div>
+
             <div className="space-y-1 border-t border-zinc-800/70 pt-2">
               <label
                 htmlFor="custom-fillers"
@@ -3403,6 +3429,24 @@ export function SettingsForm({
                 >
                   Open Folder
                 </button>
+                <button
+                  type="button"
+                  disabled={!tauriAvailable}
+                  onClick={() => {
+                    void getConfigDirPath()
+                      .then((dir) => copyTextToClipboard(dir))
+                      .then(() => {
+                        setConfigPathCopied("diag");
+                        window.setTimeout(() => {
+                          setConfigPathCopied((cur) => (cur === "diag" ? null : cur));
+                        }, 1800);
+                      })
+                      .catch(() => {});
+                  }}
+                  className="text-zinc-300 underline hover:text-zinc-100 disabled:opacity-45"
+                >
+                  {configPathCopied === "diag" ? "Copied ✓" : "Copy Path"}
+                </button>
               </div>
             )}
             {updateError && (
@@ -3569,6 +3613,28 @@ export function SettingsForm({
                 className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
               >
                 Open Config Folder
+              </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable}
+                onClick={() => {
+                  void getConfigDirPath()
+                    .then((dir) => copyTextToClipboard(dir))
+                    .then(() => {
+                      setConfigPathCopied("backup");
+                      window.setTimeout(() => {
+                        setConfigPathCopied((cur) => (cur === "backup" ? null : cur));
+                      }, 1800);
+                    })
+                    .catch((err) =>
+                      setBackupError(
+                        err instanceof Error ? err.message : String(err),
+                      ),
+                    );
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                {configPathCopied === "backup" ? "Copied ✓" : "Copy Path"}
               </button>
               <input
                 ref={backupFileInputRef}
@@ -4456,6 +4522,11 @@ export function SettingsForm({
                     type="text"
                     value={recentSearch}
                     onChange={(e) => setRecentSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setRecentSearch("");
+                      }
+                    }}
                     placeholder="Search recent dictations…"
                     aria-label="Search recent dictations"
                     className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900/70 px-2.5 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"

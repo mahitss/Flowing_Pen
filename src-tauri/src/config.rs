@@ -236,6 +236,8 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub remove_filler_words: bool,
     #[serde(default)]
+    pub ensure_trailing_period: bool,
+    #[serde(default)]
     pub custom_filler_words: Vec<String>,
     #[serde(default = "default_smart_app_list")]
     pub smart_app_list: Vec<String>,
@@ -301,6 +303,7 @@ impl Default for AppConfig {
             smart_modes_enabled: true,
             smart_app_formatting: true,
             remove_filler_words: true,
+            ensure_trailing_period: false,
             custom_filler_words: Vec::new(),
             smart_app_list: default_smart_app_list(),
             preserve_raw_apps: Vec::new(),
@@ -938,6 +941,7 @@ mod tests {
         assert!(created.smart_modes_enabled);
         assert!(created.smart_app_formatting);
         assert!(created.remove_filler_words);
+        assert!(!created.ensure_trailing_period);
         assert!(created.custom_filler_words.is_empty());
         assert_eq!(created.smart_app_list, default_smart_app_list());
         assert!(created.preserve_raw_apps.is_empty());
@@ -1000,6 +1004,7 @@ mod tests {
         updated.local_whisper_port = 8199;
         updated.smart_modes_enabled = false;
         updated.remove_filler_words = false;
+        updated.ensure_trailing_period = true;
         updated.custom_filler_words = vec!["like".to_string(), "actually".to_string()];
         updated.preserve_raw_apps = vec!["WindowsTerminal.exe".to_string()];
         updated.scratchpad_apps = vec!["SumatraPDF.exe".to_string(), "YouTube".to_string()];
@@ -1072,6 +1077,7 @@ mod tests {
         assert_eq!(reloaded.local_whisper_port, 8199);
         assert!(!reloaded.smart_modes_enabled);
         assert!(!reloaded.remove_filler_words);
+        assert!(reloaded.ensure_trailing_period);
         assert_eq!(reloaded.custom_filler_words, vec!["like", "actually"]);
         assert_eq!(reloaded.preserve_raw_apps, vec!["WindowsTerminal.exe"]);
         assert_eq!(
@@ -1144,6 +1150,7 @@ mod tests {
         assert!(legacy.smart_modes_enabled);
         assert!(legacy.smart_app_formatting);
         assert!(legacy.remove_filler_words);
+        assert!(!legacy.ensure_trailing_period);
         assert!(legacy.custom_filler_words.is_empty());
         assert_eq!(legacy.smart_app_list, default_smart_app_list());
         assert!(legacy.preserve_raw_apps.is_empty());

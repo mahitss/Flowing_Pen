@@ -3366,10 +3366,14 @@ async fn stop_and_process_internal(
                 cfg.remove_filler_words,
                 &cfg.custom_filler_words,
             );
-            app_context::normalize_dictation_spacing(
+            let spaced = app_context::normalize_dictation_spacing(
                 &defillered,
                 cfg.smart_app_formatting,
                 is_terminal,
+            );
+            app_context::apply_trailing_period(
+                &spaced,
+                cfg.ensure_trailing_period && !(cfg.smart_app_formatting && is_terminal),
             )
         };
 

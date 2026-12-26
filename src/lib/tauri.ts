@@ -211,6 +211,7 @@ export interface AppConfig {
   smart_modes_enabled: boolean;
   smart_app_formatting: boolean;
   remove_filler_words: boolean;
+  ensure_trailing_period: boolean;
   custom_filler_words: string[];
   smart_app_list: string[];
   preserve_raw_apps: string[];
@@ -310,6 +311,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   smart_modes_enabled: true,
   smart_app_formatting: true,
   remove_filler_words: true,
+  ensure_trailing_period: false,
   custom_filler_words: [],
   smart_app_list: [...DEFAULT_SMART_APP_LIST],
   preserve_raw_apps: [],

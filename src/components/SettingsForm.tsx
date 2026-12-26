@@ -270,6 +270,7 @@ export function SettingsForm({
     smart_modes_enabled: config.smart_modes_enabled ?? true,
     smart_app_formatting: config.smart_app_formatting ?? true,
     remove_filler_words: config.remove_filler_words ?? true,
+    ensure_trailing_period: config.ensure_trailing_period ?? false,
     custom_filler_words: config.custom_filler_words ?? [],
     smart_app_list: config.smart_app_list ?? [...DEFAULT_SMART_APP_LIST],
     preserve_raw_apps: config.preserve_raw_apps ?? [],
@@ -2819,6 +2820,29 @@ export function SettingsForm({
               />
             </div>
 
+            <div className="flex items-center justify-between gap-3 border-t border-zinc-800/70 pt-2">
+              <div>
+                <p className="text-xs font-medium text-zinc-200">
+                  Ensure Trailing Period
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  Appends a period when plain dictation ends without punctuation (skipped in Edit Mode, Raw Apps, and smart terminals).
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                aria-label="Ensure Trailing Period"
+                checked={draft.ensure_trailing_period}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    ensure_trailing_period: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 accent-emerald-500"
+              />
+            </div>
+
             <div className="space-y-1 border-t border-zinc-800/70 pt-2">
               <label
                 htmlFor="custom-fillers"
@@ -2827,25 +2851,44 @@ export function SettingsForm({
                 Custom Filler Words{" "}
                 <span className="font-normal text-zinc-500">(optional, comma-separated)</span>
               </label>
-              <input
-                id="custom-fillers"
-                type="text"
-                value={fillerInput}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  setFillerInput(raw);
-                  const parsed = raw
-                    .split(",")
-                    .map((s) => s.trim())
-                    .filter(Boolean);
-                  setDraft((prev) => ({
-                    ...prev,
-                    custom_filler_words: parsed,
-                  }));
-                }}
-                placeholder="Defaults: um, uh, umm, uhh, er, ah"
-                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
-              />
+              <div className="flex gap-1.5">
+                <input
+                  id="custom-fillers"
+                  type="text"
+                  value={fillerInput}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setFillerInput(raw);
+                    const parsed = raw
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    setDraft((prev) => ({
+                      ...prev,
+                      custom_filler_words: parsed,
+                    }));
+                  }}
+                  placeholder="Defaults: um, uh, umm, uhh, er, ah"
+                  className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={
+                    (draft.custom_filler_words ?? []).length === 0 &&
+                    !fillerInput.trim()
+                  }
+                  onClick={() => {
+                    setFillerInput("");
+                    setDraft((prev) => ({
+                      ...prev,
+                      custom_filler_words: [],
+                    }));
+                  }}
+                  className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  Reset Defaults
+                </button>
+              </div>
             </div>
 
             <div className="space-y-1.5 border-t border-zinc-800/70 pt-2">

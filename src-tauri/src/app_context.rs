@@ -208,6 +208,27 @@ pub fn should_ignore_app(
     should_preserve_raw(app_name, window_title, ignored_apps)
 }
 
+/// Appends a trailing `.` when `enabled` is true, `text` is non-empty, and it does not
+/// already end with terminal/clause punctuation or a closing quote/paren.
+pub fn apply_trailing_period(text: &str, enabled: bool) -> String {
+    if !enabled {
+        return text.to_string();
+    }
+    let trimmed = text.trim_end();
+    if trimmed.is_empty() {
+        return text.to_string();
+    }
+    if let Some(last) = trimmed.chars().last() {
+        if matches!(
+            last,
+            '.' | '!' | '?' | ':' | ';' | ',' | '"' | '\'' | ')' | ']' | '}' | '”' | '’'
+        ) {
+            return text.to_string();
+        }
+    }
+    format!("{trimmed}.")
+}
+
 /// Returns true when `app_name` matches any entry in `smart_apps` (case-insensitive basename).
 pub fn is_app_in_smart_list(app_name: &str, smart_apps: &[String]) -> bool {
     let normalized = app_name
@@ -943,5 +964,22 @@ mod tests {
             format_app_filter_hint("", "  Watch Netflix  "),
             "Watch Netflix"
         );
+    }
+
+    #[test]
+    fn apply_trailing_period_respects_flag_and_punctuation() {
+        assert_eq!(apply_trailing_period("hello world", false), "hello world");
+        assert_eq!(apply_trailing_period("", true), "");
+        assert_eq!(apply_trailing_period("   ", true), "   ");
+        assert_eq!(apply_trailing_period("hello world", true), "hello world.");
+        assert_eq!(apply_trailing_period("hello world  ", true), "hello world.");
+        assert_eq!(apply_trailing_period("Already done.", true), "Already done.");
+        assert_eq!(apply_trailing_period("Ready!", true), "Ready!");
+        assert_eq!(apply_trailing_period("Really?", true), "Really?");
+        assert_eq!(apply_trailing_period("Note:", true), "Note:");
+        assert_eq!(apply_trailing_period("Item;", true), "Item;");
+        assert_eq!(apply_trailing_period("Wait,", true), "Wait,");
+        assert_eq!(apply_trailing_period("(note)", true), "(note)");
+        assert_eq!(apply_trailing_period("said \"hi\"", true), "said \"hi\"");
     }
 }

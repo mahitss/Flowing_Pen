@@ -59,6 +59,7 @@ import {
   resetDockVisuals,
   restorePreviousConfigBackup,
   resetStats,
+  resetSessionStats,
   restoreClearedScratchpad,
   retranscribeLastAudio,
   setAutostartStatus,
@@ -347,6 +348,7 @@ export function SettingsForm({
   const [ignoredAppInput, setIgnoredAppInput] = useState("");
   const [lastAppCtx, setLastAppCtx] = useState<LastAppContext | null>(null);
   const [lastAppCopied, setLastAppCopied] = useState(false);
+  const [addedAppChip, setAddedAppChip] = useState<"raw" | "pad" | "ignore" | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -3134,6 +3136,46 @@ export function SettingsForm({
                 >
                   {lastAppCopied ? "Copied ✓" : "Copy"}
                 </button>
+                {(
+                  [
+                    ["raw", "+ Raw", "preserve_raw_apps", "border-amber-700/60 text-amber-200 hover:bg-amber-950/40"],
+                    ["pad", "+ Pad", "scratchpad_apps", "border-sky-700/60 text-sky-200 hover:bg-sky-950/40"],
+                    ["ignore", "+ Ignore", "ignored_apps", "border-rose-700/60 text-rose-200 hover:bg-rose-950/40"],
+                  ] as const
+                ).map(([chipKey, label, field, tone]) => {
+                  const hint = lastAppCtx?.filter_hint?.trim() ?? "";
+                  const alreadyIn =
+                    hint.length > 0 &&
+                    (draft[field] ?? []).some(
+                      (item) => item.toLowerCase() === hint.toLowerCase(),
+                    );
+                  return (
+                    <button
+                      key={chipKey}
+                      type="button"
+                      disabled={!hint || alreadyIn}
+                      title={
+                        alreadyIn
+                          ? `${hint} is already in ${field}`
+                          : `Add ${hint || "last app"} to ${field} (click Save Settings to persist)`
+                      }
+                      onClick={() => {
+                        if (!hint || alreadyIn) return;
+                        setDraft((prev) => ({
+                          ...prev,
+                          [field]: [...(prev[field] ?? []), hint],
+                        }));
+                        setAddedAppChip(chipKey);
+                        window.setTimeout(() => {
+                          setAddedAppChip((cur) => (cur === chipKey ? null : cur));
+                        }, 1600);
+                      }}
+                      className={`rounded border bg-zinc-900 px-2 py-0.5 text-[10px] font-medium disabled:opacity-45 ${tone}`}
+                    >
+                      {addedAppChip === chipKey ? "Added ✓" : label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -3636,6 +3678,18 @@ export function SettingsForm({
             <span className="rounded border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 font-mono text-emerald-300">
               {sessionStats?.avg_wpm ?? 0} Avg WPM
             </span>
+            <button
+              type="button"
+              disabled={!tauriAvailable}
+              onClick={() => {
+                void resetSessionStats()
+                  .then((fresh) => setSessionStats(fresh))
+                  .catch(() => {});
+              }}
+              className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+            >
+              Reset
+            </button>
           </div>
         </div>
 
@@ -4342,44 +4396,51 @@ export function SettingsForm({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              value={recentSearch}
-              onChange={(e) => setRecentSearch(e.target.value)}
-              placeholder="Search history…"
-              aria-label="Search history"
-              className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900/70 px-2.5 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
-            />
-            {recentSearch && (
-              <button
-                type="button"
-                aria-label="Clear history search"
-                onClick={() => setRecentSearch("")}
-                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-100"
-              >
-                ×
-              </button>
-            )}
-          </div>
-
-          {recentStatus && (
-            <p className="text-[10px] text-zinc-400">{recentStatus}</p>
-          )}
-
-          {recentDictations.length > 0 ? (
-            <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-              {recentDictations
-                .filter((entry) => {
-                  const q = recentSearch.trim().toLowerCase();
-                  if (!q) return true;
-                  return (
+          {(() => {
+            const q = recentSearch.trim().toLowerCase();
+            const filtered = q
+              ? recentDictations.filter(
+                  (entry) =>
                     entry.text.toLowerCase().includes(q) ||
                     entry.smart_mode.toLowerCase().includes(q) ||
-                    entry.engine.toLowerCase().includes(q)
-                  );
-                })
-                .map((entry) => (
+                    entry.engine.toLowerCase().includes(q),
+                )
+              : recentDictations;
+            return (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={recentSearch}
+                    onChange={(e) => setRecentSearch(e.target.value)}
+                    placeholder="Search recent dictations…"
+                    aria-label="Search recent dictations"
+                    className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900/70 px-2.5 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                  />
+                  {recentSearch && (
+                    <button
+                      type="button"
+                      aria-label="Clear history search"
+                      onClick={() => setRecentSearch("")}
+                      className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-100"
+                    >
+                      ×
+                    </button>
+                  )}
+                  {q && (
+                    <span className="shrink-0 font-mono text-[10px] text-zinc-400">
+                      Showing {filtered.length} of {recentDictations.length}
+                    </span>
+                  )}
+                </div>
+
+                {recentStatus && (
+                  <p className="text-[10px] text-zinc-400">{recentStatus}</p>
+                )}
+
+                {recentDictations.length > 0 ? (
+                  <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                    {filtered.map((entry) => (
                   <li
                     key={entry.id}
                     className={`flex items-start justify-between gap-2 rounded border px-2.5 py-1.5 ${
@@ -4456,6 +4517,9 @@ export function SettingsForm({
               No dictations recorded yet in this session.
             </p>
           )}
+              </>
+            );
+          })()}
         </div>
 
         <div className="space-y-1 border-t border-zinc-800/80 pt-3">

@@ -477,6 +477,10 @@ export async function getSessionStats(): Promise<SessionStats> {
   return invoke<SessionStats>("get_session_stats");
 }
 
+export async function resetSessionStats(): Promise<SessionStats> {
+  return invoke<SessionStats>("reset_session_stats");
+}
+
 export interface ConfigBackupStatus {
   count: number;
   latest_modified_unix_secs: number | null;

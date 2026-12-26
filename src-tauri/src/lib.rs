@@ -151,7 +151,7 @@ pub struct RecentDictation {
     pub pinned: bool,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 pub struct SessionStats {
     pub dictations: u64,
     pub words: u64,
@@ -901,6 +901,22 @@ fn record_stats_for_dictation(app: &AppHandle, text: &str, recording_ms: u64) {
     let _ = stats::save_stats(&updated);
 }
 
+pub fn reset_session_metrics(
+    dictations: &std::sync::atomic::AtomicU64,
+    words: &std::sync::atomic::AtomicU64,
+    recording_ms: &std::sync::atomic::AtomicU64,
+) -> SessionStats {
+    dictations.store(0, Ordering::SeqCst);
+    words.store(0, Ordering::SeqCst);
+    recording_ms.store(0, Ordering::SeqCst);
+    SessionStats {
+        dictations: 0,
+        words: 0,
+        recording_ms: 0,
+        avg_wpm: 0,
+    }
+}
+
 #[tauri::command]
 fn get_session_stats(state: State<'_, AppState>) -> SessionStats {
     let dictations = state.session_dictations.load(Ordering::SeqCst);
@@ -912,6 +928,17 @@ fn get_session_stats(state: State<'_, AppState>) -> SessionStats {
         recording_ms,
         avg_wpm: compute_avg_wpm(words, recording_ms),
     }
+}
+
+#[tauri::command]
+fn reset_session_stats(state: State<'_, AppState>) -> SessionStats {
+    let zeroed = reset_session_metrics(
+        &state.session_dictations,
+        &state.session_words,
+        &state.session_recording_ms,
+    );
+    log_diagnostic("session_stats_reset");
+    zeroed
 }
 
 #[tauri::command]
@@ -941,9 +968,11 @@ fn reset_stats(state: State<'_, AppState>) -> Result<stats::DictationStats, Stri
         *guard = fresh.clone();
     }
     stats::save_stats(&fresh).map_err(|e| e.to_string())?;
-    state.session_dictations.store(0, Ordering::SeqCst);
-    state.session_words.store(0, Ordering::SeqCst);
-    state.session_recording_ms.store(0, Ordering::SeqCst);
+    let _ = reset_session_metrics(
+        &state.session_dictations,
+        &state.session_words,
+        &state.session_recording_ms,
+    );
     log_diagnostic("stats_reset");
     Ok(fresh)
 }
@@ -4314,6 +4343,7 @@ pub fn run() {
             repaste_last_dictation,
             get_stats,
             get_session_stats,
+            reset_session_stats,
             reset_stats,
             restore_previous_config_backup,
             get_config_backup_status,
@@ -4700,6 +4730,26 @@ mod tests {
         assert_eq!(compute_avg_wpm(100, 0), 0);
         assert_eq!(compute_avg_wpm(150, 60_000), 150);
         assert_eq!(compute_avg_wpm(30, 15_000), 120);
+    }
+
+    #[test]
+    fn reset_session_metrics_zeroes_counters_only() {
+        let dictations = std::sync::atomic::AtomicU64::new(7);
+        let words = std::sync::atomic::AtomicU64::new(142);
+        let recording_ms = std::sync::atomic::AtomicU64::new(58_000);
+        let zeroed = reset_session_metrics(&dictations, &words, &recording_ms);
+        assert_eq!(
+            zeroed,
+            SessionStats {
+                dictations: 0,
+                words: 0,
+                recording_ms: 0,
+                avg_wpm: 0,
+            }
+        );
+        assert_eq!(dictations.load(Ordering::SeqCst), 0);
+        assert_eq!(words.load(Ordering::SeqCst), 0);
+        assert_eq!(recording_ms.load(Ordering::SeqCst), 0);
     }
 
     #[test]

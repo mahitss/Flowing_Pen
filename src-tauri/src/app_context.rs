@@ -132,6 +132,23 @@ pub fn classify_window_context(process_name: &str, window_title: Option<&str>) -
     }
 }
 
+/// Returns a clean lowercase `.exe` basename when `app_name` is non-empty,
+/// falling back to the trimmed `window_title` otherwise.
+pub fn format_app_filter_hint(app_name: &str, window_title: &str) -> String {
+    let trimmed_app = app_name.trim();
+    if !trimmed_app.is_empty() {
+        let base = trimmed_app
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or(trimmed_app)
+            .trim();
+        if !base.is_empty() {
+            return base.to_ascii_lowercase();
+        }
+    }
+    window_title.trim().to_string()
+}
+
 /// Returns true when `app_name` (basename, case-insensitive) or `window_title` (substring,
 /// case-insensitive) matches any non-empty entry in `preserve_raw_apps`.
 pub fn should_preserve_raw(
@@ -904,5 +921,27 @@ mod tests {
             &rules
         ));
         assert!(!should_ignore_app(None, None, &rules));
+    }
+
+    #[test]
+    fn format_app_filter_hint_handles_paths_basenames_and_fallback() {
+        assert_eq!(format_app_filter_hint("", ""), "");
+        assert_eq!(format_app_filter_hint("   ", "   "), "");
+        assert_eq!(
+            format_app_filter_hint(r"C:\Program Files\App\Code.EXE", "main.rs"),
+            "code.exe"
+        );
+        assert_eq!(
+            format_app_filter_hint("/usr/bin/Alacritty", "shell"),
+            "alacritty"
+        );
+        assert_eq!(
+            format_app_filter_hint("WindowsTerminal.exe", "PowerShell"),
+            "windowsterminal.exe"
+        );
+        assert_eq!(
+            format_app_filter_hint("", "  Watch Netflix  "),
+            "Watch Netflix"
+        );
     }
 }

@@ -510,6 +510,7 @@ export default function App() {
             onSaveKey={handleSaveKey}
             onDeleteKey={handleDeleteKey}
             onToggleStartup={handleToggleStartup}
+            onSwitchTab={setActiveTab}
           />
         )}
 

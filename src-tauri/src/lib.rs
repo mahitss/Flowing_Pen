@@ -348,6 +348,7 @@ pub struct AppState {
     pub pending_selected_text: Mutex<Option<String>>,
     pub pending_app_name: Mutex<Option<String>>,
     pub pending_window_title: Mutex<Option<String>>,
+    pub last_app_context: Mutex<(String, String)>,
     pub history: Mutex<HistoryBuffer>,
     pub recent_dictations: Mutex<VecDeque<RecentDictation>>,
     pub next_recent_id: std::sync::atomic::AtomicU64,
@@ -379,6 +380,7 @@ impl AppState {
             pending_selected_text: Mutex::new(None),
             pending_app_name: Mutex::new(None),
             pending_window_title: Mutex::new(None),
+            last_app_context: Mutex::new((String::new(), String::new())),
             history: Mutex::new(HistoryBuffer::default()),
             recent_dictations: Mutex::new(VecDeque::new()),
             next_recent_id: std::sync::atomic::AtomicU64::new(1),
@@ -2037,6 +2039,42 @@ pub fn build_safe_diagnostics_markdown(cfg: &AppConfig, version: &str) -> String
     )
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LastAppContext {
+    pub app_name: String,
+    pub window_title: String,
+    pub filter_hint: String,
+}
+
+fn record_last_app_context(app: &AppHandle, app_name: Option<&str>, window_title: Option<&str>) {
+    let raw_app = app_name.unwrap_or("").trim();
+    if raw_app.eq_ignore_ascii_case("flowing-pen.exe") {
+        return;
+    }
+    let raw_title = window_title.unwrap_or("").trim();
+    if raw_app.is_empty() && raw_title.is_empty() {
+        return;
+    }
+    if let Ok(mut guard) = app.state::<AppState>().last_app_context.lock() {
+        *guard = (raw_app.to_string(), raw_title.to_string());
+    }
+}
+
+#[tauri::command]
+fn get_last_app_context(state: State<'_, AppState>) -> Result<LastAppContext, String> {
+    let (app_name, window_title) = state
+        .last_app_context
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "Last app context lock poisoned".to_string())?;
+    let filter_hint = app_context::format_app_filter_hint(&app_name, &window_title);
+    Ok(LastAppContext {
+        app_name,
+        window_title,
+        filter_hint,
+    })
+}
+
 #[tauri::command]
 fn copy_diagnostics_summary(state: State<'_, AppState>) -> Result<String, String> {
     let cfg = state
@@ -2666,6 +2704,7 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
     } else {
         None
     };
+    record_last_app_context(app, app_name.as_deref(), window_title.as_deref());
     let (smart_modes_enabled, custom_app_rules) = app
         .state::<AppState>()
         .config
@@ -3529,6 +3568,7 @@ fn is_foreground_app_ignored(app: &AppHandle) -> bool {
     }
     let app_name = detect_foreground_process();
     let window_title = detect_foreground_window_title();
+    record_last_app_context(app, app_name.as_deref(), window_title.as_deref());
     app_context::should_ignore_app(app_name.as_deref(), window_title.as_deref(), &ignored_apps)
 }
 
@@ -4304,6 +4344,7 @@ pub fn run() {
             reset_dock_position,
             reset_dock_visuals,
             copy_diagnostics_summary,
+            get_last_app_context,
             export_diagnostics_summary,
             save_diagnostics_bundle_to_file,
             get_dictate_to_scratchpad,

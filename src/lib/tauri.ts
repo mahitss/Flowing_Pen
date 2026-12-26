@@ -116,6 +116,12 @@ export interface RecentDictation {
   pinned?: boolean;
 }
 
+export interface LastAppContext {
+  app_name: string;
+  window_title: string;
+  filter_hint: string;
+}
+
 export interface DictationStats {
   total_dictations: number;
   total_words: number;
@@ -632,6 +638,10 @@ export async function resetDockVisuals(): Promise<AppConfig> {
 
 export async function copyDiagnosticsSummary(): Promise<string> {
   return invoke<string>("copy_diagnostics_summary");
+}
+
+export async function getLastAppContext(): Promise<LastAppContext> {
+  return invoke<LastAppContext>("get_last_app_context");
 }
 
 export async function exportDiagnosticsSummary(): Promise<string> {

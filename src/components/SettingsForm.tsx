@@ -28,6 +28,7 @@ import {
   getDictateToScratchpad,
   getHotkeysPaused,
   getHotkeyHealth,
+  getLastAppContext,
   getLastDictationMetrics,
   getLocalWhisperStatus,
   getRecentDictations,
@@ -79,6 +80,7 @@ import {
   type DictationStats,
   type DownloadProgress,
   type HinglishMode,
+  type LastAppContext,
   type LastDictationMetrics,
   type LocalWhisperModel,
   type LocalWhisperProgress,
@@ -109,6 +111,7 @@ interface SettingsFormProps {
   onSaveKey: (slot: ApiKeySlot, key: string) => Promise<boolean>;
   onDeleteKey: (slot: ApiKeySlot) => Promise<void>;
   onToggleStartup: (enabled: boolean) => Promise<void>;
+  onSwitchTab?: (section: "general" | "dictionary") => void;
 }
 
 interface KeyControlProps {
@@ -224,6 +227,7 @@ export function SettingsForm({
   onSaveKey,
   onDeleteKey,
   onToggleStartup,
+  onSwitchTab,
 }: SettingsFormProps) {
   const [draft, setDraft] = useState<AppConfig>({
     ...config,
@@ -341,6 +345,8 @@ export function SettingsForm({
   const [smartAppInput, setSmartAppInput] = useState("");
   const [preserveRawInput, setPreserveRawInput] = useState("");
   const [ignoredAppInput, setIgnoredAppInput] = useState("");
+  const [lastAppCtx, setLastAppCtx] = useState<LastAppContext | null>(null);
+  const [lastAppCopied, setLastAppCopied] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -662,6 +668,11 @@ export function SettingsForm({
     void getDictateToScratchpad()
       .then((enabled) => {
         if (!disposed) setDictateToScratchpadState(enabled);
+      })
+      .catch(() => {});
+    void getLastAppContext()
+      .then((ctx) => {
+        if (!disposed) setLastAppCtx(ctx);
       })
       .catch(() => {});
     void onScratchpadModeChanged((enabled) => {
@@ -1059,10 +1070,55 @@ export function SettingsForm({
     return info.installed ? " — ✓ Installed" : " — Not downloaded";
   };
 
+  const jumpToSection = (
+    targetSection: "general" | "dictionary",
+    anchorId: string,
+  ) => {
+    const scroll = () => {
+      document
+        .getElementById(anchorId)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    if (section !== targetSection && onSwitchTab) {
+      onSwitchTab(targetSection);
+      window.setTimeout(scroll, 40);
+      return;
+    }
+    scroll();
+  };
+
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-800/90 bg-zinc-950/90 px-2.5 py-2 backdrop-blur">
+        <span className="mr-1 text-[10px] font-medium text-zinc-500">Jump:</span>
+        {(
+          [
+            ["General", "general", "section-general"],
+            ["Audio", "general", "section-audio"],
+            ["Scratchpad", "general", "section-scratchpad"],
+            ["Snippets", "dictionary", "section-snippets"],
+            ["History", "general", "section-history"],
+            ["Backup", "general", "section-backup"],
+          ] as const
+        ).map(([label, targetSection, anchorId]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => jumpToSection(targetSection, anchorId)}
+            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium transition-colors ${
+              section === targetSection
+                ? "border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 hover:text-white"
+                : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {section === "general" && (
         <>
+          <div id="section-general" className="scroll-mt-14" />
           {!readinessDismissed && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5 text-[11px]">
               <div className="flex flex-wrap items-center gap-3">
@@ -3032,10 +3088,58 @@ export function SettingsForm({
                 </button>
               </div>
             </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-2">
+              <div className="min-w-0 flex-1 text-[10px]">
+                <span className="font-medium text-zinc-400">Last App: </span>
+                {lastAppCtx?.filter_hint ? (
+                  <code
+                    title={lastAppCtx.window_title || lastAppCtx.app_name}
+                    className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-sky-300"
+                  >
+                    {lastAppCtx.filter_hint}
+                  </code>
+                ) : (
+                  <span className="text-zinc-500">
+                    None yet — trigger a hotkey once
+                  </span>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!tauriAvailable}
+                  onClick={() => {
+                    void getLastAppContext()
+                      .then((ctx) => setLastAppCtx(ctx))
+                      .catch(() => {});
+                  }}
+                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  Refresh
+                </button>
+                <button
+                  type="button"
+                  disabled={!tauriAvailable || !lastAppCtx?.filter_hint}
+                  onClick={() => {
+                    if (!lastAppCtx?.filter_hint) return;
+                    void copyTextToClipboard(lastAppCtx.filter_hint)
+                      .then(() => {
+                        setLastAppCopied(true);
+                        window.setTimeout(() => setLastAppCopied(false), 1800);
+                      })
+                      .catch(() => {});
+                  }}
+                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  {lastAppCopied ? "Copied ✓" : "Copy"}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="space-y-1.5 border-t border-zinc-800/80 pt-3">
+        <div id="section-audio" className="scroll-mt-14 space-y-1.5 border-t border-zinc-800/80 pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
               <span className="font-medium text-zinc-300">Live Mic Check</span>
@@ -3244,7 +3348,7 @@ export function SettingsForm({
           </div>
         </div>
 
-        <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+        <div id="section-backup" className="scroll-mt-14 space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-xs font-medium text-zinc-200">
@@ -3806,7 +3910,7 @@ export function SettingsForm({
           )}
         </div>
 
-        <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+        <div id="section-scratchpad" className="scroll-mt-14 space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
@@ -4036,7 +4140,7 @@ export function SettingsForm({
           )}
         </div>
 
-        <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+        <div id="section-history" className="scroll-mt-14 space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-xs font-medium text-zinc-200">
@@ -4535,7 +4639,7 @@ export function SettingsForm({
         <div className="space-y-2 border-t border-zinc-800/80 pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-medium text-zinc-300">Voice Snippets</h3>
+              <h3 id="section-snippets" className="scroll-mt-14 text-xs font-medium text-zinc-300">Voice Snippets</h3>
               <p className="text-[11px] text-zinc-500">
                 Exact spoken trigger expands automatically after dictation (case-insensitive).
               </p>

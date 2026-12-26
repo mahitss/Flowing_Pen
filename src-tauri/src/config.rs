@@ -242,6 +242,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub preserve_raw_apps: Vec<String>,
     #[serde(default)]
+    pub scratchpad_apps: Vec<String>,
+    #[serde(default)]
     pub custom_app_rules: Vec<CustomAppRule>,
     #[serde(default)]
     pub app_rules: Vec<AppRule>,
@@ -300,6 +302,7 @@ impl Default for AppConfig {
             custom_filler_words: Vec::new(),
             smart_app_list: default_smart_app_list(),
             preserve_raw_apps: Vec::new(),
+            scratchpad_apps: Vec::new(),
             custom_app_rules: Vec::new(),
             app_rules: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
@@ -669,6 +672,37 @@ pub fn rotate_config_backups(config_path: &Path, max_backups: usize) -> Result<(
     Ok(())
 }
 
+/// Summary of rolling `config.bak.1..3.json` snapshots in the config directory.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ConfigBackupStatus {
+    pub count: usize,
+    pub latest_modified_unix_secs: Option<u64>,
+}
+
+/// Inspects up to 3 rolling config backup slots (`config.bak.1..3.json`).
+pub fn inspect_config_backups(config_path: &Path) -> ConfigBackupStatus {
+    let mut count = 0usize;
+    let mut latest: Option<u64> = None;
+    for slot in 1..=3 {
+        let path = config_backup_path(config_path, slot);
+        if path.exists() {
+            count += 1;
+            if let Ok(meta) = fs::metadata(&path) {
+                if let Ok(modified) = meta.modified() {
+                    if let Ok(secs) = modified.duration_since(std::time::UNIX_EPOCH) {
+                        let s = secs.as_secs();
+                        latest = Some(latest.map_or(s, |prev| prev.max(s)));
+                    }
+                }
+            }
+        }
+    }
+    ConfigBackupStatus {
+        count,
+        latest_modified_unix_secs: latest,
+    }
+}
+
 /// Reads, strips untrusted secret keys, clamps, and validates `config.bak.1.json`.
 pub fn load_latest_config_backup(config_path: &Path) -> Result<AppConfig, String> {
     let backup = config_backup_path(config_path, 1);
@@ -884,6 +918,7 @@ mod tests {
         assert!(created.custom_filler_words.is_empty());
         assert_eq!(created.smart_app_list, default_smart_app_list());
         assert!(created.preserve_raw_apps.is_empty());
+        assert!(created.scratchpad_apps.is_empty());
         assert!(created.custom_app_rules.is_empty());
         assert!(created.custom_replacements.is_empty());
         assert_eq!(created.input_device_name, None);
@@ -943,6 +978,7 @@ mod tests {
         updated.remove_filler_words = false;
         updated.custom_filler_words = vec!["like".to_string(), "actually".to_string()];
         updated.preserve_raw_apps = vec!["WindowsTerminal.exe".to_string()];
+        updated.scratchpad_apps = vec!["SumatraPDF.exe".to_string(), "YouTube".to_string()];
         updated.custom_app_rules = vec![CustomAppRule {
             process_name: "obsidian.exe".to_string(),
             category: "email_pro".to_string(),
@@ -1013,6 +1049,10 @@ mod tests {
         assert!(!reloaded.remove_filler_words);
         assert_eq!(reloaded.custom_filler_words, vec!["like", "actually"]);
         assert_eq!(reloaded.preserve_raw_apps, vec!["WindowsTerminal.exe"]);
+        assert_eq!(
+            reloaded.scratchpad_apps,
+            vec!["SumatraPDF.exe", "YouTube"]
+        );
         assert_eq!(reloaded.custom_app_rules.len(), 1);
         assert_eq!(reloaded.custom_app_rules[0].process_name, "obsidian.exe");
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
@@ -1081,6 +1121,7 @@ mod tests {
         assert!(legacy.custom_filler_words.is_empty());
         assert_eq!(legacy.smart_app_list, default_smart_app_list());
         assert!(legacy.preserve_raw_apps.is_empty());
+        assert!(legacy.scratchpad_apps.is_empty());
         assert!(legacy.custom_app_rules.is_empty());
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
@@ -1250,6 +1291,35 @@ mod tests {
         let b3: AppConfig = serde_json::from_str(&b3_raw).expect("parse bak 3");
         assert_eq!(b3.dock_idle_opacity, 40);
         assert!(!config_backup_path(&cfg_path, 4).exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn inspect_config_backups_reports_zero_one_and_three() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("flowing_pen_bak_status_{unique}"));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let cfg_path = dir.join("config.json");
+
+        let s0 = inspect_config_backups(&cfg_path);
+        assert_eq!(s0.count, 0);
+        assert_eq!(s0.latest_modified_unix_secs, None);
+
+        save_config_at(&cfg_path, &AppConfig::default()).expect("save config");
+        rotate_config_backups(&cfg_path, 3).expect("rotate 1");
+        let s1 = inspect_config_backups(&cfg_path);
+        assert_eq!(s1.count, 1);
+        assert!(s1.latest_modified_unix_secs.is_some());
+
+        rotate_config_backups(&cfg_path, 3).expect("rotate 2");
+        rotate_config_backups(&cfg_path, 3).expect("rotate 3");
+        let s3 = inspect_config_backups(&cfg_path);
+        assert_eq!(s3.count, 3);
+        assert!(s3.latest_modified_unix_secs.is_some());
 
         let _ = fs::remove_dir_all(&dir);
     }

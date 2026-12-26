@@ -171,6 +171,16 @@ pub fn should_preserve_raw(
     })
 }
 
+/// Returns true when `app_name` (basename, case-insensitive) or `window_title` (substring,
+/// case-insensitive) matches any non-empty entry in `scratchpad_apps`.
+pub fn should_auto_scratchpad(
+    app_name: Option<&str>,
+    window_title: Option<&str>,
+    scratchpad_apps: &[String],
+) -> bool {
+    should_preserve_raw(app_name, window_title, scratchpad_apps)
+}
+
 /// Returns true when `app_name` matches any entry in `smart_apps` (case-insensitive basename).
 pub fn is_app_in_smart_list(app_name: &str, smart_apps: &[String]) -> bool {
     let normalized = app_name
@@ -836,5 +846,29 @@ mod tests {
             &rules
         ));
         assert!(!should_preserve_raw(None, None, &rules));
+    }
+
+    #[test]
+    fn should_auto_scratchpad_matches_exe_and_title_case_insensitively() {
+        let empty: Vec<String> = Vec::new();
+        assert!(!should_auto_scratchpad(Some("SumatraPDF.exe"), Some("spec.pdf"), &empty));
+
+        let rules = vec!["SumatraPDF.exe".to_string(), "Netflix".to_string(), "  ".to_string()];
+        assert!(should_auto_scratchpad(
+            Some(r"C:\Tools\sumatrapdf.exe"),
+            None,
+            &rules
+        ));
+        assert!(should_auto_scratchpad(
+            Some("chrome.exe"),
+            Some("Watch Netflix - Episode 1"),
+            &rules
+        ));
+        assert!(!should_auto_scratchpad(
+            Some("Notepad.exe"),
+            Some("notes.txt"),
+            &rules
+        ));
+        assert!(!should_auto_scratchpad(None, None, &rules));
     }
 }

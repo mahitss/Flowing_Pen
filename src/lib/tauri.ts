@@ -208,6 +208,7 @@ export interface AppConfig {
   custom_filler_words: string[];
   smart_app_list: string[];
   preserve_raw_apps: string[];
+  scratchpad_apps: string[];
   custom_app_rules: CustomAppRule[];
   app_rules: AppRule[];
   cleanup_prompt: string;
@@ -305,6 +306,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   custom_filler_words: [],
   smart_app_list: [...DEFAULT_SMART_APP_LIST],
   preserve_raw_apps: [],
+  scratchpad_apps: [],
   custom_app_rules: [],
   app_rules: [],
   cleanup_prompt:
@@ -467,8 +469,17 @@ export async function getSessionStats(): Promise<SessionStats> {
   return invoke<SessionStats>("get_session_stats");
 }
 
+export interface ConfigBackupStatus {
+  count: number;
+  latest_modified_unix_secs: number | null;
+}
+
 export async function restorePreviousConfigBackup(): Promise<AppConfig> {
   return invoke<AppConfig>("restore_previous_config_backup");
+}
+
+export async function getConfigBackupStatus(): Promise<ConfigBackupStatus> {
+  return invoke<ConfigBackupStatus>("get_config_backup_status");
 }
 
 export async function resetStats(): Promise<DictationStats> {
@@ -675,6 +686,10 @@ export async function clearScratchpad(): Promise<void> {
 
 export async function copyAndClearScratchpad(): Promise<number> {
   return invoke<number>("copy_and_clear_scratchpad");
+}
+
+export async function restoreClearedScratchpad(): Promise<string> {
+  return invoke<string>("restore_cleared_scratchpad");
 }
 
 export async function showDockContextMenu(): Promise<void> {

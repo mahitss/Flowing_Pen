@@ -359,6 +359,7 @@ pub struct AppState {
     pub dock_manually_hidden: AtomicBool,
     pub last_audio_wav: Mutex<Option<Vec<u8>>>,
     pub scratchpad: Mutex<String>,
+    pub last_cleared_scratchpad: Mutex<Option<String>>,
     pub last_paste_context: Mutex<Option<(char, Instant)>>,
     pub last_clipboard_before_paste: Mutex<Option<String>>,
     pub stats: Mutex<stats::DictationStats>,
@@ -389,6 +390,7 @@ impl AppState {
             dock_manually_hidden: AtomicBool::new(false),
             last_audio_wav: Mutex::new(None),
             scratchpad: Mutex::new(String::new()),
+            last_cleared_scratchpad: Mutex::new(None),
             last_paste_context: Mutex::new(None),
             last_clipboard_before_paste: Mutex::new(None),
             stats: Mutex::new(stats::load_stats()),
@@ -2154,12 +2156,36 @@ fn copy_scratchpad(state: State<'_, AppState>) -> Result<usize, String> {
 }
 
 #[tauri::command]
-fn clear_scratchpad(state: State<'_, AppState>) -> Result<(), String> {
-    let mut guard = state
-        .scratchpad
-        .lock()
-        .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
-    guard.clear();
+fn get_config_backup_status() -> Result<config::ConfigBackupStatus, String> {
+    let path = config::config_path().map_err(|e| e.to_string())?;
+    Ok(config::inspect_config_backups(&path))
+}
+
+pub fn restore_scratchpad_snapshot(
+    current: &mut String,
+    snapshot: &mut Option<String>,
+) -> Option<String> {
+    let restored = snapshot.take()?;
+    *current = restored.clone();
+    Some(restored)
+}
+
+#[tauri::command]
+fn clear_scratchpad(app: AppHandle) -> Result<(), String> {
+    let app_state = app.state::<AppState>();
+    let previous = {
+        let mut guard = app_state
+            .scratchpad
+            .lock()
+            .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
+        std::mem::take(&mut *guard)
+    };
+    if !previous.is_empty() {
+        if let Ok(mut snap) = app_state.last_cleared_scratchpad.lock() {
+            *snap = Some(previous);
+        }
+    }
+    let _ = app.emit(SCRATCHPAD_UPDATED_EVENT, "");
     Ok(())
 }
 
@@ -2183,8 +2209,30 @@ fn copy_and_clear_scratchpad(app: AppHandle) -> Result<usize, String> {
             .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
         guard.clear();
     }
+    if let Ok(mut snap) = app_state.last_cleared_scratchpad.lock() {
+        *snap = Some(text);
+    }
     let _ = app.emit(SCRATCHPAD_UPDATED_EVENT, "");
     Ok(char_count)
+}
+
+#[tauri::command]
+fn restore_cleared_scratchpad(app: AppHandle) -> Result<String, String> {
+    let app_state = app.state::<AppState>();
+    let restored = {
+        let mut current = app_state
+            .scratchpad
+            .lock()
+            .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
+        let mut snap = app_state
+            .last_cleared_scratchpad
+            .lock()
+            .map_err(|_| "Scratchpad snapshot lock poisoned".to_string())?;
+        restore_scratchpad_snapshot(&mut current, &mut snap)
+            .ok_or_else(|| "No cleared scratchpad content to restore.".to_string())?
+    };
+    let _ = app.emit(SCRATCHPAD_UPDATED_EVENT, &restored);
+    Ok(restored)
 }
 
 pub fn format_diagnostics_filename(unix_secs: u64) -> String {
@@ -2993,10 +3041,16 @@ async fn stop_and_process_internal(
                     let _ = app.emit(HISTORY_UPDATED_EVENT, ());
                     record_stats_for_dictation(&app, &expanded, audio_ms);
 
+                    let auto_scratchpad = app_context::should_auto_scratchpad(
+                        current_app.as_deref(),
+                        current_window_title.as_deref(),
+                        &cfg.scratchpad_apps,
+                    );
                     let route_scratchpad = should_route_to_scratchpad(
                         app.state::<AppState>()
                             .dictate_to_scratchpad
-                            .load(Ordering::SeqCst),
+                            .load(Ordering::SeqCst)
+                            || auto_scratchpad,
                         false,
                     );
                     let action_label = if route_scratchpad {
@@ -3255,10 +3309,16 @@ async fn stop_and_process_internal(
         } else {
             app_context::apply_continuation_spacing(&final_text, prev_char, is_terminal)
         };
+        let auto_scratchpad = app_context::should_auto_scratchpad(
+            current_app.as_deref(),
+            current_window_title.as_deref(),
+            &cfg.scratchpad_apps,
+        );
         let route_scratchpad = should_route_to_scratchpad(
             app.state::<AppState>()
                 .dictate_to_scratchpad
-                .load(Ordering::SeqCst),
+                .load(Ordering::SeqCst)
+                || auto_scratchpad,
             is_edit_mode,
         );
         let mut effective_paste_mode = paste_mode.clone();
@@ -4114,6 +4174,7 @@ pub fn run() {
             get_session_stats,
             reset_stats,
             restore_previous_config_backup,
+            get_config_backup_status,
             transcribe_audio_file,
             transcribe_audio_bytes,
             has_last_audio,
@@ -4151,6 +4212,7 @@ pub fn run() {
             copy_scratchpad,
             clear_scratchpad,
             copy_and_clear_scratchpad,
+            restore_cleared_scratchpad,
             show_dock_context_menu,
             toggle_recording,
             toggle_dictation_from_ui,
@@ -4474,6 +4536,19 @@ mod tests {
         assert!(!should_route_to_scratchpad(flag.load(Ordering::SeqCst), true));
         assert!(!apply_dictate_to_scratchpad(&flag, false));
         assert!(!should_route_to_scratchpad(flag.load(Ordering::SeqCst), false));
+    }
+
+    #[test]
+    fn restore_scratchpad_snapshot_restores_once_and_clears_slot() {
+        let mut current = String::new();
+        let mut snap = Some("saved note paragraph".to_string());
+        assert_eq!(
+            restore_scratchpad_snapshot(&mut current, &mut snap),
+            Some("saved note paragraph".to_string())
+        );
+        assert_eq!(current, "saved note paragraph");
+        assert!(snap.is_none());
+        assert_eq!(restore_scratchpad_snapshot(&mut current, &mut snap), None);
     }
 
     #[test]

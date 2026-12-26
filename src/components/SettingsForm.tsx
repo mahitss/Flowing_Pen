@@ -23,6 +23,7 @@ import {
   formatIpcError,
   getAutostartStatus,
   getConfig,
+  getConfigBackupStatus,
   getDiagnosticsSnapshot,
   getDictateToScratchpad,
   getHotkeysPaused,
@@ -57,6 +58,7 @@ import {
   resetDockVisuals,
   restorePreviousConfigBackup,
   resetStats,
+  restoreClearedScratchpad,
   retranscribeLastAudio,
   setAutostartStatus,
   setDictateToScratchpad,
@@ -72,6 +74,7 @@ import {
   type ApiKeySlot,
   type AppConfig,
   type AppRule,
+  type ConfigBackupStatus,
   type CustomAppRule,
   type DictationStats,
   type DownloadProgress,
@@ -265,6 +268,7 @@ export function SettingsForm({
     custom_filler_words: config.custom_filler_words ?? [],
     smart_app_list: config.smart_app_list ?? [...DEFAULT_SMART_APP_LIST],
     preserve_raw_apps: config.preserve_raw_apps ?? [],
+    scratchpad_apps: config.scratchpad_apps ?? [],
     custom_app_rules: (config.custom_app_rules ?? []).map((r) => ({ ...r })),
     app_rules: (config.app_rules ?? []).map((r) => ({
       ...r,
@@ -294,6 +298,7 @@ export function SettingsForm({
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
+  const [backupStatus, setBackupStatus] = useState<ConfigBackupStatus | null>(null);
   const [showPasteImport, setShowPasteImport] = useState(false);
   const [pasteImportJson, setPasteImportJson] = useState("");
   const [exportCopied, setExportCopied] = useState(false);
@@ -327,6 +332,8 @@ export function SettingsForm({
   const [scratchpadCopied, setScratchpadCopied] = useState(false);
   const [scratchpadCopiedCleared, setScratchpadCopiedCleared] = useState(false);
   const [dictateToScratchpad, setDictateToScratchpadState] = useState(false);
+  const [canUndoClearScratchpad, setCanUndoClearScratchpad] = useState(false);
+  const [scratchpadAppInput, setScratchpadAppInput] = useState("");
   const [addedPadId, setAddedPadId] = useState<number | null>(null);
   const [hasBufferedAudio, setHasBufferedAudio] = useState(false);
   const [retranscribing, setRetranscribing] = useState(false);
@@ -683,6 +690,19 @@ export function SettingsForm({
       unlistenPadUpdated?.();
     };
   }, [tauriAvailable, section]);
+
+  useEffect(() => {
+    if (!tauriAvailable || section !== "general") return;
+    let disposed = false;
+    void getConfigBackupStatus()
+      .then((status) => {
+        if (!disposed) setBackupStatus(status);
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+    };
+  }, [tauriAvailable, section, config]);
 
   useEffect(() => {
     if (!tauriAvailable || section !== "general") return;
@@ -3239,6 +3259,9 @@ export function SettingsForm({
                     .then((restored) => {
                       setDraft((prev) => ({ ...prev, ...restored }));
                       setBackupMessage("Restored previous config backup (config.bak.1.json).");
+                      void getConfigBackupStatus()
+                        .then((s) => setBackupStatus(s))
+                        .catch(() => {});
                     })
                     .catch((err) =>
                       setBackupError(
@@ -3251,6 +3274,20 @@ export function SettingsForm({
               >
                 Restore Backup
               </button>
+              {backupStatus && (
+                <span
+                  title={
+                    backupStatus.latest_modified_unix_secs
+                      ? `Latest backup: ${new Date(backupStatus.latest_modified_unix_secs * 1000).toLocaleString()}`
+                      : "Save settings to create your first rolling backup"
+                  }
+                  className="font-mono text-[10px] text-zinc-400"
+                >
+                  {backupStatus.count === 0
+                    ? "No backup yet"
+                    : `${backupStatus.count} ${backupStatus.count === 1 ? "backup" : "backups"} ready`}
+                </span>
+              )}
               <button
                 type="button"
                 disabled={!tauriAvailable}
@@ -3283,6 +3320,9 @@ export function SettingsForm({
                     .then((next) => {
                       setDraft((prev) => ({ ...prev, ...next }));
                       setBackupMessage("Imported settings backup successfully.");
+                      void getConfigBackupStatus()
+                        .then((s) => setBackupStatus(s))
+                        .catch(() => {});
                     })
                     .catch((err) =>
                       setBackupError(
@@ -3317,6 +3357,9 @@ export function SettingsForm({
                         setPasteImportJson("");
                         setShowPasteImport(false);
                         setBackupMessage("Applied pasted settings backup successfully.");
+                        void getConfigBackupStatus()
+                          .then((s) => setBackupStatus(s))
+                          .catch(() => {});
                       })
                       .catch((err) =>
                         setBackupError(
@@ -3779,6 +3822,7 @@ export function SettingsForm({
                         .then((count) => {
                           if (count > 0) {
                             setScratchpadText("");
+                            setCanUndoClearScratchpad(true);
                             setScratchpadCopied(false);
                             setScratchpadCopiedCleared(true);
                             window.setTimeout(
@@ -3797,6 +3841,9 @@ export function SettingsForm({
                     type="button"
                     disabled={!tauriAvailable || scratchpadText.length === 0}
                     onClick={() => {
+                      if (scratchpadText.length > 0) {
+                        setCanUndoClearScratchpad(true);
+                      }
                       setScratchpadText("");
                       setScratchpadCopied(false);
                       setScratchpadCopiedCleared(false);
@@ -3805,6 +3852,104 @@ export function SettingsForm({
                     className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
                   >
                     Clear
+                  </button>
+                  {canUndoClearScratchpad && (
+                    <button
+                      type="button"
+                      disabled={!tauriAvailable}
+                      onClick={() => {
+                        void restoreClearedScratchpad()
+                          .then((restored) => {
+                            setScratchpadText(restored);
+                            setCanUndoClearScratchpad(false);
+                          })
+                          .catch(() => {
+                            setCanUndoClearScratchpad(false);
+                          });
+                      }}
+                      className="rounded-lg border border-amber-700/60 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-950/40 disabled:opacity-45"
+                    >
+                      Undo Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="space-y-1.5 border-t border-zinc-800/70 pt-2">
+                <p className="text-[10px] font-medium text-zinc-400">
+                  Auto-Scratchpad Apps{" "}
+                  <span className="font-normal text-zinc-500">
+                    (exe basename or window title — click Save Settings to persist)
+                  </span>
+                </p>
+                {(draft.scratchpad_apps ?? []).length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {(draft.scratchpad_apps ?? []).map((entry) => (
+                      <span
+                        key={entry}
+                        className="inline-flex items-center gap-1 rounded border border-sky-700/50 bg-sky-950/30 px-2 py-0.5 font-mono text-[10px] text-sky-200"
+                      >
+                        {entry}
+                        <button
+                          type="button"
+                          aria-label={`Remove ${entry}`}
+                          onClick={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              scratchpad_apps: (prev.scratchpad_apps ?? []).filter(
+                                (item) => item !== entry,
+                              ),
+                            }))
+                          }
+                          className="text-sky-300/70 hover:text-rose-300"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={scratchpadAppInput}
+                    placeholder="e.g. SumatraPDF.exe or Netflix"
+                    onChange={(e) => setScratchpadAppInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        const val = scratchpadAppInput.trim();
+                        if (!val) return;
+                        setDraft((prev) => ({
+                          ...prev,
+                          scratchpad_apps: (prev.scratchpad_apps ?? []).some(
+                            (item) => item.toLowerCase() === val.toLowerCase(),
+                          )
+                            ? prev.scratchpad_apps
+                            : [...(prev.scratchpad_apps ?? []), val],
+                        }));
+                        setScratchpadAppInput("");
+                      }
+                    }}
+                    className="min-w-0 flex-1 rounded border border-zinc-700/80 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = scratchpadAppInput.trim();
+                      if (!val) return;
+                      setDraft((prev) => ({
+                        ...prev,
+                        scratchpad_apps: (prev.scratchpad_apps ?? []).some(
+                          (item) => item.toLowerCase() === val.toLowerCase(),
+                        )
+                          ? prev.scratchpad_apps
+                          : [...(prev.scratchpad_apps ?? []), val],
+                      }));
+                      setScratchpadAppInput("");
+                    }}
+                    className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800"
+                  >
+                    Add
                   </button>
                 </div>
               </div>

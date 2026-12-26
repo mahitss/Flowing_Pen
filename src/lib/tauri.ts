@@ -184,6 +184,7 @@ export interface AppConfig {
   undo_hotkey: string;
   copy_last_hotkey: string;
   retranscribe_hotkey: string;
+  scratchpad_hotkey: string;
   dock_pill_x: number | null;
   dock_pill_y: number | null;
   input_device_name: string | null;
@@ -280,6 +281,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   undo_hotkey: "",
   copy_last_hotkey: "",
   retranscribe_hotkey: "",
+  scratchpad_hotkey: "",
   dock_pill_x: null,
   dock_pill_y: null,
   input_device_name: null,
@@ -669,6 +671,10 @@ export async function copyScratchpad(): Promise<number> {
 
 export async function clearScratchpad(): Promise<void> {
   return invoke<void>("clear_scratchpad");
+}
+
+export async function copyAndClearScratchpad(): Promise<number> {
+  return invoke<number>("copy_and_clear_scratchpad");
 }
 
 export async function showDockContextMenu(): Promise<void> {

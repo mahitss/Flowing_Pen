@@ -196,6 +196,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub retranscribe_hotkey: String,
     #[serde(default)]
+    pub scratchpad_hotkey: String,
+    #[serde(default)]
     pub dock_pill_x: Option<i32>,
     #[serde(default)]
     pub dock_pill_y: Option<i32>,
@@ -274,6 +276,7 @@ impl Default for AppConfig {
             undo_hotkey: String::new(),
             copy_last_hotkey: String::new(),
             retranscribe_hotkey: String::new(),
+            scratchpad_hotkey: String::new(),
             dock_pill_x: None,
             dock_pill_y: None,
             input_device_name: None,
@@ -350,6 +353,7 @@ impl AppConfig {
         let undo_hk = self.undo_hotkey.trim();
         let copy_last_hk = self.copy_last_hotkey.trim();
         let retranscribe_hk = self.retranscribe_hotkey.trim();
+        let scratchpad_hk = self.scratchpad_hotkey.trim();
         let hotkey_entries = [
             ("hotkey", self.hotkey.trim()),
             ("edit_mode_hotkey", self.edit_mode_hotkey.trim()),
@@ -358,6 +362,7 @@ impl AppConfig {
             ("undo_hotkey", undo_hk),
             ("copy_last_hotkey", copy_last_hk),
             ("retranscribe_hotkey", retranscribe_hk),
+            ("scratchpad_hotkey", scratchpad_hk),
         ];
         for i in 0..hotkey_entries.len() {
             let (label_a, val_a) = hotkey_entries[i];
@@ -675,7 +680,7 @@ pub fn load_latest_config_backup(config_path: &Path) -> Result<AppConfig, String
     import_safe_config_json(&contents, &AppConfig::default())
 }
 
-/// Checks all 7 configured hotkey fields for blank required entries, invalid syntax,
+/// Checks all 8 configured hotkey fields for blank required entries, invalid syntax,
 /// and duplicate bindings. Returns an empty `Vec` when all hotkeys are healthy.
 pub fn check_hotkey_health(cfg: &AppConfig) -> Vec<String> {
     let mut warnings = Vec::new();
@@ -687,6 +692,7 @@ pub fn check_hotkey_health(cfg: &AppConfig) -> Vec<String> {
         ("Quick-Undo", cfg.undo_hotkey.as_str(), false),
         ("Copy Last", cfg.copy_last_hotkey.as_str(), false),
         ("Re-Transcribe", cfg.retranscribe_hotkey.as_str(), false),
+        ("Scratchpad", cfg.scratchpad_hotkey.as_str(), false),
     ];
 
     let mut seen: Vec<(u32, &str, String)> = Vec::new();
@@ -859,6 +865,7 @@ mod tests {
         assert_eq!(created.undo_hotkey, "");
         assert_eq!(created.copy_last_hotkey, "");
         assert_eq!(created.retranscribe_hotkey, "");
+        assert_eq!(created.scratchpad_hotkey, "");
         assert!(created.app_rules.is_empty());
         assert!(created.project_dictionaries.is_empty());
         assert_eq!(created.active_project_dictionary, None);
@@ -906,6 +913,7 @@ mod tests {
         updated.undo_hotkey = "Ctrl+Shift+Z".to_string();
         updated.copy_last_hotkey = "Ctrl+Shift+C".to_string();
         updated.retranscribe_hotkey = "Ctrl+Shift+R".to_string();
+        updated.scratchpad_hotkey = "Ctrl+Shift+S".to_string();
         updated.input_device_name = Some("USB Microphone".to_string());
         updated.custom_vocabulary = vec!["Flowing Pen".to_string(), "Tauri".to_string()];
         updated.project_dictionaries = vec![ProjectDictionary {
@@ -978,6 +986,7 @@ mod tests {
         assert_eq!(reloaded.undo_hotkey, "Ctrl+Shift+Z");
         assert_eq!(reloaded.copy_last_hotkey, "Ctrl+Shift+C");
         assert_eq!(reloaded.retranscribe_hotkey, "Ctrl+Shift+R");
+        assert_eq!(reloaded.scratchpad_hotkey, "Ctrl+Shift+S");
         assert_eq!(reloaded.app_rules.len(), 2);
         assert_eq!(reloaded.app_rules[0].exe_name, "Code.exe");
         assert_eq!(reloaded.app_rules[0].paste_mode, "shift_insert");
@@ -1053,6 +1062,7 @@ mod tests {
         assert_eq!(legacy.undo_hotkey, "");
         assert_eq!(legacy.copy_last_hotkey, "");
         assert_eq!(legacy.retranscribe_hotkey, "");
+        assert_eq!(legacy.scratchpad_hotkey, "");
         assert!(legacy.app_rules.is_empty());
         assert!(legacy.project_dictionaries.is_empty());
         assert_eq!(legacy.active_project_dictionary, None);
@@ -1265,13 +1275,20 @@ mod tests {
         assert!(bad_warnings[0].contains("is empty"));
         assert!(bad_warnings[1].contains("is invalid"));
 
-        let mut dup7 = AppConfig::default();
-        dup7.copy_last_hotkey = "Ctrl+Shift+Space".to_string();
-        dup7.retranscribe_hotkey = "ctrl+shift+e".to_string();
-        let dup7_warnings = check_hotkey_health(&dup7);
-        assert_eq!(dup7_warnings.len(), 2);
-        assert!(dup7_warnings[0].contains("Copy Last"));
-        assert!(dup7_warnings[1].contains("Re-Transcribe"));
+        let mut dup8 = AppConfig::default();
+        dup8.copy_last_hotkey = "Ctrl+Shift+Space".to_string();
+        dup8.retranscribe_hotkey = "ctrl+shift+e".to_string();
+        dup8.scratchpad_hotkey = "Ctrl+Shift+C".to_string();
+        let dup8_warnings = check_hotkey_health(&dup8);
+        assert_eq!(dup8_warnings.len(), 2);
+        assert!(dup8_warnings[0].contains("Copy Last"));
+        assert!(dup8_warnings[1].contains("Re-Transcribe"));
+
+        let mut dup_sp = AppConfig::default();
+        dup_sp.scratchpad_hotkey = "ctrl+shift+space".to_string();
+        let dup_sp_warnings = check_hotkey_health(&dup_sp);
+        assert_eq!(dup_sp_warnings.len(), 1);
+        assert!(dup_sp_warnings[0].contains("Scratchpad"));
 
         // Legacy Snippet JSON without app_filter deserializes cleanly to "".
         let legacy_snip: Snippet =

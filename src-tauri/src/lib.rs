@@ -126,6 +126,8 @@ const TRAY_PROJ_DICT_PREFIX: &str = "proj-dict:";
 const TRAY_QUIT_ID: &str = "quit";
 const DOCK_MENU_TOGGLE_ID: &str = "dock-toggle";
 const DOCK_MENU_PAUSE_HOTKEYS_ID: &str = "dock-pause-hotkeys";
+const DOCK_MENU_SCRATCHPAD_MODE_ID: &str = "dock-scratchpad-mode";
+const DOCK_MENU_COPY_SCRATCHPAD_ID: &str = "dock-copy-scratchpad";
 const DOCK_MENU_COPY_LAST_ID: &str = "dock-copy-last";
 const DOCK_MENU_RETRANSCRIBE_ID: &str = "dock-retranscribe-last";
 const DOCK_MENU_UNDO_LAST_ID: &str = "dock-undo-last";
@@ -742,7 +744,16 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     hotkey::parse_hotkey(&new_config.hotkey).map_err(|e| e.to_string())?;
     hotkey::parse_hotkey(&new_config.edit_mode_hotkey).map_err(|e| e.to_string())?;
 
-    let (dictate_hk, edit_hk, toggle_dock_hk, pause_hk, undo_hk, copy_last_hk, retranscribe_hk) = (
+    let (
+        dictate_hk,
+        edit_hk,
+        toggle_dock_hk,
+        pause_hk,
+        undo_hk,
+        copy_last_hk,
+        retranscribe_hk,
+        scratchpad_hk,
+    ) = (
         new_config.hotkey.clone(),
         new_config.edit_mode_hotkey.clone(),
         new_config.toggle_dock_hotkey.trim().to_string(),
@@ -750,8 +761,16 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
         new_config.undo_hotkey.trim().to_string(),
         new_config.copy_last_hotkey.trim().to_string(),
         new_config.retranscribe_hotkey.trim().to_string(),
+        new_config.scratchpad_hotkey.trim().to_string(),
     );
-    for opt in [&toggle_dock_hk, &pause_hk, &undo_hk, &copy_last_hk, &retranscribe_hk] {
+    for opt in [
+        &toggle_dock_hk,
+        &pause_hk,
+        &undo_hk,
+        &copy_last_hk,
+        &retranscribe_hk,
+        &scratchpad_hk,
+    ] {
         if !opt.is_empty() {
             hotkey::parse_hotkey(opt).map_err(|e| e.to_string())?;
         }
@@ -768,6 +787,7 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
                 &undo_hk,
                 &copy_last_hk,
                 &retranscribe_hk,
+                &scratchpad_hk,
             )
             .map_err(|e| e.to_string());
             let _ = tx.send(res);
@@ -777,26 +797,28 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     match rx.recv() {
         Ok(Ok(())) => {
             log_diagnostic(&format!(
-                "hotkey_reregistered: dictate='{}' edit='{}' toggle_dock='{}' pause='{}' undo='{}' copy_last='{}' retranscribe='{}'",
+                "hotkey_reregistered: dictate='{}' edit='{}' toggle_dock='{}' pause='{}' undo='{}' copy_last='{}' retranscribe='{}' scratchpad='{}'",
                 new_config.hotkey,
                 new_config.edit_mode_hotkey,
                 new_config.toggle_dock_hotkey,
                 new_config.pause_hotkey,
                 new_config.undo_hotkey,
                 new_config.copy_last_hotkey,
-                new_config.retranscribe_hotkey
+                new_config.retranscribe_hotkey,
+                new_config.scratchpad_hotkey
             ));
         }
         Ok(Err(err)) => {
             log_diagnostic(&format!(
-                "hotkey_reregister_failed: dictate='{}' edit='{}' toggle_dock='{}' pause='{}' undo='{}' copy_last='{}' retranscribe='{}' err={err} (previous hotkeys restored)",
+                "hotkey_reregister_failed: dictate='{}' edit='{}' toggle_dock='{}' pause='{}' undo='{}' copy_last='{}' retranscribe='{}' scratchpad='{}' err={err} (previous hotkeys restored)",
                 new_config.hotkey,
                 new_config.edit_mode_hotkey,
                 new_config.toggle_dock_hotkey,
                 new_config.pause_hotkey,
                 new_config.undo_hotkey,
                 new_config.copy_last_hotkey,
-                new_config.retranscribe_hotkey
+                new_config.retranscribe_hotkey,
+                new_config.scratchpad_hotkey
             ));
             return Err(err);
         }
@@ -812,6 +834,7 @@ async fn update_config(app: AppHandle, new_config: AppConfig) -> Result<AppConfi
     normalized.undo_hotkey = normalized.undo_hotkey.trim().to_string();
     normalized.copy_last_hotkey = normalized.copy_last_hotkey.trim().to_string();
     normalized.retranscribe_hotkey = normalized.retranscribe_hotkey.trim().to_string();
+    normalized.scratchpad_hotkey = normalized.scratchpad_hotkey.trim().to_string();
     if normalized.always_show_dock_pill || normalized.dock_pill_enabled {
         app.state::<AppState>()
             .dock_manually_hidden
@@ -2140,6 +2163,30 @@ fn clear_scratchpad(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn copy_and_clear_scratchpad(app: AppHandle) -> Result<usize, String> {
+    let app_state = app.state::<AppState>();
+    let text = app_state
+        .scratchpad
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
+    if text.is_empty() {
+        return Ok(0);
+    }
+    let char_count = text.chars().count();
+    clipboard::write_clipboard_text(&text).map_err(|e| e.to_string())?;
+    {
+        let mut guard = app_state
+            .scratchpad
+            .lock()
+            .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
+        guard.clear();
+    }
+    let _ = app.emit(SCRATCHPAD_UPDATED_EVENT, "");
+    Ok(char_count)
+}
+
 pub fn format_diagnostics_filename(unix_secs: u64) -> String {
     format!("diagnostics-{unix_secs}.json")
 }
@@ -2279,6 +2326,13 @@ fn show_dock_context_menu(app: AppHandle) -> Result<(), String> {
         Some(PipelineState::Recording)
     );
     let hotkeys_paused = app_state.hotkeys_paused.load(Ordering::SeqCst);
+    let scratchpad_mode = app_state.dictate_to_scratchpad.load(Ordering::SeqCst);
+    let has_scratchpad = app_state
+        .scratchpad
+        .lock()
+        .ok()
+        .map(|s| !s.is_empty())
+        .unwrap_or(false);
     let has_last_audio = app_state
         .last_audio_wav
         .lock()
@@ -2317,6 +2371,23 @@ fn show_dock_context_menu(app: AppHandle) -> Result<(), String> {
         DOCK_MENU_PAUSE_HOTKEYS_ID,
         pause_label,
         true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let scratchpad_mode_item = CheckMenuItem::with_id(
+        &app,
+        DOCK_MENU_SCRATCHPAD_MODE_ID,
+        "Dictate to Scratchpad",
+        true,
+        scratchpad_mode,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let copy_scratchpad_item = MenuItem::with_id(
+        &app,
+        DOCK_MENU_COPY_SCRATCHPAD_ID,
+        "Copy Scratchpad",
+        has_scratchpad,
         None::<&str>,
     )
     .map_err(|e| e.to_string())?;
@@ -2360,6 +2431,8 @@ fn show_dock_context_menu(app: AppHandle) -> Result<(), String> {
         &[
             &toggle_item,
             &pause_item,
+            &scratchpad_mode_item,
+            &copy_scratchpad_item,
             &sep1,
             &copy_item,
             &retranscribe_item,
@@ -3717,6 +3790,7 @@ pub fn run() {
     let initial_undo_hotkey = initial_config.undo_hotkey.trim().to_string();
     let initial_copy_last_hotkey = initial_config.copy_last_hotkey.trim().to_string();
     let initial_retranscribe_hotkey = initial_config.retranscribe_hotkey.trim().to_string();
+    let initial_scratchpad_hotkey = initial_config.scratchpad_hotkey.trim().to_string();
     let initial_dock_enabled =
         initial_config.always_show_dock_pill || initial_config.dock_pill_enabled;
     let initial_whisper_auto =
@@ -3744,6 +3818,29 @@ pub fn run() {
                     .hotkeys_paused
                     .load(Ordering::SeqCst);
                 set_hotkeys_paused(app.clone(), !current_paused);
+            }
+            DOCK_MENU_SCRATCHPAD_MODE_ID => {
+                let current = app
+                    .state::<AppState>()
+                    .dictate_to_scratchpad
+                    .load(Ordering::SeqCst);
+                set_dictate_to_scratchpad(app.clone(), !current);
+            }
+            DOCK_MENU_COPY_SCRATCHPAD_ID => {
+                let text = app
+                    .state::<AppState>()
+                    .scratchpad
+                    .lock()
+                    .ok()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
+                if text.is_empty() {
+                    emit_pipeline_error(app, "Scratchpad is empty.".to_string());
+                } else if let Err(err) = clipboard::write_clipboard_text(&text) {
+                    emit_pipeline_error(app, err.to_string());
+                } else {
+                    let _ = app.emit(PIPELINE_SUCCESS_EVENT, "copied_fallback");
+                }
             }
             DOCK_MENU_COPY_LAST_ID => {
                 copy_last_dictation_to_clipboard(app);
@@ -3920,6 +4017,7 @@ pub fn run() {
             let undo_handle = app.handle().clone();
             let copy_handle = app.handle().clone();
             let retranscribe_handle = app.handle().clone();
+            let scratchpad_handle = app.handle().clone();
             let cancel_handle = app.handle().clone();
             match hotkey::register_hotkeys(
                 &initial_hotkey,
@@ -3929,6 +4027,7 @@ pub fn run() {
                 &initial_undo_hotkey,
                 &initial_copy_last_hotkey,
                 &initial_retranscribe_hotkey,
+                &initial_scratchpad_hotkey,
                 move |key_state| handle_hotkey_event(dictate_handle.clone(), key_state),
                 move |key_state| handle_edit_mode_event(edit_handle.clone(), key_state),
                 move || toggle_dock_pill_visibility(&dock_toggle_handle),
@@ -3962,16 +4061,23 @@ pub fn run() {
                         }
                     });
                 },
+                move || {
+                    let current = scratchpad_handle
+                        .state::<AppState>()
+                        .dictate_to_scratchpad
+                        .load(Ordering::SeqCst);
+                    set_dictate_to_scratchpad(scratchpad_handle.clone(), !current);
+                },
                 move || cancel_recording_via_esc(&cancel_handle),
             ) {
                 Ok(()) => {
                     log_diagnostic(&format!(
-                        "hotkey_registered: dictate='{initial_hotkey}' edit='{initial_edit_hotkey}' toggle_dock='{initial_toggle_dock_hotkey}' pause='{initial_pause_hotkey}' undo='{initial_undo_hotkey}' copy_last='{initial_copy_last_hotkey}' retranscribe='{initial_retranscribe_hotkey}'"
+                        "hotkey_registered: dictate='{initial_hotkey}' edit='{initial_edit_hotkey}' toggle_dock='{initial_toggle_dock_hotkey}' pause='{initial_pause_hotkey}' undo='{initial_undo_hotkey}' copy_last='{initial_copy_last_hotkey}' retranscribe='{initial_retranscribe_hotkey}' scratchpad='{initial_scratchpad_hotkey}'"
                     ));
                 }
                 Err(err) => {
                     let msg = format!(
-                        "Hotkey registration failed (dictate='{initial_hotkey}', edit='{initial_edit_hotkey}', toggle_dock='{initial_toggle_dock_hotkey}', pause='{initial_pause_hotkey}', undo='{initial_undo_hotkey}', copy_last='{initial_copy_last_hotkey}', retranscribe='{initial_retranscribe_hotkey}'): {err}"
+                        "Hotkey registration failed (dictate='{initial_hotkey}', edit='{initial_edit_hotkey}', toggle_dock='{initial_toggle_dock_hotkey}', pause='{initial_pause_hotkey}', undo='{initial_undo_hotkey}', copy_last='{initial_copy_last_hotkey}', retranscribe='{initial_retranscribe_hotkey}', scratchpad='{initial_scratchpad_hotkey}'): {err}"
                     );
                     log_diagnostic(&format!("hotkey_registration_failed: {msg}"));
                     emit_pipeline_error(app.handle(), msg);
@@ -4044,6 +4150,7 @@ pub fn run() {
             append_to_scratchpad,
             copy_scratchpad,
             clear_scratchpad,
+            copy_and_clear_scratchpad,
             show_dock_context_menu,
             toggle_recording,
             toggle_dictation_from_ui,

@@ -14,6 +14,7 @@ struct HotkeyIds {
     undo_id: Option<u32>,
     copy_last_id: Option<u32>,
     retranscribe_id: Option<u32>,
+    scratchpad_id: Option<u32>,
     cancel_id: Option<u32>,
 }
 
@@ -26,6 +27,7 @@ struct HotkeyStateOnMainThread {
     undo: Option<HotKey>,
     copy_last: Option<HotKey>,
     retranscribe: Option<HotKey>,
+    scratchpad: Option<HotKey>,
     cancel: Option<HotKey>,
     ids: Arc<Mutex<HotkeyIds>>,
 }
@@ -79,6 +81,7 @@ struct ParsedBindings {
     undo: Option<HotKey>,
     copy_last: Option<HotKey>,
     retranscribe: Option<HotKey>,
+    scratchpad: Option<HotKey>,
 }
 
 impl ParsedBindings {
@@ -98,6 +101,9 @@ impl ParsedBindings {
         }
         if let Some(hk) = self.retranscribe {
             list.push(("Re-Transcribe", hk));
+        }
+        if let Some(hk) = self.scratchpad {
+            list.push(("Scratchpad", hk));
         }
         list
     }
@@ -128,6 +134,7 @@ fn parse_all_bindings(
     undo_str: &str,
     copy_last_str: &str,
     retranscribe_str: &str,
+    scratchpad_str: &str,
 ) -> Result<ParsedBindings> {
     let dictate = parse_hotkey(dictate_str)?;
     let edit_mode = parse_hotkey(edit_mode_str)?;
@@ -141,6 +148,7 @@ fn parse_all_bindings(
     let copy_last = parse_optional_hotkey(copy_last_str, "Copy Last", &mut seen, "Copy Last")?;
     let retranscribe =
         parse_optional_hotkey(retranscribe_str, "Re-Transcribe", &mut seen, "Re-Transcribe")?;
+    let scratchpad = parse_optional_hotkey(scratchpad_str, "Scratchpad", &mut seen, "Scratchpad")?;
 
     Ok(ParsedBindings {
         dictate,
@@ -150,6 +158,7 @@ fn parse_all_bindings(
         undo,
         copy_last,
         retranscribe,
+        scratchpad,
     })
 }
 
@@ -173,9 +182,9 @@ fn unregister_list(manager: &GlobalHotKeyManager, list: &[Option<HotKey>]) {
     }
 }
 
-/// Registers all configured global hotkeys (2 required + 5 optional) on the main/UI thread.
+/// Registers all configured global hotkeys (2 required + 6 optional) on the main/UI thread.
 #[allow(clippy::too_many_arguments)]
-pub fn register_hotkeys<FD, FE, FT, FP, FU, FCL, FRT, FC>(
+pub fn register_hotkeys<FD, FE, FT, FP, FU, FCL, FRT, FS, FC>(
     dictate_str: &str,
     edit_mode_str: &str,
     toggle_dock_str: &str,
@@ -183,6 +192,7 @@ pub fn register_hotkeys<FD, FE, FT, FP, FU, FCL, FRT, FC>(
     undo_str: &str,
     copy_last_str: &str,
     retranscribe_str: &str,
+    scratchpad_str: &str,
     on_dictate: FD,
     on_edit_mode: FE,
     on_toggle_dock: FT,
@@ -190,6 +200,7 @@ pub fn register_hotkeys<FD, FE, FT, FP, FU, FCL, FRT, FC>(
     on_undo: FU,
     on_copy_last: FCL,
     on_retranscribe: FRT,
+    on_scratchpad: FS,
     on_cancel: FC,
 ) -> Result<()>
 where
@@ -200,6 +211,7 @@ where
     FU: Fn() + Send + Sync + 'static,
     FCL: Fn() + Send + Sync + 'static,
     FRT: Fn() + Send + Sync + 'static,
+    FS: Fn() + Send + Sync + 'static,
     FC: Fn() + Send + Sync + 'static,
 {
     let bindings = parse_all_bindings(
@@ -210,6 +222,7 @@ where
         undo_str,
         copy_last_str,
         retranscribe_str,
+        scratchpad_str,
     )?;
 
     let manager = GlobalHotKeyManager::new().context("Failed to initialize GlobalHotKeyManager")?;
@@ -223,6 +236,7 @@ where
         undo_id: bindings.undo.map(|hk| hk.id()),
         copy_last_id: bindings.copy_last.map(|hk| hk.id()),
         retranscribe_id: bindings.retranscribe.map(|hk| hk.id()),
+        scratchpad_id: bindings.scratchpad.map(|hk| hk.id()),
         cancel_id: None,
     }));
     let ids_for_thread = Arc::clone(&ids);
@@ -237,6 +251,7 @@ where
             undo: bindings.undo,
             copy_last: bindings.copy_last,
             retranscribe: bindings.retranscribe,
+            scratchpad: bindings.scratchpad,
             cancel: None,
             ids,
         });
@@ -256,6 +271,7 @@ where
                     is_undo,
                     is_copy_last,
                     is_retranscribe,
+                    is_scratchpad,
                     is_cancel,
                 ) = match ids_for_thread.lock() {
                     Ok(guard) => (
@@ -266,6 +282,7 @@ where
                         guard.undo_id == Some(event.id()),
                         guard.copy_last_id == Some(event.id()),
                         guard.retranscribe_id == Some(event.id()),
+                        guard.scratchpad_id == Some(event.id()),
                         guard.cancel_id == Some(event.id()),
                     ),
                     Err(_) => continue,
@@ -284,6 +301,8 @@ where
                     on_copy_last();
                 } else if is_retranscribe && state == HotKeyState::Pressed {
                     on_retranscribe();
+                } else if is_scratchpad && state == HotKeyState::Pressed {
+                    on_scratchpad();
                 } else if is_cancel && state == HotKeyState::Pressed {
                     on_cancel();
                 }
@@ -335,7 +354,7 @@ pub fn unregister_cancel_hotkey() {
     });
 }
 
-/// Live-updates all 7 global hotkeys on the main thread. Rolls back all previous shortcuts on failure.
+/// Live-updates all 8 global hotkeys on the main thread. Rolls back all previous shortcuts on failure.
 #[allow(clippy::too_many_arguments)]
 pub fn reregister_hotkeys(
     dictate_str: &str,
@@ -345,6 +364,7 @@ pub fn reregister_hotkeys(
     undo_str: &str,
     copy_last_str: &str,
     retranscribe_str: &str,
+    scratchpad_str: &str,
 ) -> Result<()> {
     let bindings = parse_all_bindings(
         dictate_str,
@@ -354,6 +374,7 @@ pub fn reregister_hotkeys(
         undo_str,
         copy_last_str,
         retranscribe_str,
+        scratchpad_str,
     )?;
 
     HOTKEY_STATE.with(|slot| {
@@ -369,6 +390,7 @@ pub fn reregister_hotkeys(
             && state.undo == bindings.undo
             && state.copy_last == bindings.copy_last
             && state.retranscribe == bindings.retranscribe
+            && state.scratchpad == bindings.scratchpad
         {
             return Ok(());
         }
@@ -381,6 +403,7 @@ pub fn reregister_hotkeys(
             state.undo,
             state.copy_last,
             state.retranscribe,
+            state.scratchpad,
         ];
         unregister_list(&state.manager, &old);
 
@@ -398,6 +421,7 @@ pub fn reregister_hotkeys(
         state.undo = bindings.undo;
         state.copy_last = bindings.copy_last;
         state.retranscribe = bindings.retranscribe;
+        state.scratchpad = bindings.scratchpad;
         if let Ok(mut ids) = state.ids.lock() {
             ids.dictate_id = Some(bindings.dictate.id());
             ids.edit_mode_id = Some(bindings.edit_mode.id());
@@ -406,6 +430,7 @@ pub fn reregister_hotkeys(
             ids.undo_id = bindings.undo.map(|hk| hk.id());
             ids.copy_last_id = bindings.copy_last.map(|hk| hk.id());
             ids.retranscribe_id = bindings.retranscribe.map(|hk| hk.id());
+            ids.scratchpad_id = bindings.scratchpad.map(|hk| hk.id());
         }
         Ok(())
     })
@@ -449,7 +474,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_all_bindings_rejects_7way_collisions() {
+    fn parse_all_bindings_rejects_8way_collisions() {
         assert!(parse_all_bindings(
             "Ctrl+Shift+Space",
             "Ctrl+Shift+E",
@@ -458,6 +483,7 @@ mod tests {
             "Ctrl+Shift+Z",
             "Ctrl+Shift+C",
             "Ctrl+Shift+R",
+            "Ctrl+Shift+S",
         )
         .is_ok());
         assert!(parse_all_bindings(
@@ -468,6 +494,18 @@ mod tests {
             "",
             "Ctrl+Shift+C",
             "ctrl+shift+c",
+            "",
+        )
+        .is_err());
+        assert!(parse_all_bindings(
+            "Ctrl+Shift+Space",
+            "Ctrl+Shift+E",
+            "",
+            "",
+            "",
+            "",
+            "Ctrl+Shift+R",
+            "ctrl+shift+r",
         )
         .is_err());
     }

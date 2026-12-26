@@ -9,6 +9,7 @@ import {
   checkForUpdates,
   clearRecentDictations,
   clearScratchpad,
+  copyAndClearScratchpad,
   copyHistoryExport,
   copyPinnedDictations,
   copyScratchpad,
@@ -241,6 +242,7 @@ export function SettingsForm({
     undo_hotkey: config.undo_hotkey ?? "",
     copy_last_hotkey: config.copy_last_hotkey ?? "",
     retranscribe_hotkey: config.retranscribe_hotkey ?? "",
+    scratchpad_hotkey: config.scratchpad_hotkey ?? "",
     dock_pill_x: config.dock_pill_x ?? null,
     dock_pill_y: config.dock_pill_y ?? null,
     input_device_name: config.input_device_name ?? null,
@@ -286,6 +288,7 @@ export function SettingsForm({
     | "undo_hotkey"
     | "copy_last_hotkey"
     | "retranscribe_hotkey"
+    | "scratchpad_hotkey"
     | null
   >(null);
   const [backupBusy, setBackupBusy] = useState(false);
@@ -322,6 +325,7 @@ export function SettingsForm({
   const [scratchpadOpen, setScratchpadOpen] = useState(false);
   const [scratchpadText, setScratchpadText] = useState("");
   const [scratchpadCopied, setScratchpadCopied] = useState(false);
+  const [scratchpadCopiedCleared, setScratchpadCopiedCleared] = useState(false);
   const [dictateToScratchpad, setDictateToScratchpadState] = useState(false);
   const [addedPadId, setAddedPadId] = useState<number | null>(null);
   const [hasBufferedAudio, setHasBufferedAudio] = useState(false);
@@ -970,6 +974,7 @@ export function SettingsForm({
     }
     const copyLastTrimmed = draft.copy_last_hotkey.trim();
     const retranscribeTrimmed = draft.retranscribe_hotkey.trim();
+    const scratchpadTrimmed = draft.scratchpad_hotkey.trim();
     const allHotkeys = [
       ["Dictation", draft.hotkey.trim()],
       ["Edit Mode", draft.edit_mode_hotkey.trim()],
@@ -978,6 +983,7 @@ export function SettingsForm({
       ["Quick-Undo", undoTrimmed],
       ["Copy Last", copyLastTrimmed],
       ["Re-Transcribe", retranscribeTrimmed],
+      ["Scratchpad", scratchpadTrimmed],
     ] as const;
     for (let i = 0; i < allHotkeys.length; i += 1) {
       const [labelA, valA] = allHotkeys[i];
@@ -1008,6 +1014,7 @@ export function SettingsForm({
       undo_hotkey: undoTrimmed,
       copy_last_hotkey: copyLastTrimmed,
       retranscribe_hotkey: retranscribeTrimmed,
+      scratchpad_hotkey: scratchpadTrimmed,
       dock_idle_opacity: Math.min(100, Math.max(30, Math.round(draft.dock_idle_opacity))),
       cleanup_prompt: draft.cleanup_prompt.trim(),
     });
@@ -1898,6 +1905,64 @@ export function SettingsForm({
             </p>
           </div>
 
+          <div className="space-y-1">
+            <label
+              htmlFor="scratchpad-hotkey"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Scratchpad Hotkey{" "}
+              <span className="font-normal text-zinc-500">(optional)</span>
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                id="scratchpad-hotkey"
+                type="text"
+                placeholder="e.g. Ctrl+Shift+S"
+                value={draft.scratchpad_hotkey}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    scratchpad_hotkey: e.target.value,
+                  }))
+                }
+                className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setRecordingHotkeyField((prev) =>
+                    prev === "scratchpad_hotkey" ? null : "scratchpad_hotkey",
+                  )
+                }
+                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                  recordingHotkeyField === "scratchpad_hotkey"
+                    ? "border-emerald-500/70 bg-emerald-950/60 text-emerald-200"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                }`}
+              >
+                {recordingHotkeyField === "scratchpad_hotkey"
+                  ? "Press keys…"
+                  : "Record"}
+              </button>
+              {draft.scratchpad_hotkey && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft((prev) => ({ ...prev, scratchpad_hotkey: "" }))
+                  }
+                  className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-400 hover:text-zinc-100"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              {recordingHotkeyField === "scratchpad_hotkey"
+                ? "Press a combo (Esc to cancel), then Save."
+                : "Toggles Dictate to Scratchpad mode from anywhere."}
+            </p>
+          </div>
+
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 sm:col-span-3">
             <span className="text-[10px] font-medium text-zinc-400">
               Hotkey Health:
@@ -1941,6 +2006,7 @@ export function SettingsForm({
                       ["Quick-Undo", draft.undo_hotkey],
                       ["Copy Last", draft.copy_last_hotkey],
                       ["Re-Transcribe", draft.retranscribe_hotkey],
+                      ["Scratchpad", draft.scratchpad_hotkey],
                     ]
                       .map(([label, val]) => `- **${label}:** \`${val.trim() || "Unset"}\``)
                       .join("\n");
@@ -1968,6 +2034,7 @@ export function SettingsForm({
                   ["Quick-Undo", draft.undo_hotkey],
                   ["Copy Last", draft.copy_last_hotkey],
                   ["Re-Transcribe", draft.retranscribe_hotkey],
+                  ["Scratchpad", draft.scratchpad_hotkey],
                 ] as const
               ).map(([label, binding]) => (
                 <div
@@ -3708,8 +3775,31 @@ export function SettingsForm({
                     type="button"
                     disabled={!tauriAvailable || scratchpadText.length === 0}
                     onClick={() => {
+                      void copyAndClearScratchpad()
+                        .then((count) => {
+                          if (count > 0) {
+                            setScratchpadText("");
+                            setScratchpadCopied(false);
+                            setScratchpadCopiedCleared(true);
+                            window.setTimeout(
+                              () => setScratchpadCopiedCleared(false),
+                              1800,
+                            );
+                          }
+                        })
+                        .catch(() => {});
+                    }}
+                    className="rounded-lg border border-sky-700/60 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-950/40 disabled:opacity-45"
+                  >
+                    {scratchpadCopiedCleared ? "Copied & Cleared ✓" : "Copy & Clear"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!tauriAvailable || scratchpadText.length === 0}
+                    onClick={() => {
                       setScratchpadText("");
                       setScratchpadCopied(false);
+                      setScratchpadCopiedCleared(false);
                       void clearScratchpad().catch(() => {});
                     }}
                     className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"

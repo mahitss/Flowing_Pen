@@ -1,5 +1,19 @@
 # Changelog
 
+## Flowing Pen v3.0.0
+
+Major Scratchpad & desktop polish release spanning M080.1–M083.1: **Live 4-Bar Reactive Waveform**, **RAM-Only Dictation Scratchpad & Capture Mode**, **8-Way Global Hotkeys & `DockPill` Scratchpad Menu**, and **Auto-Scratchpad Apps with Backup/Diagnostics Status**.
+
+### What's New
+- **Live 4-Bar Reactive Waveform on `DockPill`:** Explicit `65ms` throttled and clamped `audio-level` emission driving 4 crisp animated vertical bars while recording (snapping cleanly back to the idle/paused/processing indicator).
+- **RAM-Only Dictation Scratchpad & Capture Mode:** Zero-disk `scratchpad` buffer (`get_scratchpad`, `set_scratchpad`, `append_to_scratchpad`, `copy_scratchpad`, `clear_scratchpad`), **Dictate to Scratchpad** toggle (`scratchpad-mode-changed` sky-blue `DockPill` indicator), **+ Pad** buttons on Recent Dictations, atomic **Copy & Clear**, and **Undo Clear** snapshot safety net (`restore_cleared_scratchpad`).
+- **8-Way Global Hotkeys & `DockPill` Scratchpad Menu:** Optional `scratchpad_hotkey` with full 8-way collision validation & rollback across `config.rs`, `hotkey.rs`, `lib.rs`, and **Active Shortcuts**, plus native right-click **Dictate to Scratchpad** (`CheckMenuItem`) and **Copy Scratchpad** items on `DockPill`.
+- **Auto-Scratchpad Apps & Backup/Diagnostics Status:** Added `scratchpad_apps` pill/tag auto-routing (exe basename or window-title substring), `save_diagnostics_bundle_to_file` (`diagnostics-<unix_secs>.json`) + **Open Folder** link, and `get_config_backup_status` readout beside **Restore Backup**.
+
+### Verification
+- 87/87 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v2.9.0
 
 Audio diagnostics & precision release (M078.1): **Live Microphone Signal Test**, **Custom Filler-Word List**, and **Fullscreen Hotkey Quiet Mode**.

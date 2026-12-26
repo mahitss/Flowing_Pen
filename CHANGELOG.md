@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.3.0
+
+Everyday speed & polish release (M089.1): **One-Click Last-App Routing**, **Recent Dictations Search Readout**, and **Session Stats Reset**.
+
+### What's New
+- **One-Click Last-App Routing:** Compact **`+ Raw`**, **`+ Pad`**, and **`+ Ignore`** buttons beside **Last App:** `Copy` (case-insensitively deduped against `preserve_raw_apps`, `scratchpad_apps`, and `ignored_apps` with `Added ✓` feedback).
+- **Recent Dictations Search Readout:** Enhanced search input (`Search recent dictations…`) with clear `×` button and live `Showing X of Y` match count when filtering.
+- **Session Stats Reset:** Added `reset_session_stats` (`reset_session_metrics`) and a compact **Reset** button beside **This Session:** zeroing session counters without touching history, persisted stats, or `config.json`.
+
+### Verification
+- 91/91 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.2.0
 
 Ergonomics & discoverability release (M087.1): **Last Active App Helper** and **Settings Quick Section Jump**.

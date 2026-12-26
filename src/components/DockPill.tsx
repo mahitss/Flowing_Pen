@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import {
   DEFAULT_CONFIG,
   getConfig,
+  getDictateToScratchpad,
   getDockPosition,
   getHotkeysPaused,
   getPipelineState,
@@ -12,6 +13,7 @@ import {
   onHotkeysPausedChanged,
   onPipelineStateChanged,
   onPipelineSuccess,
+  onScratchpadModeChanged,
   openSettings,
   setDockPosition,
   showDockContextMenu,
@@ -68,6 +70,7 @@ export function DockPill() {
   const [hotkey, setHotkey] = useState(DEFAULT_CONFIG.hotkey);
   const [idleOpacity, setIdleOpacity] = useState(DEFAULT_CONFIG.dock_idle_opacity);
   const [hotkeysPaused, setHotkeysPaused] = useState(false);
+  const [scratchpadMode, setScratchpadMode] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -82,6 +85,7 @@ export function DockPill() {
     let unlistenSuccess: (() => void) | null = null;
     let unlistenConfig: (() => void) | null = null;
     let unlistenPaused: (() => void) | null = null;
+    let unlistenScratchpadMode: (() => void) | null = null;
     let copiedTimer: number | null = null;
 
     void getHotkeysPaused()
@@ -98,6 +102,24 @@ export function DockPill() {
           fn();
         } else {
           unlistenPaused = fn;
+        }
+      })
+      .catch(() => {});
+
+    void getDictateToScratchpad()
+      .then((enabled) => {
+        if (!disposed) setScratchpadMode(enabled);
+      })
+      .catch(() => {});
+
+    void onScratchpadModeChanged((enabled) => {
+      if (!disposed) setScratchpadMode(enabled);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenScratchpadMode = fn;
         }
       })
       .catch(() => {});
@@ -196,6 +218,7 @@ export function DockPill() {
       unlistenSuccess?.();
       unlistenConfig?.();
       unlistenPaused?.();
+      unlistenScratchpadMode?.();
     };
   }, []);
 
@@ -215,7 +238,9 @@ export function DockPill() {
         ? "Processing dictation"
         : hotkeysPaused
           ? "Hotkeys paused — click to dictate or resume"
-          : `Dictate ${hotkey}`;
+          : scratchpadMode
+            ? "Scratchpad mode — dictations append to Scratchpad"
+            : `Dictate ${hotkey}`;
 
   const handleToggle = () => {
     if (suppressClickRef.current) {
@@ -411,7 +436,9 @@ export function DockPill() {
                 className={`h-[6px] w-[6px] rounded-full transition-colors ${
                   hotkeysPaused
                     ? "bg-amber-400/90 opacity-80"
-                    : "bg-zinc-500 group-hover:bg-rose-400/90"
+                    : scratchpadMode
+                      ? "bg-sky-400/90"
+                      : "bg-zinc-500 group-hover:bg-rose-400/90"
                 }`}
               />
             </button>

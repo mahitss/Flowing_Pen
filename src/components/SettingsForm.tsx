@@ -4,6 +4,7 @@ import {
   GROQ_PRESET,
   LOCAL_WHISPER_PRESET,
   OLLAMA_PRESET,
+  appendToScratchpad,
   cancelRecording,
   checkForUpdates,
   clearRecentDictations,
@@ -22,6 +23,7 @@ import {
   getAutostartStatus,
   getConfig,
   getDiagnosticsSnapshot,
+  getDictateToScratchpad,
   getHotkeysPaused,
   getHotkeyHealth,
   getLastDictationMetrics,
@@ -44,6 +46,8 @@ import {
   onHotkeysPausedChanged,
   onLocalWhisperDownloadProgress,
   onLocalWhisperProgress,
+  onScratchpadModeChanged,
+  onScratchpadUpdated,
   openConfigFolder,
   playSoundCuePreview,
   repasteLastDictation,
@@ -54,6 +58,7 @@ import {
   resetStats,
   retranscribeLastAudio,
   setAutostartStatus,
+  setDictateToScratchpad,
   setDockPillVisible,
   setHotkeysPaused,
   startLocalWhisper,
@@ -317,6 +322,8 @@ export function SettingsForm({
   const [scratchpadOpen, setScratchpadOpen] = useState(false);
   const [scratchpadText, setScratchpadText] = useState("");
   const [scratchpadCopied, setScratchpadCopied] = useState(false);
+  const [dictateToScratchpad, setDictateToScratchpadState] = useState(false);
+  const [addedPadId, setAddedPadId] = useState<number | null>(null);
   const [hasBufferedAudio, setHasBufferedAudio] = useState(false);
   const [retranscribing, setRetranscribing] = useState(false);
   const [smartAppInput, setSmartAppInput] = useState("");
@@ -627,6 +634,8 @@ export function SettingsForm({
   useEffect(() => {
     if (!tauriAvailable || section !== "general") return;
     let disposed = false;
+    let unlistenPadMode: (() => void) | null = null;
+    let unlistenPadUpdated: (() => void) | null = null;
     void listInputDevices()
       .then((devices) => {
         if (!disposed) setInputDevices(devices);
@@ -637,8 +646,37 @@ export function SettingsForm({
         if (!disposed) setScratchpadText(text);
       })
       .catch(() => {});
+    void getDictateToScratchpad()
+      .then((enabled) => {
+        if (!disposed) setDictateToScratchpadState(enabled);
+      })
+      .catch(() => {});
+    void onScratchpadModeChanged((enabled) => {
+      if (!disposed) setDictateToScratchpadState(enabled);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenPadMode = fn;
+        }
+      })
+      .catch(() => {});
+    void onScratchpadUpdated((text) => {
+      if (!disposed) setScratchpadText(text);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenPadUpdated = fn;
+        }
+      })
+      .catch(() => {});
     return () => {
       disposed = true;
+      unlistenPadMode?.();
+      unlistenPadUpdated?.();
     };
   }, [tauriAvailable, section]);
 
@@ -2998,9 +3036,19 @@ export function SettingsForm({
               <p className="text-[11px] text-rose-300">{diagSaveError}</p>
             )}
             {diagSavedFile && !diagSaveError && (
-              <p className="font-mono text-[10px] text-emerald-300">
-                Saved {diagSavedFile} to config folder
-              </p>
+              <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                <span className="font-mono text-emerald-300">
+                  Saved {diagSavedFile} to config folder
+                </span>
+                <button
+                  type="button"
+                  disabled={!tauriAvailable}
+                  onClick={() => void openConfigFolder().catch(() => {})}
+                  className="text-sky-300 underline hover:text-sky-200 disabled:opacity-45"
+                >
+                  Open Folder
+                </button>
+              </div>
             )}
             {updateError && (
               <p className="text-[11px] text-rose-300">{updateError}</p>
@@ -3589,11 +3637,31 @@ export function SettingsForm({
                 </p>
               </div>
             </button>
-            {!scratchpadOpen && scratchpadText.trim().length > 0 && (
-              <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-                {scratchpadText.trim().split(/\s+/).length} words
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex cursor-pointer items-center gap-1.5 rounded border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-800">
+                <input
+                  type="checkbox"
+                  checked={dictateToScratchpad}
+                  disabled={!tauriAvailable}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setDictateToScratchpadState(next);
+                    if (tauriAvailable) {
+                      void setDictateToScratchpad(next)
+                        .then((applied) => setDictateToScratchpadState(applied))
+                        .catch(() => setDictateToScratchpadState(!next));
+                    }
+                  }}
+                  className="h-3 w-3 accent-sky-400"
+                />
+                <span>Dictate to Scratchpad</span>
+              </label>
+              {!scratchpadOpen && scratchpadText.trim().length > 0 && (
+                <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                  {scratchpadText.trim().split(/\s+/).length} words
+                </span>
+              )}
+            </div>
           </div>
           {scratchpadOpen && (
             <div className="space-y-2 pt-1">
@@ -3921,6 +3989,24 @@ export function SettingsForm({
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        title="Append to RAM-only Scratchpad"
+                        onClick={() => {
+                          void appendToScratchpad(entry.text)
+                            .then((updated) => {
+                              setScratchpadText(updated);
+                              setAddedPadId(entry.id);
+                              window.setTimeout(() => {
+                                setAddedPadId((cur) => (cur === entry.id ? null : cur));
+                              }, 1500);
+                            })
+                            .catch(() => {});
+                        }}
+                        className="rounded border border-sky-700/60 bg-zinc-950 px-2 py-0.5 text-[10px] text-sky-300 hover:bg-sky-950/40"
+                      >
+                        {addedPadId === entry.id ? "Added ✓" : "+ Pad"}
+                      </button>
                       <button
                         type="button"
                         onClick={() => {

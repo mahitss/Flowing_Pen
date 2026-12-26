@@ -33,6 +33,8 @@ pub const AUDIO_LEVEL_EVENT: &str = "audio-level";
 pub const HISTORY_UPDATED_EVENT: &str = "history-updated";
 pub const DICTATION_METRICS_EVENT: &str = "dictation-metrics";
 pub const HOTKEYS_PAUSED_EVENT: &str = "hotkeys-paused-changed";
+pub const SCRATCHPAD_MODE_EVENT: &str = "scratchpad-mode-changed";
+pub const SCRATCHPAD_UPDATED_EVENT: &str = "scratchpad-updated";
 
 /// RAM-only latency and routing telemetry for the most recent dictation/edit run.
 /// Never persisted or logged; contains zero transcript text.
@@ -351,6 +353,7 @@ pub struct AppState {
     pub user_requested_quit: AtomicBool,
     pub audio_ducked: AtomicBool,
     pub hotkeys_paused: AtomicBool,
+    pub dictate_to_scratchpad: AtomicBool,
     pub dock_manually_hidden: AtomicBool,
     pub last_audio_wav: Mutex<Option<Vec<u8>>>,
     pub scratchpad: Mutex<String>,
@@ -380,6 +383,7 @@ impl AppState {
             user_requested_quit: AtomicBool::new(false),
             audio_ducked: AtomicBool::new(false),
             hotkeys_paused: AtomicBool::new(false),
+            dictate_to_scratchpad: AtomicBool::new(false),
             dock_manually_hidden: AtomicBool::new(false),
             last_audio_wav: Mutex::new(None),
             scratchpad: Mutex::new(String::new()),
@@ -2038,6 +2042,31 @@ pub fn build_diagnostics_bundle_json(
     .unwrap_or_else(|_| "{}".to_string())
 }
 
+pub fn apply_dictate_to_scratchpad(flag: &AtomicBool, enabled: bool) -> bool {
+    flag.store(enabled, Ordering::SeqCst);
+    flag.load(Ordering::SeqCst)
+}
+
+pub fn should_route_to_scratchpad(dictate_to_scratchpad: bool, is_edit_mode: bool) -> bool {
+    dictate_to_scratchpad && !is_edit_mode
+}
+
+#[tauri::command]
+fn get_dictate_to_scratchpad(state: State<'_, AppState>) -> bool {
+    state.dictate_to_scratchpad.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+fn set_dictate_to_scratchpad(app: AppHandle, enabled: bool) -> bool {
+    let next = {
+        let app_state = app.state::<AppState>();
+        apply_dictate_to_scratchpad(&app_state.dictate_to_scratchpad, enabled)
+    };
+    let _ = app.emit(SCRATCHPAD_MODE_EVENT, next);
+    log_diagnostic(&format!("scratchpad_mode_changed: enabled={next}"));
+    next
+}
+
 pub fn append_scratchpad_text(existing: &str, addition: &str) -> String {
     let trimmed = addition.trim();
     if trimmed.is_empty() {
@@ -2073,13 +2102,18 @@ fn set_scratchpad(state: State<'_, AppState>, text: String) -> Result<String, St
 }
 
 #[tauri::command]
-fn append_to_scratchpad(state: State<'_, AppState>, text: String) -> Result<String, String> {
-    let mut guard = state
-        .scratchpad
-        .lock()
-        .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
-    *guard = append_scratchpad_text(&guard, &text);
-    Ok(guard.clone())
+fn append_to_scratchpad(app: AppHandle, text: String) -> Result<String, String> {
+    let next = {
+        let app_state = app.state::<AppState>();
+        let mut guard = app_state
+            .scratchpad
+            .lock()
+            .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
+        *guard = append_scratchpad_text(&guard, &text);
+        guard.clone()
+    };
+    let _ = app.emit(SCRATCHPAD_UPDATED_EVENT, &next);
+    Ok(next)
 }
 
 #[tauri::command]
@@ -2886,27 +2920,50 @@ async fn stop_and_process_internal(
                     let _ = app.emit(HISTORY_UPDATED_EVENT, ());
                     record_stats_for_dictation(&app, &expanded, audio_ms);
 
-                    let text_for_paste = expanded.clone();
-                    let pm = paste_mode.clone();
-                    let action_label = tauri::async_runtime::spawn_blocking(move || {
-                        match clipboard::paste_with_mode(&text_for_paste, &pm) {
-                            Ok(label) => Ok(label),
-                            Err(paste_err) => {
-                                let _ = clipboard::write_clipboard_text(&text_for_paste);
-                                log_diagnostic(&format!("paste_failed_copied_fallback: {paste_err}"));
-                                Ok("copied_fallback")
-                            }
-                        }
-                    })
-                    .await
-                    .map_err(|e| format!("Clipboard task failed: {e}"))?
-                    .map_err(|e: String| e)?;
-                    if action_label == "copied_fallback" {
-                        emit_pipeline_warning(&app, "Copied to clipboard".to_string());
-                    } else {
-                        log_diagnostic("Clipboard paste & restore succeeded");
+                    let route_scratchpad = should_route_to_scratchpad(
+                        app.state::<AppState>()
+                            .dictate_to_scratchpad
+                            .load(Ordering::SeqCst),
+                        false,
+                    );
+                    let action_label = if route_scratchpad {
+                        let next_pad = app
+                            .state::<AppState>()
+                            .scratchpad
+                            .lock()
+                            .map(|mut g| {
+                                *g = append_scratchpad_text(&g, &expanded);
+                                g.clone()
+                            })
+                            .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
+                        let _ = app.emit(SCRATCHPAD_UPDATED_EVENT, &next_pad);
+                        log_diagnostic("voice_macro_routed_to_scratchpad");
                         maybe_play_cue(&app, audio::AudioCue::Success);
-                    }
+                        "scratchpad"
+                    } else {
+                        let text_for_paste = expanded.clone();
+                        let pm = paste_mode.clone();
+                        let label = tauri::async_runtime::spawn_blocking(move || {
+                            match clipboard::paste_with_mode(&text_for_paste, &pm) {
+                                Ok(label) => Ok(label),
+                                Err(paste_err) => {
+                                    let _ = clipboard::write_clipboard_text(&text_for_paste);
+                                    log_diagnostic(&format!("paste_failed_copied_fallback: {paste_err}"));
+                                    Ok("copied_fallback")
+                                }
+                            }
+                        })
+                        .await
+                        .map_err(|e| format!("Clipboard task failed: {e}"))?
+                        .map_err(|e: String| e)?;
+                        if label == "copied_fallback" {
+                            emit_pipeline_warning(&app, "Copied to clipboard".to_string());
+                        } else {
+                            log_diagnostic("Clipboard paste & restore succeeded");
+                            maybe_play_cue(&app, audio::AudioCue::Success);
+                        }
+                        label
+                    };
                     let _ = app.emit(PIPELINE_SUCCESS_EVENT, action_label);
                     if let Some(pill) = app.get_webview_window("pill") {
                         position_pill_bottom_center(&app);
@@ -3125,42 +3182,67 @@ async fn stop_and_process_internal(
         } else {
             app_context::apply_continuation_spacing(&final_text, prev_char, is_terminal)
         };
+        let route_scratchpad = should_route_to_scratchpad(
+            app.state::<AppState>()
+                .dictate_to_scratchpad
+                .load(Ordering::SeqCst),
+            is_edit_mode,
+        );
+        let mut effective_paste_mode = paste_mode.clone();
         if !text_for_paste.is_empty() {
-            let pm = paste_mode.clone();
-            if pm != "copy_only" {
-                let prev_clip = clipboard::snapshot_clipboard_text();
-                if let Ok(mut cguard) = app.state::<AppState>().last_clipboard_before_paste.lock() {
-                    *cguard = prev_clip;
-                }
-            }
-            let last_char_for_ctx = text_for_paste.chars().last();
-            let paste_text_owned = text_for_paste.clone();
-            let action_label = tauri::async_runtime::spawn_blocking(move || {
-                match clipboard::paste_with_mode(&paste_text_owned, &pm) {
-                    Ok(label) => Ok(label),
-                    Err(paste_err) => {
-                        let _ = clipboard::write_clipboard_text(&paste_text_owned);
-                        log_diagnostic(&format!("paste_failed_copied_fallback: {paste_err}"));
-                        Ok("copied_fallback")
+            let action_label = if route_scratchpad {
+                effective_paste_mode = "scratchpad".to_string();
+                let next_pad = app
+                    .state::<AppState>()
+                    .scratchpad
+                    .lock()
+                    .map(|mut g| {
+                        *g = append_scratchpad_text(&g, &final_text);
+                        g.clone()
+                    })
+                    .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
+                let _ = app.emit(SCRATCHPAD_UPDATED_EVENT, &next_pad);
+                log_diagnostic("dictation_routed_to_scratchpad");
+                maybe_play_cue(&app, audio::AudioCue::Success);
+                "scratchpad"
+            } else {
+                let pm = paste_mode.clone();
+                if pm != "copy_only" {
+                    let prev_clip = clipboard::snapshot_clipboard_text();
+                    if let Ok(mut cguard) = app.state::<AppState>().last_clipboard_before_paste.lock() {
+                        *cguard = prev_clip;
                     }
                 }
-            })
-            .await
-            .map_err(|e| format!("Clipboard task failed: {e}"))?
-            .map_err(|e: String| e)?;
-            if action_label == "copied_fallback" {
-                emit_pipeline_warning(&app, "Copied to clipboard".to_string());
-            } else {
-                log_diagnostic("Clipboard paste & restore succeeded");
-                maybe_play_cue(&app, audio::AudioCue::Success);
-                if paste_mode != "copy_only" {
-                    if let Some(ch) = last_char_for_ctx {
-                        if let Ok(mut pguard) = app.state::<AppState>().last_paste_context.lock() {
-                            *pguard = Some((ch, Instant::now()));
+                let last_char_for_ctx = text_for_paste.chars().last();
+                let paste_text_owned = text_for_paste.clone();
+                let label = tauri::async_runtime::spawn_blocking(move || {
+                    match clipboard::paste_with_mode(&paste_text_owned, &pm) {
+                        Ok(label) => Ok(label),
+                        Err(paste_err) => {
+                            let _ = clipboard::write_clipboard_text(&paste_text_owned);
+                            log_diagnostic(&format!("paste_failed_copied_fallback: {paste_err}"));
+                            Ok("copied_fallback")
+                        }
+                    }
+                })
+                .await
+                .map_err(|e| format!("Clipboard task failed: {e}"))?
+                .map_err(|e: String| e)?;
+                if label == "copied_fallback" {
+                    emit_pipeline_warning(&app, "Copied to clipboard".to_string());
+                } else {
+                    log_diagnostic("Clipboard paste & restore succeeded");
+                    maybe_play_cue(&app, audio::AudioCue::Success);
+                    if paste_mode != "copy_only" {
+                        if let Some(ch) = last_char_for_ctx {
+                            if let Ok(mut pguard) = app.state::<AppState>().last_paste_context.lock() {
+                                *pguard = Some((ch, Instant::now()));
+                            }
                         }
                     }
                 }
-            }
+                label
+            };
             let _ = app.emit(PIPELINE_SUCCESS_EVENT, action_label);
             if let Some(pill) = app.get_webview_window("pill") {
                 position_pill_bottom_center(&app);
@@ -3179,7 +3261,7 @@ async fn stop_and_process_internal(
                 engine,
                 smart_mode,
                 diff_guard_triggered,
-                paste_mode,
+                paste_mode: effective_paste_mode,
             },
         );
 
@@ -3955,6 +4037,8 @@ pub fn run() {
             copy_diagnostics_summary,
             export_diagnostics_summary,
             save_diagnostics_bundle_to_file,
+            get_dictate_to_scratchpad,
+            set_dictate_to_scratchpad,
             get_scratchpad,
             set_scratchpad,
             append_to_scratchpad,
@@ -4272,6 +4356,17 @@ mod tests {
             append_scratchpad_text("first line\n", "second line"),
             "first line\nsecond line"
         );
+    }
+
+    #[test]
+    fn scratchpad_mode_toggle_and_routing_rules() {
+        let flag = AtomicBool::new(false);
+        assert!(!should_route_to_scratchpad(flag.load(Ordering::SeqCst), false));
+        assert!(apply_dictate_to_scratchpad(&flag, true));
+        assert!(should_route_to_scratchpad(flag.load(Ordering::SeqCst), false));
+        assert!(!should_route_to_scratchpad(flag.load(Ordering::SeqCst), true));
+        assert!(!apply_dictate_to_scratchpad(&flag, false));
+        assert!(!should_route_to_scratchpad(flag.load(Ordering::SeqCst), false));
     }
 
     #[test]

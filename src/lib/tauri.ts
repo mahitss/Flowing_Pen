@@ -224,6 +224,8 @@ export const DICTATION_METRICS_EVENT = "dictation-metrics";
 export const LOCAL_WHISPER_PROGRESS_EVENT = "local-whisper-progress";
 export const LOCAL_WHISPER_DOWNLOAD_PROGRESS_EVENT = "local-whisper-download-progress";
 export const HOTKEYS_PAUSED_EVENT = "hotkeys-paused-changed";
+export const SCRATCHPAD_MODE_EVENT = "scratchpad-mode-changed";
+export const SCRATCHPAD_UPDATED_EVENT = "scratchpad-updated";
 export const CONFIG_UPDATED_EVENT = "config-updated";
 
 export interface AudioLevelPayload {
@@ -623,6 +625,30 @@ export async function exportDiagnosticsSummary(): Promise<string> {
 
 export async function saveDiagnosticsBundleToFile(): Promise<string> {
   return invoke<string>("save_diagnostics_bundle_to_file");
+}
+
+export async function getDictateToScratchpad(): Promise<boolean> {
+  return invoke<boolean>("get_dictate_to_scratchpad");
+}
+
+export async function setDictateToScratchpad(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>("set_dictate_to_scratchpad", { enabled });
+}
+
+export async function onScratchpadModeChanged(
+  handler: (enabled: boolean) => void,
+): Promise<UnlistenFn> {
+  return listen<boolean>(SCRATCHPAD_MODE_EVENT, (event) => {
+    handler(Boolean(event.payload));
+  });
+}
+
+export async function onScratchpadUpdated(
+  handler: (text: string) => void,
+): Promise<UnlistenFn> {
+  return listen<string>(SCRATCHPAD_UPDATED_EVENT, (event) => {
+    handler(typeof event.payload === "string" ? event.payload : "");
+  });
 }
 
 export async function getScratchpad(): Promise<string> {

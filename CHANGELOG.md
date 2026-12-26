@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.5.0
+
+Ergonomics & text polish release (M093.1): **Auto-Capitalize First Letter**, **Copy Config Path**, and **Escape-to-Clear History Search**.
+
+### What's New
+- **Auto-Capitalize First Letter (`auto_capitalize_first`):** Added `apply_auto_capitalize_first` uppercasing the first alphabetic character (Unicode-safe, leading-whitespace-safe; skipped in Edit Mode, Preserve Raw apps, and smart terminal mode when `smart_app_formatting` is enabled).
+- **Copy Config Path (`get_config_dir_path`):** Added compact **Copy Path** (`Copied ✓`) buttons beside **Open Folder** (Diagnostics `Save Report` feedback) and **Open Config Folder** (Backup bar).
+- **Escape-to-Clear History Search:** Pressing `Escape` inside the **Recent Dictations** search input immediately clears the active filter query.
+
+### Verification
+- 93/93 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.4.0
 
 Everyday ergonomics release (M091.1): **Optional Trailing Period** and **Reset Filler Defaults**.

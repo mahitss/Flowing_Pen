@@ -244,6 +244,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub scratchpad_apps: Vec<String>,
     #[serde(default)]
+    pub ignored_apps: Vec<String>,
+    #[serde(default)]
     pub custom_app_rules: Vec<CustomAppRule>,
     #[serde(default)]
     pub app_rules: Vec<AppRule>,
@@ -303,6 +305,7 @@ impl Default for AppConfig {
             smart_app_list: default_smart_app_list(),
             preserve_raw_apps: Vec::new(),
             scratchpad_apps: Vec::new(),
+            ignored_apps: Vec::new(),
             custom_app_rules: Vec::new(),
             app_rules: Vec::new(),
             cleanup_prompt: DEFAULT_CLEANUP_PROMPT.to_string(),
@@ -703,6 +706,26 @@ pub fn inspect_config_backups(config_path: &Path) -> ConfigBackupStatus {
     }
 }
 
+/// Loads `config.json` from `config_path`, auto-recovering from rolling `config.bak.1..3.json`
+/// if `config.json` is corrupt or unparseable. Returns `(config, recovered_from_backup)`.
+pub fn load_config_with_backup_fallback(config_path: &Path) -> (AppConfig, bool) {
+    if let Ok(cfg) = load_or_create_config_at(config_path) {
+        return (cfg, false);
+    }
+    for slot in 1..=3 {
+        let backup = config_backup_path(config_path, slot);
+        if !backup.exists() {
+            continue;
+        }
+        if let Ok(contents) = fs::read_to_string(&backup) {
+            if let Ok(cfg) = import_safe_config_json(&contents, &AppConfig::default()) {
+                return (cfg, true);
+            }
+        }
+    }
+    (AppConfig::default(), false)
+}
+
 /// Reads, strips untrusted secret keys, clamps, and validates `config.bak.1.json`.
 pub fn load_latest_config_backup(config_path: &Path) -> Result<AppConfig, String> {
     let backup = config_backup_path(config_path, 1);
@@ -919,6 +942,7 @@ mod tests {
         assert_eq!(created.smart_app_list, default_smart_app_list());
         assert!(created.preserve_raw_apps.is_empty());
         assert!(created.scratchpad_apps.is_empty());
+        assert!(created.ignored_apps.is_empty());
         assert!(created.custom_app_rules.is_empty());
         assert!(created.custom_replacements.is_empty());
         assert_eq!(created.input_device_name, None);
@@ -979,6 +1003,7 @@ mod tests {
         updated.custom_filler_words = vec!["like".to_string(), "actually".to_string()];
         updated.preserve_raw_apps = vec!["WindowsTerminal.exe".to_string()];
         updated.scratchpad_apps = vec!["SumatraPDF.exe".to_string(), "YouTube".to_string()];
+        updated.ignored_apps = vec!["mstsc.exe".to_string(), "VMware".to_string()];
         updated.custom_app_rules = vec![CustomAppRule {
             process_name: "obsidian.exe".to_string(),
             category: "email_pro".to_string(),
@@ -1053,6 +1078,7 @@ mod tests {
             reloaded.scratchpad_apps,
             vec!["SumatraPDF.exe", "YouTube"]
         );
+        assert_eq!(reloaded.ignored_apps, vec!["mstsc.exe", "VMware"]);
         assert_eq!(reloaded.custom_app_rules.len(), 1);
         assert_eq!(reloaded.custom_app_rules[0].process_name, "obsidian.exe");
         assert_eq!(reloaded.input_device_name.as_deref(), Some("USB Microphone"));
@@ -1122,6 +1148,7 @@ mod tests {
         assert_eq!(legacy.smart_app_list, default_smart_app_list());
         assert!(legacy.preserve_raw_apps.is_empty());
         assert!(legacy.scratchpad_apps.is_empty());
+        assert!(legacy.ignored_apps.is_empty());
         assert!(legacy.custom_app_rules.is_empty());
         assert_eq!(legacy.input_device_name, None);
         assert!(legacy.custom_vocabulary.is_empty());
@@ -1320,6 +1347,40 @@ mod tests {
         let s3 = inspect_config_backups(&cfg_path);
         assert_eq!(s3.count, 3);
         assert!(s3.latest_modified_unix_secs.is_some());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_config_with_backup_fallback_recovers_and_falls_back() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("flowing_pen_recover_test_{unique}"));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let cfg_path = dir.join("config.json");
+
+        // 1. Valid config loads normally without backup recovery.
+        let mut valid_cfg = AppConfig::default();
+        valid_cfg.dock_idle_opacity = 45;
+        save_config_at(&cfg_path, &valid_cfg).expect("save valid");
+        let (loaded, recovered) = load_config_with_backup_fallback(&cfg_path);
+        assert!(!recovered);
+        assert_eq!(loaded.dock_idle_opacity, 45);
+
+        // 2. Corrupt config with valid backup recovers from backup.
+        rotate_config_backups(&cfg_path, 3).expect("create backup");
+        fs::write(&cfg_path, "{ truncated json").expect("write corrupt");
+        let (rec_cfg, was_recovered) = load_config_with_backup_fallback(&cfg_path);
+        assert!(was_recovered);
+        assert_eq!(rec_cfg.dock_idle_opacity, 45);
+
+        // 3. Corrupt config with no valid backup falls back to defaults.
+        let _ = fs::remove_file(config_backup_path(&cfg_path, 1));
+        let (def_cfg, rec_none) = load_config_with_backup_fallback(&cfg_path);
+        assert!(!rec_none);
+        assert_eq!(def_cfg, AppConfig::default());
 
         let _ = fs::remove_dir_all(&dir);
     }

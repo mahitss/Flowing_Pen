@@ -209,6 +209,7 @@ export interface AppConfig {
   smart_app_list: string[];
   preserve_raw_apps: string[];
   scratchpad_apps: string[];
+  ignored_apps: string[];
   custom_app_rules: CustomAppRule[];
   app_rules: AppRule[];
   cleanup_prompt: string;
@@ -307,6 +308,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   smart_app_list: [...DEFAULT_SMART_APP_LIST],
   preserve_raw_apps: [],
   scratchpad_apps: [],
+  ignored_apps: [],
   custom_app_rules: [],
   app_rules: [],
   cleanup_prompt:

@@ -269,6 +269,7 @@ export function SettingsForm({
     smart_app_list: config.smart_app_list ?? [...DEFAULT_SMART_APP_LIST],
     preserve_raw_apps: config.preserve_raw_apps ?? [],
     scratchpad_apps: config.scratchpad_apps ?? [],
+    ignored_apps: config.ignored_apps ?? [],
     custom_app_rules: (config.custom_app_rules ?? []).map((r) => ({ ...r })),
     app_rules: (config.app_rules ?? []).map((r) => ({
       ...r,
@@ -339,6 +340,7 @@ export function SettingsForm({
   const [retranscribing, setRetranscribing] = useState(false);
   const [smartAppInput, setSmartAppInput] = useState("");
   const [preserveRawInput, setPreserveRawInput] = useState("");
+  const [ignoredAppInput, setIgnoredAppInput] = useState("");
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -2946,6 +2948,83 @@ export function SettingsForm({
                         : [...(prev.preserve_raw_apps ?? []), val],
                     }));
                     setPreserveRawInput("");
+                  }}
+                  className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700"
+                >
+                  Add
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 border-t border-zinc-800/70 pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-medium text-zinc-400">
+                  Ignored Apps (suppress hotkeys even in windowed mode)
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(draft.ignored_apps ?? []).map((entry) => (
+                  <span
+                    key={entry}
+                    className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-rose-200"
+                  >
+                    {entry}
+                    <button
+                      type="button"
+                      aria-label={`Remove ignored app ${entry}`}
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          ignored_apps: (prev.ignored_apps ?? []).filter(
+                            (x) => x !== entry,
+                          ),
+                        }))
+                      }
+                      className="text-zinc-500 hover:text-rose-300"
+                    >
+                      &times;
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={ignoredAppInput}
+                  onChange={(e) => setIgnoredAppInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const val = ignoredAppInput.trim();
+                      if (!val) return;
+                      setDraft((prev) => ({
+                        ...prev,
+                        ignored_apps: (prev.ignored_apps ?? []).some(
+                          (x) => x.toLowerCase() === val.toLowerCase(),
+                        )
+                          ? prev.ignored_apps
+                          : [...(prev.ignored_apps ?? []), val],
+                      }));
+                      setIgnoredAppInput("");
+                    }
+                  }}
+                  placeholder="e.g. mstsc.exe or Remote Desktop"
+                  className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const val = ignoredAppInput.trim();
+                    if (!val) return;
+                    setDraft((prev) => ({
+                      ...prev,
+                      ignored_apps: (prev.ignored_apps ?? []).some(
+                        (x) => x.toLowerCase() === val.toLowerCase(),
+                      )
+                        ? prev.ignored_apps
+                        : [...(prev.ignored_apps ?? []), val],
+                    }));
+                    setIgnoredAppInput("");
                   }}
                   className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700"
                 >

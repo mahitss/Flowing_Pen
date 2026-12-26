@@ -132,6 +132,8 @@ const DOCK_MENU_COPY_LAST_ID: &str = "dock-copy-last";
 const DOCK_MENU_RETRANSCRIBE_ID: &str = "dock-retranscribe-last";
 const DOCK_MENU_UNDO_LAST_ID: &str = "dock-undo-last";
 const DOCK_MENU_OPEN_SETTINGS_ID: &str = "dock-open-settings";
+const DOCK_MENU_MIC_DEFAULT_ID: &str = "dock-mic-default";
+const DOCK_MENU_MIC_PREFIX: &str = "dock-mic-dev:";
 const MAX_DIAGNOSTIC_LOG_BYTES: u64 = 256 * 1024;
 pub const HISTORY_CAPACITY: usize = 15;
 pub const RECENT_DICTATIONS_CAPACITY: usize = 10;
@@ -2464,6 +2466,45 @@ fn show_dock_context_menu(app: AppHandle) -> Result<(), String> {
         None::<&str>,
     )
     .map_err(|e| e.to_string())?;
+    let current_mic = app_state
+        .config
+        .lock()
+        .ok()
+        .and_then(|c| c.input_device_name.clone())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let devices = audio::list_input_devices();
+    let mut mic_items = Vec::with_capacity(devices.len() + 1);
+    mic_items.push(
+        CheckMenuItem::with_id(
+            &app,
+            DOCK_MENU_MIC_DEFAULT_ID,
+            "System Default",
+            true,
+            current_mic.is_none(),
+            None::<&str>,
+        )
+        .map_err(|e| e.to_string())?,
+    );
+    for dev in &devices {
+        mic_items.push(
+            CheckMenuItem::with_id(
+                &app,
+                format!("{DOCK_MENU_MIC_PREFIX}{dev}"),
+                dev,
+                true,
+                current_mic.as_deref() == Some(dev.as_str()),
+                None::<&str>,
+            )
+            .map_err(|e| e.to_string())?,
+        );
+    }
+    let mic_refs: Vec<&dyn tauri::menu::IsMenuItem<_>> = mic_items
+        .iter()
+        .map(|item| item as &dyn tauri::menu::IsMenuItem<_>)
+        .collect();
+    let mic_submenu =
+        Submenu::with_items(&app, "Microphone", true, &mic_refs).map_err(|e| e.to_string())?;
     let sep2 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
     let open_item = MenuItem::with_id(
         &app,
@@ -2485,6 +2526,7 @@ fn show_dock_context_menu(app: AppHandle) -> Result<(), String> {
             &copy_item,
             &retranscribe_item,
             &undo_item,
+            &mic_submenu,
             &sep2,
             &open_item,
         ],
@@ -3453,6 +3495,43 @@ fn is_hold_mode(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+fn apply_dock_mic_selection(app: &AppHandle, device: Option<String>) {
+    let updated = {
+        let app_state = app.state::<AppState>();
+        let Ok(mut guard) = app_state.config.lock() else {
+            return;
+        };
+        guard.input_device_name = device.filter(|s| !s.trim().is_empty());
+        guard.clone()
+    };
+    if let Err(err) = config::save_config(&updated) {
+        log_diagnostic(&format!("dock_mic_switch_save_failed: {err}"));
+        emit_pipeline_error(app, format!("Failed to save microphone selection: {err}"));
+        return;
+    }
+    let _ = app.emit("config-updated", &updated);
+    log_diagnostic(&format!(
+        "dock_mic_switched: system_default={}",
+        updated.input_device_name.is_none()
+    ));
+}
+
+fn is_foreground_app_ignored(app: &AppHandle) -> bool {
+    let ignored_apps = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .ok()
+        .map(|c| c.ignored_apps.clone())
+        .unwrap_or_default();
+    if ignored_apps.is_empty() {
+        return false;
+    }
+    let app_name = detect_foreground_process();
+    let window_title = detect_foreground_window_title();
+    app_context::should_ignore_app(app_name.as_deref(), window_title.as_deref(), &ignored_apps)
+}
+
 fn handle_hotkey_event(app: AppHandle, key_state: HotKeyState) {
     if app
         .state::<AppState>()
@@ -3464,6 +3543,10 @@ fn handle_hotkey_event(app: AppHandle, key_state: HotKeyState) {
     let Some(current) = current_pipeline_state(&app) else {
         return;
     };
+    if current == PipelineState::Idle && key_state == HotKeyState::Pressed && is_foreground_app_ignored(&app) {
+        log_diagnostic("hotkey_suppressed_ignored_app");
+        return;
+    }
 
     let mode = if is_hold_mode(&app) {
         "push_to_talk"
@@ -3502,6 +3585,10 @@ fn handle_edit_mode_event(app: AppHandle, key_state: HotKeyState) {
     let Some(current) = current_pipeline_state(&app) else {
         return;
     };
+    if current == PipelineState::Idle && key_state == HotKeyState::Pressed && is_foreground_app_ignored(&app) {
+        log_diagnostic("edit_hotkey_suppressed_ignored_app");
+        return;
+    }
 
     if is_hold_mode(&app) {
         match (key_state, current) {
@@ -3842,7 +3929,15 @@ where
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let initial_config = config::load_or_create_config().unwrap_or_default();
+    let (initial_config, recovered_from_backup) = match config::config_path() {
+        Ok(path) => config::load_config_with_backup_fallback(&path),
+        Err(_) => (AppConfig::default(), false),
+    };
+    if recovered_from_backup {
+        log_diagnostic(
+            "WARNING: config.json was corrupt or unreadable; auto-recovered from rolling backup.",
+        );
+    }
     let initial_hotkey = initial_config.hotkey.clone();
     let initial_edit_hotkey = initial_config.edit_mode_hotkey.clone();
     let initial_toggle_dock_hotkey = initial_config.toggle_dock_hotkey.trim().to_string();
@@ -3924,6 +4019,13 @@ pub fn run() {
                 if let Err(err) = undo_last_dictation(app.clone()) {
                     emit_pipeline_error(app, err);
                 }
+            }
+            DOCK_MENU_MIC_DEFAULT_ID => {
+                apply_dock_mic_selection(app, None);
+            }
+            id if id.starts_with(DOCK_MENU_MIC_PREFIX) => {
+                let dev = id[DOCK_MENU_MIC_PREFIX.len()..].to_string();
+                apply_dock_mic_selection(app, Some(dev));
             }
             DOCK_MENU_OPEN_SETTINGS_ID => show_main_window(app),
             _ => {}

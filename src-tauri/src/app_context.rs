@@ -181,6 +181,16 @@ pub fn should_auto_scratchpad(
     should_preserve_raw(app_name, window_title, scratchpad_apps)
 }
 
+/// Returns true when `app_name` (basename, case-insensitive) or `window_title` (substring,
+/// case-insensitive) matches any non-empty entry in `ignored_apps`.
+pub fn should_ignore_app(
+    app_name: Option<&str>,
+    window_title: Option<&str>,
+    ignored_apps: &[String],
+) -> bool {
+    should_preserve_raw(app_name, window_title, ignored_apps)
+}
+
 /// Returns true when `app_name` matches any entry in `smart_apps` (case-insensitive basename).
 pub fn is_app_in_smart_list(app_name: &str, smart_apps: &[String]) -> bool {
     let normalized = app_name
@@ -870,5 +880,29 @@ mod tests {
             &rules
         ));
         assert!(!should_auto_scratchpad(None, None, &rules));
+    }
+
+    #[test]
+    fn should_ignore_app_matches_exe_and_title_case_insensitively() {
+        let empty: Vec<String> = Vec::new();
+        assert!(!should_ignore_app(Some("mstsc.exe"), Some("Remote Desktop"), &empty));
+
+        let rules = vec!["mstsc.exe".to_string(), "VMware".to_string(), " ".to_string()];
+        assert!(should_ignore_app(
+            Some(r"C:\Windows\System32\MSTSC.EXE"),
+            None,
+            &rules
+        ));
+        assert!(should_ignore_app(
+            Some("player.exe"),
+            Some("Ubuntu - VMware Workstation"),
+            &rules
+        ));
+        assert!(!should_ignore_app(
+            Some("Code.exe"),
+            Some("Flowing_Pen"),
+            &rules
+        ));
+        assert!(!should_ignore_app(None, None, &rules));
     }
 }

@@ -353,6 +353,7 @@ pub struct AppState {
     pub hotkeys_paused: AtomicBool,
     pub dock_manually_hidden: AtomicBool,
     pub last_audio_wav: Mutex<Option<Vec<u8>>>,
+    pub scratchpad: Mutex<String>,
     pub last_paste_context: Mutex<Option<(char, Instant)>>,
     pub last_clipboard_before_paste: Mutex<Option<String>>,
     pub stats: Mutex<stats::DictationStats>,
@@ -381,6 +382,7 @@ impl AppState {
             hotkeys_paused: AtomicBool::new(false),
             dock_manually_hidden: AtomicBool::new(false),
             last_audio_wav: Mutex::new(None),
+            scratchpad: Mutex::new(String::new()),
             last_paste_context: Mutex::new(None),
             last_clipboard_before_paste: Mutex::new(None),
             stats: Mutex::new(stats::load_stats()),
@@ -2036,8 +2038,79 @@ pub fn build_diagnostics_bundle_json(
     .unwrap_or_else(|_| "{}".to_string())
 }
 
+pub fn append_scratchpad_text(existing: &str, addition: &str) -> String {
+    let trimmed = addition.trim();
+    if trimmed.is_empty() {
+        return existing.to_string();
+    }
+    if existing.trim().is_empty() {
+        return trimmed.to_string();
+    }
+    if existing.ends_with('\n') {
+        format!("{existing}{trimmed}")
+    } else {
+        format!("{existing}\n{trimmed}")
+    }
+}
+
 #[tauri::command]
-fn export_diagnostics_summary(state: State<'_, AppState>) -> Result<String, String> {
+fn get_scratchpad(state: State<'_, AppState>) -> Result<String, String> {
+    state
+        .scratchpad
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "Scratchpad state lock poisoned".to_string())
+}
+
+#[tauri::command]
+fn set_scratchpad(state: State<'_, AppState>, text: String) -> Result<String, String> {
+    let mut guard = state
+        .scratchpad
+        .lock()
+        .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
+    *guard = text;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+fn append_to_scratchpad(state: State<'_, AppState>, text: String) -> Result<String, String> {
+    let mut guard = state
+        .scratchpad
+        .lock()
+        .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
+    *guard = append_scratchpad_text(&guard, &text);
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+fn copy_scratchpad(state: State<'_, AppState>) -> Result<usize, String> {
+    let text = state
+        .scratchpad
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
+    if text.is_empty() {
+        return Ok(0);
+    }
+    clipboard::write_clipboard_text(&text).map_err(|e| e.to_string())?;
+    Ok(text.chars().count())
+}
+
+#[tauri::command]
+fn clear_scratchpad(state: State<'_, AppState>) -> Result<(), String> {
+    let mut guard = state
+        .scratchpad
+        .lock()
+        .map_err(|_| "Scratchpad state lock poisoned".to_string())?;
+    guard.clear();
+    Ok(())
+}
+
+pub fn format_diagnostics_filename(unix_secs: u64) -> String {
+    format!("diagnostics-{unix_secs}.json")
+}
+
+fn create_diagnostics_bundle(state: &AppState) -> Result<String, String> {
     let cfg = state
         .config
         .lock()
@@ -2055,15 +2128,40 @@ fn export_diagnostics_summary(state: State<'_, AppState>) -> Result<String, Stri
         .and_then(|c| c.as_ref().map(|_| true))
         .unwrap_or(false)
         || history_count > 0;
-    let bundle = build_diagnostics_bundle_json(
+    Ok(build_diagnostics_bundle_json(
         &cfg,
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         history_count,
         undo_available,
-    );
+    ))
+}
+
+#[tauri::command]
+fn export_diagnostics_summary(state: State<'_, AppState>) -> Result<String, String> {
+    let bundle = create_diagnostics_bundle(&state)?;
     clipboard::write_clipboard_text(&bundle).map_err(|e| e.to_string())?;
     Ok(bundle)
+}
+
+#[tauri::command]
+fn save_diagnostics_bundle_to_file(state: State<'_, AppState>) -> Result<String, String> {
+    let bundle = create_diagnostics_bundle(&state)?;
+    let cfg_path = config::config_path().map_err(|e| e.to_string())?;
+    let dir = cfg_path
+        .parent()
+        .ok_or_else(|| "Unable to resolve parent config directory.".to_string())?;
+    fs::create_dir_all(dir)
+        .map_err(|e| format!("Failed to create config directory {}: {e}", dir.display()))?;
+    let unix_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let filename = format_diagnostics_filename(unix_secs);
+    let out_path = dir.join(&filename);
+    fs::write(&out_path, bundle.as_bytes())
+        .map_err(|e| format!("Failed to write diagnostics report {}: {e}", out_path.display()))?;
+    Ok(filename)
 }
 
 #[tauri::command]
@@ -2394,12 +2492,36 @@ fn start_recording_internal(app: &AppHandle, selected_text: Option<String>) -> R
     let _ = app.emit(PIPELINE_CONTEXT_EVENT, format!("{start_category:?}"));
     let app_for_levels = app.clone();
     let app_for_vad = app.clone();
+    let last_level_emit = std::sync::Mutex::new(None::<Instant>);
+    let level_throttle = std::time::Duration::from_millis(65);
     let recorder = AudioRecorder::start_with_options(
         max_record_seconds,
         preferred_device,
         vad_silence_ms,
-        move |level| {
-            let _ = app_for_levels.emit(AUDIO_LEVEL_EVENT, AudioLevelPayload { level });
+        move |raw_level| {
+            let level = if raw_level.is_finite() {
+                raw_level.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let should_emit = if level == 0.0 {
+                true
+            } else if let Ok(mut guard) = last_level_emit.lock() {
+                let now = Instant::now();
+                let due = match *guard {
+                    None => true,
+                    Some(prev) => now.duration_since(prev) >= level_throttle,
+                };
+                if due {
+                    *guard = Some(now);
+                }
+                due
+            } else {
+                false
+            };
+            if should_emit {
+                let _ = app_for_levels.emit(AUDIO_LEVEL_EVENT, AudioLevelPayload { level });
+            }
         },
         move || {
             let app_clone = app_for_vad.clone();
@@ -3832,6 +3954,12 @@ pub fn run() {
             reset_dock_visuals,
             copy_diagnostics_summary,
             export_diagnostics_summary,
+            save_diagnostics_bundle_to_file,
+            get_scratchpad,
+            set_scratchpad,
+            append_to_scratchpad,
+            copy_scratchpad,
+            clear_scratchpad,
             show_dock_context_menu,
             toggle_recording,
             toggle_dictation_from_ui,
@@ -4121,6 +4249,29 @@ mod tests {
         assert!(!lower.contains("token"));
         assert!(!lower.contains("do_not_leak"));
         assert!(!lower.contains("secret trigger"));
+    }
+
+    #[test]
+    fn format_diagnostics_filename_uses_expected_json_pattern() {
+        let name = format_diagnostics_filename(1_700_000_000);
+        assert_eq!(name, "diagnostics-1700000000.json");
+        assert!(name.starts_with("diagnostics-"));
+        assert!(name.ends_with(".json"));
+        assert!(!name.contains([':', '/', '\\', '*', '?', '"', '<', '>', '|']));
+    }
+
+    #[test]
+    fn append_scratchpad_text_handles_empty_newlines_and_blanks() {
+        assert_eq!(append_scratchpad_text("", "  first line  "), "first line");
+        assert_eq!(append_scratchpad_text("first line", "   "), "first line");
+        assert_eq!(
+            append_scratchpad_text("first line", "second line"),
+            "first line\nsecond line"
+        );
+        assert_eq!(
+            append_scratchpad_text("first line\n", "second line"),
+            "first line\nsecond line"
+        );
     }
 
     #[test]

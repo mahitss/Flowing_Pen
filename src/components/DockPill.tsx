@@ -19,8 +19,8 @@ import {
   type PipelineState,
 } from "../lib/tauri";
 
-const BAR_WEIGHTS = [0.5, 0.82, 1.0, 0.82, 0.5];
-const PROCESSING_BAR_HEIGHTS = [5, 7, 9, 7, 5];
+const BAR_WEIGHTS = [0.55, 1.0, 0.85, 0.6];
+const PROCESSING_BAR_HEIGHTS = [5, 8, 7, 5];
 const DRAG_THRESHOLD_PX = 4;
 
 interface DragSession {

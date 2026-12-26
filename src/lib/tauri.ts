@@ -621,6 +621,30 @@ export async function exportDiagnosticsSummary(): Promise<string> {
   return invoke<string>("export_diagnostics_summary");
 }
 
+export async function saveDiagnosticsBundleToFile(): Promise<string> {
+  return invoke<string>("save_diagnostics_bundle_to_file");
+}
+
+export async function getScratchpad(): Promise<string> {
+  return invoke<string>("get_scratchpad");
+}
+
+export async function setScratchpad(text: string): Promise<string> {
+  return invoke<string>("set_scratchpad", { text });
+}
+
+export async function appendToScratchpad(text: string): Promise<string> {
+  return invoke<string>("append_to_scratchpad", { text });
+}
+
+export async function copyScratchpad(): Promise<number> {
+  return invoke<number>("copy_scratchpad");
+}
+
+export async function clearScratchpad(): Promise<void> {
+  return invoke<void>("clear_scratchpad");
+}
+
 export async function showDockContextMenu(): Promise<void> {
   return invoke<void>("show_dock_context_menu");
 }

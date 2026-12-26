@@ -7,10 +7,13 @@ import {
   cancelRecording,
   checkForUpdates,
   clearRecentDictations,
+  clearScratchpad,
   copyHistoryExport,
   copyPinnedDictations,
+  copyScratchpad,
   copyTextToClipboard,
   exportDiagnosticsSummary,
+  saveDiagnosticsBundleToFile,
   downloadLocalWhisperModel,
   exportNonSecretConfig,
   exportSafeSettings,
@@ -24,6 +27,7 @@ import {
   getLastDictationMetrics,
   getLocalWhisperStatus,
   getRecentDictations,
+  getScratchpad,
   getSessionStats,
   getStats,
   hasLastAudio,
@@ -32,6 +36,7 @@ import {
   importSnippetsJson,
   installLocalWhisperServer,
   listInputDevices,
+  setScratchpad,
   testMicrophoneLevel,
   onAudioLevel,
   onDictationMetrics,
@@ -307,6 +312,11 @@ export function SettingsForm({
   const [dockResetDone, setDockResetDone] = useState(false);
   const [dockVisualsResetDone, setDockVisualsResetDone] = useState(false);
   const [diagMdCopied, setDiagMdCopied] = useState(false);
+  const [diagSavedFile, setDiagSavedFile] = useState<string | null>(null);
+  const [diagSaveError, setDiagSaveError] = useState<string | null>(null);
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [scratchpadText, setScratchpadText] = useState("");
+  const [scratchpadCopied, setScratchpadCopied] = useState(false);
   const [hasBufferedAudio, setHasBufferedAudio] = useState(false);
   const [retranscribing, setRetranscribing] = useState(false);
   const [smartAppInput, setSmartAppInput] = useState("");
@@ -620,6 +630,11 @@ export function SettingsForm({
     void listInputDevices()
       .then((devices) => {
         if (!disposed) setInputDevices(devices);
+      })
+      .catch(() => {});
+    void getScratchpad()
+      .then((text) => {
+        if (!disposed) setScratchpadText(text);
       })
       .catch(() => {});
     return () => {
@@ -2930,7 +2945,7 @@ export function SettingsForm({
                   On-demand check against GitHub Releases.
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex flex-wrap shrink-0 items-center justify-end gap-1.5">
                 <button
                   type="button"
                   disabled={!tauriAvailable}
@@ -2948,6 +2963,29 @@ export function SettingsForm({
                 </button>
                 <button
                   type="button"
+                  disabled={!tauriAvailable}
+                  title={
+                    diagSavedFile
+                      ? `Saved ${diagSavedFile}`
+                      : "Save secret-free diagnostics JSON to config folder"
+                  }
+                  onClick={() => {
+                    setDiagSaveError(null);
+                    void saveDiagnosticsBundleToFile()
+                      .then((filename) => {
+                        setDiagSavedFile(filename);
+                        window.setTimeout(() => setDiagSavedFile(null), 2600);
+                      })
+                      .catch((err) => {
+                        setDiagSaveError(formatIpcError(err));
+                      });
+                  }}
+                  className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  {diagSavedFile ? "Saved ✓" : "Save Report"}
+                </button>
+                <button
+                  type="button"
                   disabled={!tauriAvailable || checkingUpdate}
                   onClick={() => void handleCheckForUpdates()}
                   className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
@@ -2956,6 +2994,14 @@ export function SettingsForm({
                 </button>
               </div>
             </div>
+            {diagSaveError && (
+              <p className="text-[11px] text-rose-300">{diagSaveError}</p>
+            )}
+            {diagSavedFile && !diagSaveError && (
+              <p className="font-mono text-[10px] text-emerald-300">
+                Saved {diagSavedFile} to config folder
+              </p>
+            )}
             {updateError && (
               <p className="text-[11px] text-rose-300">{updateError}</p>
             )}
@@ -3520,6 +3566,91 @@ export function SettingsForm({
                 </li>
               ))}
             </ul>
+          )}
+        </div>
+
+        <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setScratchpadOpen((prev) => !prev)}
+              aria-expanded={scratchpadOpen}
+              className="flex items-center gap-2 text-left"
+            >
+              <span className="text-[10px] text-zinc-400">
+                {scratchpadOpen ? "▾" : "▸"}
+              </span>
+              <div>
+                <span className="text-xs font-medium text-zinc-200">
+                  Scratchpad (RAM-only)
+                </span>
+                <p className="text-[10px] text-zinc-500">
+                  Quick multi-sentence notes in memory only — never written to disk.
+                </p>
+              </div>
+            </button>
+            {!scratchpadOpen && scratchpadText.trim().length > 0 && (
+              <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                {scratchpadText.trim().split(/\s+/).length} words
+              </span>
+            )}
+          </div>
+          {scratchpadOpen && (
+            <div className="space-y-2 pt-1">
+              <textarea
+                rows={4}
+                value={scratchpadText}
+                disabled={!tauriAvailable}
+                placeholder="Draft or paste multi-sentence notes here (kept strictly in RAM until cleared or app exit)..."
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setScratchpadText(next);
+                  if (tauriAvailable) {
+                    void setScratchpad(next).catch(() => {});
+                  }
+                }}
+                className="w-full resize-y rounded-lg border border-zinc-700/80 bg-zinc-900/80 px-2.5 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none disabled:opacity-45"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[10px] text-zinc-500">
+                  {scratchpadText.trim()
+                    ? scratchpadText.trim().split(/\s+/).length
+                    : 0}{" "}
+                  words &middot; {scratchpadText.length} chars
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!tauriAvailable || scratchpadText.length === 0}
+                    onClick={() => {
+                      void copyScratchpad()
+                        .then((count) => {
+                          if (count > 0) {
+                            setScratchpadCopied(true);
+                            window.setTimeout(() => setScratchpadCopied(false), 1800);
+                          }
+                        })
+                        .catch(() => {});
+                    }}
+                    className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+                  >
+                    {scratchpadCopied ? "Copied ✓" : "Copy"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!tauriAvailable || scratchpadText.length === 0}
+                    onClick={() => {
+                      setScratchpadText("");
+                      setScratchpadCopied(false);
+                      void clearScratchpad().catch(() => {});
+                    }}
+                    className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
         </div>
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## Flowing Pen v3.2.0
+
+Ergonomics & discoverability release (M087.1): **Last Active App Helper** and **Settings Quick Section Jump**.
+
+### What's New
+- **Last Active App Helper:** RAM-only `get_last_app_context` readout with `format_app_filter_hint` (lowercase `.exe` basename or trimmed window title), **Refresh**, and one-click **Copy** (`Copied ✓`) right below **Ignored Apps** in **Settings → General**.
+- **Settings Quick Section Jump:** Slim sticky **Jump:** pill bar (`General`, `Audio`, `Scratchpad`, `Snippets`, `History`, `Backup`) smoothly switching between **General** and **Dictionary** tabs and scrolling to `#section-*` anchors.
+
+### Verification
+- 90/90 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.1.0
 
 Reliability & ergonomics release (M085.1): **Ignored Apps**, **`DockPill` Microphone Quick-Switch**, and **Config Auto-Recovery**.

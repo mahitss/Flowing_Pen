@@ -4,12 +4,12 @@
 
 Built with **Tauri v2 (Rust)**, **React**, **TypeScript**, and **Tailwind CSS v4** — zero cloud lock-in, zero plaintext secrets, and zero audio written to disk.
 
-## Download v3.1.0
+## Download v3.2.0
 
-Grab the latest Windows installer from the [v3.1.0 GitHub Release](https://github.com/mahitss/Flowing_Pen/releases/tag/v3.1.0):
+Grab the latest Windows installer from the [v3.2.0 GitHub Release](https://github.com/mahitss/Flowing_Pen/releases/tag/v3.2.0):
 
-- **NSIS Setup (Recommended):** [`Flowing.Pen_3.1.0_x64-setup.exe`](https://github.com/mahitss/Flowing_Pen/releases/download/v3.1.0/Flowing.Pen_3.1.0_x64-setup.exe)
-- **MSI Installer:** [`Flowing.Pen_3.1.0_x64_en-US.msi`](https://github.com/mahitss/Flowing_Pen/releases/download/v3.1.0/Flowing.Pen_3.1.0_x64_en-US.msi)
+- **NSIS Setup (Recommended):** [`Flowing.Pen_3.2.0_x64-setup.exe`](https://github.com/mahitss/Flowing_Pen/releases/download/v3.2.0/Flowing.Pen_3.2.0_x64-setup.exe)
+- **MSI Installer:** [`Flowing.Pen_3.2.0_x64_en-US.msi`](https://github.com/mahitss/Flowing_Pen/releases/download/v3.2.0/Flowing.Pen_3.2.0_x64_en-US.msi)
 
 > **winget (PR Open):** Package submission [`microsoft/winget-pkgs#516000`](https://github.com/microsoft/winget-pkgs/pull/516000) (`MahitSaxena.FlowingPen` `v1.5.0`) is under review; manifests live in [`packaging/winget/`](packaging/winget/).
 
@@ -22,7 +22,7 @@ On first launch, the built-in **3-Step Onboarding Wizard** guides you through AP
 3. **Selection-Aware Edit Mode:** Highlight a messy line in VS Code or Notepad, press `Ctrl+Shift+E`, say *"make this concise and polite"*, and watch it rewrite in place while keeping your clipboard intact.
 4. **Latency & Safety Check:** Open Settings → **General** to show the RAM-only **Last Dictation** card (STT/LLM/Total ms, route badge, Diff Guard, paste mode).
 
-## Features (through v3.1.0)
+## Features (through v3.2.0)
 
 ### Hardened Always-Ready Windows Daemon
 - **Pause / Resume Hotkeys:** One-click tray menu & Settings → **General** toggle pauses global shortcuts cleanly without losing your bindings (ideal for games or IDE shortcut collisions).
@@ -99,7 +99,7 @@ npx tauri build
 
 Release artifacts are written to:
 - `src-tauri\target\release\flowing-pen.exe`
-- `src-tauri\target\release\bundle\msi\Flowing Pen_3.1.0_x64_en-US.msi`
-- `src-tauri\target\release\bundle\nsis\Flowing Pen_3.1.0_x64-setup.exe`
+- `src-tauri\target\release\bundle\msi\Flowing Pen_3.2.0_x64_en-US.msi`
+- `src-tauri\target\release\bundle\nsis\Flowing Pen_3.2.0_x64-setup.exe`
 
 See [docs/architecture.md](docs/architecture.md) for backend module responsibilities and IPC commands, and [CHANGELOG.md](CHANGELOG.md) for full release history.

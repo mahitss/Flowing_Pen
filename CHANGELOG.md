@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.1.0
+
+Reliability & ergonomics release (M085.1): **Ignored Apps**, **`DockPill` Microphone Quick-Switch**, and **Config Auto-Recovery**.
+
+### What's New
+- **Ignored Apps (`ignored_apps`):** Suppresses dictation and edit-mode hotkeys inside matching `.exe` basenames or window-title substrings even in windowed/borderless mode (without blocking active recording stop), with a compact pill/tag editor in **Settings → General**.
+- **`DockPill` Microphone Quick-Switch:** Added a **Microphone** submenu in the `DockPill` native right-click menu listing `System Default` and enumerated input devices with an active checkmark (`apply_dock_mic_selection`, persists `input_device_name` and emits `config-updated`).
+- **Config Auto-Recovery:** Startup loading now runs `load_config_with_backup_fallback`, scanning `config.bak.1..3.json` automatically if `config.json` fails to parse (logging a clear warning on recovery before ever falling back to defaults).
+
+### Verification
+- 89/89 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.0.0
 
 Major Scratchpad & desktop polish release spanning M080.1–M083.1: **Live 4-Bar Reactive Waveform**, **RAM-Only Dictation Scratchpad & Capture Mode**, **8-Way Global Hotkeys & `DockPill` Scratchpad Menu**, and **Auto-Scratchpad Apps with Backup/Diagnostics Status**.

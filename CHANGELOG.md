@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.7.0
+
+Safety & diagnostics release (M097.1): **Clear Unpinned History (with Undo)**, **Mic Signal Diagnostics**, and **History Search Empty State**.
+
+### What's New
+- **Clear Unpinned History with RAM-Only Undo (`clear_unpinned_history` / `undo_clear_history`):** Clears transient entries while preserving every pinned dictation, backed by a RAM-only snapshot with one-click **Undo Clear** recovery.
+- **Mic Signal Diagnostics (`classify_mic_peak`):** Actionable inline hints on **Test Mic** (`No signal — check mute/device`, `Signal low`, `Good level`, `Clipping — lower gain`).
+- **History Search Empty State:** Crisp `No dictations match "<query>"` empty state with a one-click **Reset Filters** button.
+
+### Verification
+- 96/96 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.6.0
 
 Daily-driver polish release (M095.1): **`DockPill` Re-Paste Last Dictation**, **Settings Live Audio Input Level Meter**, and **Export History to Markdown**.

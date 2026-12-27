@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.9.0
+
+Ergonomics & reliability release (M101.1): **Config Backup Metadata Readout**, **Copy All Pinned**, and **Expandable History Previews**.
+
+### What's New
+- **Config Backup Metadata Readout (`get_config_backups_info`):** Pure `list_config_backups_meta` inspecting `config.bak.1..3.json` and displaying filenames, sizes, modified timestamp tooltips, and **Refresh** inside **Settings → Backup**.
+- **Copy All Pinned (`format_pinned_plain_text`):** Compact **Copy Pinned** (`Copied ✓`) button placed beside **Pinned only** in **Recent Dictations** joining pinned entries with blank lines.
+- **Expandable History Previews:** Clamped previews for dictations longer than 180 characters with inline **Show more / Show less** toggles (stored text remains untruncated).
+
+### Verification
+- 99/99 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.8.0
 
 Everyday clarity & diagnostics release (M099.1): **Pinned-Only History Filter**, **Paused-Hotkeys Banner**, and **Copy Diagnostics Summary**.

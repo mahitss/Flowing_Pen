@@ -254,6 +254,20 @@ pub fn compute_amplitude_stats(samples: &[f32]) -> (f32, f32) {
     (peak, rms)
 }
 
+/// Classifies a normalized peak microphone level (`0.0..=1.0`) into an actionable
+/// signal hint: `"silent"`, `"quiet"`, `"good"`, or `"clipping"`.
+pub fn classify_mic_peak(peak: f32) -> &'static str {
+    if !peak.is_finite() || peak < 0.01 {
+        "silent"
+    } else if peak < 0.08 {
+        "quiet"
+    } else if peak < 0.90 {
+        "good"
+    } else {
+        "clipping"
+    }
+}
+
 /// Normalizes a raw RMS amplitude into a UI-friendly `0.0..=1.0` meter value.
 pub fn normalize_rms_level(rms: f32) -> f32 {
     if !rms.is_finite() || rms <= 0.0 {
@@ -875,5 +889,20 @@ mod tests {
         tracker.reset();
         assert!(!tracker.speech_detected());
         assert!(!tracker.observe(0.001, 5000));
+    }
+
+    #[test]
+    fn classify_mic_peak_thresholds() {
+        assert_eq!(classify_mic_peak(f32::NAN), "silent");
+        assert_eq!(classify_mic_peak(-0.1), "silent");
+        assert_eq!(classify_mic_peak(0.0), "silent");
+        assert_eq!(classify_mic_peak(0.009), "silent");
+        assert_eq!(classify_mic_peak(0.01), "quiet");
+        assert_eq!(classify_mic_peak(0.079), "quiet");
+        assert_eq!(classify_mic_peak(0.08), "good");
+        assert_eq!(classify_mic_peak(0.5), "good");
+        assert_eq!(classify_mic_peak(0.899), "good");
+        assert_eq!(classify_mic_peak(0.90), "clipping");
+        assert_eq!(classify_mic_peak(1.0), "clipping");
     }
 }

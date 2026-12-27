@@ -9,6 +9,7 @@ import {
   checkForUpdates,
   clearRecentDictations,
   clearScratchpad,
+  clearUnpinnedHistory,
   copyAndClearScratchpad,
   copyHistoryExport,
   copyPinnedDictations,
@@ -74,6 +75,7 @@ import {
   togglePinRecentDictation,
   transcribeAudioBytes,
   transcribeAudioFile,
+  undoClearHistory,
   validateEndpointUrl,
   type ApiKeySlot,
   type AppConfig,
@@ -380,6 +382,7 @@ export function SettingsForm({
   const [snippetImportErr, setSnippetImportErr] = useState<string | null>(null);
   const [copiedSnippetKey, setCopiedSnippetKey] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [canUndoClearHistory, setCanUndoClearHistory] = useState(false);
   const [micTestBusy, setMicTestBusy] = useState(false);
   const [micTestResult, setMicTestResult] = useState<MicLevelTestResult | null>(null);
   const [micTestError, setMicTestError] = useState<string | null>(null);
@@ -2316,33 +2319,52 @@ export function SettingsForm({
               >
                 {micTestBusy ? "Testing…" : "Test Mic"}
               </button>
-              {micTestResult && (
-                <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-zinc-800">
-                    <div
-                      className={`h-full transition-all ${
-                        micTestResult.rms >= 0.015 || micTestResult.peak >= 0.08
-                          ? "bg-emerald-400"
-                          : "bg-amber-400"
-                      }`}
-                      style={{
-                        width: `${Math.min(100, Math.round(micTestResult.peak * 100))}%`,
-                      }}
-                    />
+              {micTestResult && (() => {
+                const peak = Number.isFinite(micTestResult.peak) ? micTestResult.peak : 0;
+                const levelClass =
+                  peak < 0.01
+                    ? "silent"
+                    : peak < 0.08
+                      ? "quiet"
+                      : peak < 0.9
+                        ? "good"
+                        : "clipping";
+                const hint =
+                  levelClass === "silent"
+                    ? "No signal — check mute/device"
+                    : levelClass === "quiet"
+                      ? "Signal low"
+                      : levelClass === "good"
+                        ? "Good level"
+                        : "Clipping — lower gain";
+                const barColor =
+                  levelClass === "good"
+                    ? "bg-emerald-400"
+                    : levelClass === "quiet"
+                      ? "bg-amber-400"
+                      : "bg-rose-400";
+                const textColor =
+                  levelClass === "good"
+                    ? "text-emerald-300"
+                    : levelClass === "quiet"
+                      ? "text-amber-300"
+                      : "text-rose-300";
+                return (
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-zinc-800">
+                      <div
+                        className={`h-full transition-all ${barColor}`}
+                        style={{
+                          width: `${Math.min(100, Math.round(Math.max(0, peak) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                    <span className={`shrink-0 font-mono text-[10px] ${textColor}`}>
+                      {hint} ({(Math.max(0, peak) * 100).toFixed(0)}%)
+                    </span>
                   </div>
-                  <span
-                    className={`shrink-0 font-mono text-[10px] ${
-                      micTestResult.rms >= 0.015 || micTestResult.peak >= 0.08
-                        ? "text-emerald-300"
-                        : "text-amber-300"
-                    }`}
-                  >
-                    {micTestResult.rms >= 0.015 || micTestResult.peak >= 0.08
-                      ? `OK ${(micTestResult.peak * 100).toFixed(0)}%`
-                      : "Quiet"}
-                  </span>
-                </div>
-              )}
+                );
+              })()}
               {micTestError && (
                 <span className="truncate text-[10px] text-rose-300">
                   {micTestError}
@@ -4498,25 +4520,47 @@ export function SettingsForm({
               </button>
               <button
                 type="button"
-                disabled={!tauriAvailable || recentDictations.length === 0}
+                disabled={
+                  !tauriAvailable || !recentDictations.some((e) => !e.pinned)
+                }
                 onClick={() => {
-                  void clearRecentDictations(false)
-                    .then(() => getRecentDictations())
+                  void clearUnpinnedHistory()
                     .then((remaining) => {
                       setRecentDictations(remaining);
                       setConfirmClearAll(false);
+                      setCanUndoClearHistory(true);
                       setRecentStatus(
                         remaining.length > 0
                           ? `Cleared unpinned history (${remaining.length} pinned kept).`
-                          : "Cleared RAM history.",
+                          : "Cleared unpinned history.",
                       );
                     })
                     .catch(() => {});
                 }}
                 className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
               >
-                Clear
+                Clear Unpinned
               </button>
+              {canUndoClearHistory && (
+                <button
+                  type="button"
+                  disabled={!tauriAvailable}
+                  onClick={() => {
+                    void undoClearHistory()
+                      .then((restored) => {
+                        setRecentDictations(restored);
+                        setCanUndoClearHistory(false);
+                        setRecentStatus(
+                          `Restored ${restored.length} dictation(s).`,
+                        );
+                      })
+                      .catch(() => setCanUndoClearHistory(false));
+                  }}
+                  className="rounded border border-amber-700/60 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-950/40 disabled:opacity-45"
+                >
+                  Undo Clear
+                </button>
+              )}
               <button
                 type="button"
                 disabled={!tauriAvailable || recentDictations.length === 0}
@@ -4530,6 +4574,7 @@ export function SettingsForm({
                   void clearRecentDictations(true)
                     .then(() => {
                       setRecentDictations([]);
+                      setCanUndoClearHistory(false);
                       setRecentStatus("Cleared all history including pinned items.");
                     })
                     .catch(() => {});
@@ -4605,6 +4650,20 @@ export function SettingsForm({
                 )}
 
                 {recentDictations.length > 0 ? (
+                  filtered.length === 0 && q ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800/80 bg-zinc-900/40 px-3 py-2 text-[11px]">
+                      <span className="text-zinc-400">
+                        No dictations match &ldquo;{recentSearch.trim()}&rdquo;
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setRecentSearch("")}
+                        className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:bg-zinc-800"
+                      >
+                        Reset Filters
+                      </button>
+                    </div>
+                  ) : (
                   <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
                     {filtered.map((entry) => (
                   <li
@@ -4678,6 +4737,7 @@ export function SettingsForm({
                   </li>
                 ))}
             </ul>
+                  )
           ) : (
             <p className="text-[11px] text-zinc-500">
               No dictations recorded yet in this session.

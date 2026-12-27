@@ -445,6 +445,14 @@ export async function clearRecentDictations(force = false): Promise<void> {
   return invoke<void>("clear_recent_dictations", { force });
 }
 
+export async function clearUnpinnedHistory(): Promise<RecentDictation[]> {
+  return invoke<RecentDictation[]>("clear_unpinned_history");
+}
+
+export async function undoClearHistory(): Promise<RecentDictation[]> {
+  return invoke<RecentDictation[]>("undo_clear_history");
+}
+
 export async function repasteLastDictation(): Promise<void> {
   return invoke<void>("repaste_last_dictation");
 }

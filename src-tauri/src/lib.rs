@@ -441,6 +441,7 @@ pub struct AppState {
     pub last_audio_wav: Mutex<Option<Vec<u8>>>,
     pub scratchpad: Mutex<String>,
     pub last_cleared_scratchpad: Mutex<Option<String>>,
+    pub last_cleared_history: Mutex<Option<Vec<RecentDictation>>>,
     pub last_paste_context: Mutex<Option<(char, Instant)>>,
     pub last_clipboard_before_paste: Mutex<Option<String>>,
     pub stats: Mutex<stats::DictationStats>,
@@ -473,6 +474,7 @@ impl AppState {
             last_audio_wav: Mutex::new(None),
             scratchpad: Mutex::new(String::new()),
             last_cleared_scratchpad: Mutex::new(None),
+            last_cleared_history: Mutex::new(None),
             last_paste_context: Mutex::new(None),
             last_clipboard_before_paste: Mutex::new(None),
             stats: Mutex::new(stats::load_stats()),
@@ -1292,6 +1294,73 @@ async fn retranscribe_last_audio(app: AppHandle) -> Result<String, String> {
         expanded.chars().count()
     ));
     Ok(expanded)
+}
+
+pub fn snapshot_and_clear_unpinned(
+    entries: &mut VecDeque<RecentDictation>,
+    snapshot: &mut Option<Vec<RecentDictation>>,
+) -> bool {
+    if !entries.iter().any(|e| !e.pinned) {
+        return false;
+    }
+    *snapshot = Some(entries.iter().cloned().collect());
+    entries.retain(|e| e.pinned);
+    true
+}
+
+pub fn restore_history_snapshot(
+    entries: &mut VecDeque<RecentDictation>,
+    snapshot: &mut Option<Vec<RecentDictation>>,
+) -> bool {
+    let Some(saved) = snapshot.take() else {
+        return false;
+    };
+    *entries = saved.into_iter().collect();
+    true
+}
+
+#[tauri::command]
+fn clear_unpinned_history(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<RecentDictation>, String> {
+    let remaining: Vec<RecentDictation> = {
+        let mut entries = state
+            .recent_dictations
+            .lock()
+            .map_err(|_| "Recent dictations lock poisoned".to_string())?;
+        let mut snap = state
+            .last_cleared_history
+            .lock()
+            .map_err(|_| "History snapshot lock poisoned".to_string())?;
+        snapshot_and_clear_unpinned(&mut entries, &mut snap);
+        entries.iter().cloned().collect()
+    };
+    let _ = app.emit(HISTORY_UPDATED_EVENT, ());
+    Ok(remaining)
+}
+
+#[tauri::command]
+fn undo_clear_history(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<RecentDictation>, String> {
+    let restored: Vec<RecentDictation> = {
+        let mut entries = state
+            .recent_dictations
+            .lock()
+            .map_err(|_| "Recent dictations lock poisoned".to_string())?;
+        let mut snap = state
+            .last_cleared_history
+            .lock()
+            .map_err(|_| "History snapshot lock poisoned".to_string())?;
+        if !restore_history_snapshot(&mut entries, &mut snap) {
+            return Err("No cleared history snapshot available to restore.".to_string());
+        }
+        entries.iter().cloned().collect()
+    };
+    let _ = app.emit(HISTORY_UPDATED_EVENT, ());
+    Ok(restored)
 }
 
 #[tauri::command]
@@ -4448,6 +4517,8 @@ pub fn run() {
             copy_history_item,
             get_recent_dictations,
             clear_recent_dictations,
+            clear_unpinned_history,
+            undo_clear_history,
             toggle_pin_recent_dictation,
             copy_pinned_dictations,
             copy_history_export,
@@ -4965,6 +5036,42 @@ mod tests {
         assert!(txt.contains("[PINNED] [code_terminal | local]\nShipped v2.6.0"));
         assert!(txt.contains("[chat | groq]\nHello team"));
         assert!(!txt.contains("## "));
+    }
+
+    #[test]
+    fn clear_unpinned_history_retains_pinned_and_restores_snapshot() {
+        let mut entries = VecDeque::new();
+        entries.push_back(RecentDictation {
+            id: 1,
+            text: "keep me".to_string(),
+            engine: "Local Whisper".to_string(),
+            smart_mode: "General".to_string(),
+            timestamp_ms: 10,
+            pinned: true,
+        });
+        entries.push_back(RecentDictation {
+            id: 2,
+            text: "clear me".to_string(),
+            engine: "Local Whisper".to_string(),
+            smart_mode: "General".to_string(),
+            timestamp_ms: 20,
+            pinned: false,
+        });
+        let mut snap = None;
+
+        assert!(snapshot_and_clear_unpinned(&mut entries, &mut snap));
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, 1);
+        assert!(snap.is_some());
+
+        // No-op clear when only pinned items remain must preserve existing snapshot.
+        assert!(!snapshot_and_clear_unpinned(&mut entries, &mut snap));
+        assert!(snap.is_some());
+
+        assert!(restore_history_snapshot(&mut entries, &mut snap));
+        assert_eq!(entries.len(), 2);
+        assert!(snap.is_none());
+        assert!(!restore_history_snapshot(&mut entries, &mut snap));
     }
 
     #[test]

@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.17.0
+
+Custom rule safety & speed release (M117.1): **Inline `Save now`** and **RAM-Only `Undo` After Removing a Rule**.
+
+### What's New
+- **Inline `Save now` on Unsaved-Changes Banner:** Compact **`Save now`** (`Saving…` while in flight) button inside the amber warning under **Test Rule Pipeline**, saving only `enable_voice_commands` and `custom_voice_commands` via `updateConfig` and refreshing the live preview immediately without touching unrelated draft fields.
+- **RAM-Only `Undo` for Removed Rules:** Single-row **Remove** captures `{ rule, index }` in `lastRemovedCmd` and surfaces a slim `Removed "<phrase>".` bar with **`Undo`** (clamped index, case-insensitive duplicate guard; cleared on **Clear All**, **Import JSON**, or `Save now`).
+- **Save-In-Flight Guards:** Disables **Remove**, **Undo**, **Clear All**, and **Save now** while `savingVoiceCmds` is true.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.16.0
 
 Custom rule ergonomics release (M115.1): **Unsaved Rule Warning**, **`Clone` Shortcut**, and **Per-Row `Copy` Action**.

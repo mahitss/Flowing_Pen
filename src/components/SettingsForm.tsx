@@ -364,6 +364,8 @@ export function SettingsForm({
   const [cmdImportRaw, setCmdImportRaw] = useState("");
   const [polishPreviewInput, setPolishPreviewInput] = useState("");
   const [polishPreviewOutput, setPolishPreviewOutput] = useState("");
+  const cmdFilterInputRef = useRef<HTMLInputElement | null>(null);
+  const polishPreviewInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!tauriAvailable || !polishPreviewInput) {
@@ -3103,6 +3105,7 @@ export function SettingsForm({
                       {allCmds.length > 0 && (
                         <div className="flex items-center gap-1">
                           <input
+                            ref={cmdFilterInputRef}
                             type="text"
                             value={cmdFilter}
                             onChange={(e) => setCmdFilter(e.target.value)}
@@ -3117,7 +3120,10 @@ export function SettingsForm({
                             <button
                               type="button"
                               aria-label="Clear rules filter"
-                              onClick={() => setCmdFilter("")}
+                              onClick={() => {
+                                setCmdFilter("");
+                                cmdFilterInputRef.current?.focus();
+                              }}
                               className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:text-zinc-100"
                             >
                               ×
@@ -3467,6 +3473,7 @@ export function SettingsForm({
                 </label>
                 <div className="flex gap-1.5">
                   <input
+                    ref={polishPreviewInputRef}
                     id="polish-preview-input"
                     type="text"
                     value={polishPreviewInput}
@@ -3476,39 +3483,67 @@ export function SettingsForm({
                   />
                   <button
                     type="button"
+                    onClick={() => {
+                      const firstPhrase = (draft.custom_voice_commands ?? [])[0]?.phrase?.trim();
+                      const sample = firstPhrase
+                        ? `hello new line open paren quick test close paren ${firstPhrase}`
+                        : "hello new line open paren quick test close paren";
+                      setCopiedPreview(false);
+                      setPolishPreviewInput(sample);
+                    }}
+                    className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-sky-300 hover:bg-zinc-800"
+                  >
+                    Try sample
+                  </button>
+                  <button
+                    type="button"
                     disabled={!polishPreviewInput}
                     onClick={() => {
                       setPolishPreviewInput("");
                       setPolishPreviewOutput("");
                       setCopiedPreview(false);
+                      polishPreviewInputRef.current?.focus();
                     }}
                     className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
                   >
                     Clear
                   </button>
                 </div>
-                {polishPreviewInput && (
-                  <div className="flex items-start gap-1.5">
-                    <pre className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950/80 px-2 py-1 font-mono text-[10px] text-emerald-300">
-                      {polishPreviewOutput || "…"}
-                    </pre>
-                    <button
-                      type="button"
-                      disabled={!tauriAvailable || !polishPreviewOutput}
-                      onClick={() => {
-                        void copyTextToClipboard(polishPreviewOutput)
-                          .then(() => {
-                            setCopiedPreview(true);
-                            window.setTimeout(() => setCopiedPreview(false), 1600);
-                          })
-                          .catch(() => {});
-                      }}
-                      className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
-                    >
-                      {copiedPreview ? "Copied ✓" : "Copy"}
-                    </button>
-                  </div>
-                )}
+                {polishPreviewInput && (() => {
+                  const trimmedOut = polishPreviewOutput.trim();
+                  const wordCount = trimmedOut ? trimmedOut.split(/\s+/).length : 0;
+                  const charCount = polishPreviewOutput.length;
+                  return (
+                    <div className="space-y-1">
+                      <div className="flex items-start gap-1.5">
+                        <pre className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950/80 px-2 py-1 font-mono text-[10px] text-emerald-300">
+                          {polishPreviewOutput || "…"}
+                        </pre>
+                        <button
+                          type="button"
+                          disabled={!tauriAvailable || !polishPreviewOutput}
+                          onClick={() => {
+                            void copyTextToClipboard(polishPreviewOutput)
+                              .then(() => {
+                                setCopiedPreview(true);
+                                window.setTimeout(() => setCopiedPreview(false), 1600);
+                              })
+                              .catch(() => {});
+                          }}
+                          className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                        >
+                          {copiedPreview ? "Copied ✓" : "Copy"}
+                        </button>
+                      </div>
+                      {polishPreviewOutput && (
+                        <p className="font-mono text-[10px] text-zinc-500">
+                          {wordCount} {wordCount === 1 ? "word" : "words"} · {charCount}{" "}
+                          {charCount === 1 ? "char" : "chars"}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 

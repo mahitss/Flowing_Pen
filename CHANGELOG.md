@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.6.0
+
+Daily-driver polish release (M095.1): **`DockPill` Re-Paste Last Dictation**, **Settings Live Audio Input Level Meter**, and **Export History to Markdown**.
+
+### What's New
+- **`DockPill` Re-Paste Last Dictation (`dock-repaste-last`):** Added **Re-Paste Last Dictation** to the native right-click menu reusing `repaste_last_dictation` without mutating history or session stats.
+- **Settings Live Audio Input Level Meter:** Compact horizontal input-level meter bar beside `#input-device` reusing the existing 65ms `audio-level` stream.
+- **Export History to Markdown (`export_history_markdown`):** Saves timestamped `history-YYYYMMDD-HHMMSS.md` directly to the config folder (with **Open Folder** link alongside the existing **Copy MD** clipboard button).
+
+### Verification
+- 94/94 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.5.0
 
 Ergonomics & text polish release (M093.1): **Auto-Capitalize First Letter**, **Copy Config Path**, and **Escape-to-Clear History Search**.

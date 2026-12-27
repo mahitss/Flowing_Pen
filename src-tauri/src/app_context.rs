@@ -1,3 +1,5 @@
+use crate::config::VoiceCommandRule;
+
 /// High-level application category used to inject concise formatting hints
 /// into the LLM cleanup prompt during dictation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,6 +295,95 @@ pub fn apply_voice_commands(text: &str, enabled: bool) -> String {
             if trims_after {
                 while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
                     i += 1;
+                }
+            }
+        } else if let Some(ch) = text[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn match_phrase_ci(slice: &str, phrase: &str) -> Option<usize> {
+    let mut s_chars = slice.char_indices();
+    for pc in phrase.chars() {
+        let (_, sc) = s_chars.next()?;
+        if !sc.to_lowercase().eq(pc.to_lowercase()) {
+            return None;
+        }
+    }
+    Some(s_chars.next().map_or(slice.len(), |(idx, _)| idx))
+}
+
+/// Applies user-defined spoken phrase replacements (case-insensitive, word-bounded,
+/// longest-phrase-first, skipping blank phrases) when `enabled` is true.
+pub fn apply_custom_voice_commands(
+    text: &str,
+    rules: &[VoiceCommandRule],
+    enabled: bool,
+) -> String {
+    if !enabled || text.is_empty() || rules.is_empty() {
+        return text.to_string();
+    }
+    let mut active: Vec<(&str, &str)> = rules
+        .iter()
+        .map(|r| (r.phrase.trim(), r.replacement.as_str()))
+        .filter(|(phrase, _)| !phrase.is_empty())
+        .collect();
+    if active.is_empty() {
+        return text.to_string();
+    }
+    active.sort_by(|a, b| b.0.chars().count().cmp(&a.0.chars().count()));
+
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < text.len() {
+        let prev_ok = i == 0
+            || text[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric());
+        let mut matched: Option<(usize, &str)> = None;
+        if prev_ok {
+            let slice = &text[i..];
+            for &(phrase, replacement) in &active {
+                if let Some(len) = match_phrase_ci(slice, phrase) {
+                    let end = i + len;
+                    let next_ok = end == text.len()
+                        || text[end..]
+                            .chars()
+                            .next()
+                            .is_none_or(|c| !c.is_alphanumeric());
+                    if next_ok {
+                        matched = Some((len, replacement));
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some((len, replacement)) = matched {
+            let trims_before = matches!(
+                replacement,
+                "\n" | "\n\n" | "." | "!" | "?" | ":" | "," | ";" | ")"
+            );
+            if trims_before {
+                while out.ends_with([' ', '\t']) {
+                    out.pop();
+                }
+            }
+            out.push_str(replacement);
+            i += len;
+            let trims_after = matches!(replacement, "\n" | "\n\n" | "(");
+            if trims_after {
+                while let Some(ch) = text[i..].chars().next() {
+                    if ch == ' ' || ch == '\t' {
+                        i += ch.len_utf8();
+                    } else {
+                        break;
+                    }
                 }
             }
         } else if let Some(ch) = text[i..].chars().next() {
@@ -1118,6 +1209,51 @@ mod tests {
         assert_eq!(
             apply_voice_commands("we check periodically", true),
             "we check periodically"
+        );
+    }
+
+    #[test]
+    fn apply_custom_voice_commands_replaces_user_rules() {
+        let rules = vec![
+            VoiceCommandRule {
+                phrase: "   ".to_string(),
+                replacement: "IGNORED".to_string(),
+            },
+            VoiceCommandRule {
+                phrase: "new task".to_string(),
+                replacement: "[ ]".to_string(),
+            },
+            VoiceCommandRule {
+                phrase: "new task urgent".to_string(),
+                replacement: "[!]".to_string(),
+            },
+            VoiceCommandRule {
+                phrase: "arrow sign".to_string(),
+                replacement: "=>".to_string(),
+            },
+            VoiceCommandRule {
+                phrase: "ellipses".to_string(),
+                replacement: ".".to_string(),
+            },
+        ];
+        // Disabled leaves text untouched.
+        assert_eq!(
+            apply_custom_voice_commands("New Task Urgent arrow sign ok", &rules, false),
+            "New Task Urgent arrow sign ok"
+        );
+        // Longest-phrase-first, case-insensitive, skips blank rules.
+        assert_eq!(
+            apply_custom_voice_commands(
+                "New Task Urgent fix bug new task write docs arrow sign done ellipses",
+                &rules,
+                true
+            ),
+            "[!] fix bug [ ] write docs => done."
+        );
+        // Word boundaries prevent partial word replacements.
+        assert_eq!(
+            apply_custom_voice_commands("renew tasking", &rules, true),
+            "renew tasking"
         );
     }
 }

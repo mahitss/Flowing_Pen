@@ -3624,8 +3624,13 @@ async fn stop_and_process_internal(
                 &capped,
                 cfg.enable_voice_commands && apply_prose_polish,
             );
-            app_context::apply_trailing_period(
+            let custom_commanded = app_context::apply_custom_voice_commands(
                 &commanded,
+                &cfg.custom_voice_commands,
+                cfg.enable_voice_commands && apply_prose_polish,
+            );
+            app_context::apply_trailing_period(
+                &custom_commanded,
                 cfg.ensure_trailing_period && apply_prose_polish,
             )
         };

@@ -281,6 +281,7 @@ export function SettingsForm({
     ensure_trailing_period: config.ensure_trailing_period ?? false,
     auto_capitalize_first: config.auto_capitalize_first ?? false,
     enable_voice_commands: config.enable_voice_commands ?? false,
+    custom_voice_commands: (config.custom_voice_commands ?? []).map((r) => ({ ...r })),
     custom_filler_words: config.custom_filler_words ?? [],
     smart_app_list: config.smart_app_list ?? [...DEFAULT_SMART_APP_LIST],
     preserve_raw_apps: config.preserve_raw_apps ?? [],
@@ -343,6 +344,8 @@ export function SettingsForm({
   const wavFileInputRef = useRef<HTMLInputElement | null>(null);
   const [replaceFrom, setReplaceFrom] = useState("");
   const [replaceTo, setReplaceTo] = useState("");
+  const [cmdPhrase, setCmdPhrase] = useState("");
+  const [cmdReplacement, setCmdReplacement] = useState("");
   const [hotkeysPaused, setHotkeysPausedState] = useState(false);
   const [readinessDismissed, setReadinessDismissed] = useState(false);
   const [dockResetDone, setDockResetDone] = useState(false);
@@ -1116,7 +1119,10 @@ export function SettingsForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-800/90 bg-zinc-950/90 px-2.5 py-2 backdrop-blur">
+      <div
+        id="settings-jump-header"
+        className="sticky top-0 z-10 flex scroll-mt-4 flex-wrap items-center gap-1.5 rounded-xl border border-zinc-800/90 bg-zinc-950/90 px-2.5 py-2 backdrop-blur"
+      >
         <span className="mr-1 text-[10px] font-medium text-zinc-500">Jump:</span>
         {(
           [
@@ -2971,6 +2977,141 @@ export function SettingsForm({
               />
             </div>
 
+            <div className="space-y-1.5 pl-2">
+              <p className="text-[10px] font-medium text-zinc-400">
+                Custom Spoken Phrase Replacements{" "}
+                <span className="font-normal text-zinc-500">(optional, longest phrase first)</span>
+              </p>
+              {!draft.enable_voice_commands && (
+                <p className="text-[10px] text-zinc-500">
+                  Enable Spoken Formatting Commands above to apply custom phrase replacements.
+                </p>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                <input
+                  type="text"
+                  value={cmdPhrase}
+                  disabled={!draft.enable_voice_commands}
+                  onChange={(e) => setCmdPhrase(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const phrase = cmdPhrase.trim();
+                      if (!phrase) return;
+                      setDraft((prev) => {
+                        const existing = (prev.custom_voice_commands ?? []).filter(
+                          (r) => r.phrase.trim().toLowerCase() !== phrase.toLowerCase(),
+                        );
+                        return {
+                          ...prev,
+                          custom_voice_commands: [
+                            ...existing,
+                            { phrase, replacement: cmdReplacement },
+                          ],
+                        };
+                      });
+                      setCmdPhrase("");
+                      setCmdReplacement("");
+                    }
+                  }}
+                  placeholder="Spoken phrase (e.g. arrow sign)"
+                  aria-label="Custom spoken phrase"
+                  className="min-w-[140px] flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
+                />
+                <input
+                  type="text"
+                  value={cmdReplacement}
+                  disabled={!draft.enable_voice_commands}
+                  onChange={(e) => setCmdReplacement(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const phrase = cmdPhrase.trim();
+                      if (!phrase) return;
+                      setDraft((prev) => {
+                        const existing = (prev.custom_voice_commands ?? []).filter(
+                          (r) => r.phrase.trim().toLowerCase() !== phrase.toLowerCase(),
+                        );
+                        return {
+                          ...prev,
+                          custom_voice_commands: [
+                            ...existing,
+                            { phrase, replacement: cmdReplacement },
+                          ],
+                        };
+                      });
+                      setCmdPhrase("");
+                      setCmdReplacement("");
+                    }
+                  }}
+                  placeholder="Replacement (e.g. =>)"
+                  aria-label="Custom spoken replacement"
+                  className="min-w-[120px] flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
+                />
+                <button
+                  type="button"
+                  disabled={!draft.enable_voice_commands || !cmdPhrase.trim()}
+                  onClick={() => {
+                    const phrase = cmdPhrase.trim();
+                    if (!phrase) return;
+                    setDraft((prev) => {
+                      const existing = (prev.custom_voice_commands ?? []).filter(
+                        (r) => r.phrase.trim().toLowerCase() !== phrase.toLowerCase(),
+                      );
+                      return {
+                        ...prev,
+                        custom_voice_commands: [
+                          ...existing,
+                          { phrase, replacement: cmdReplacement },
+                        ],
+                      };
+                    });
+                    setCmdPhrase("");
+                    setCmdReplacement("");
+                  }}
+                  className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  Add
+                </button>
+              </div>
+              {(draft.custom_voice_commands ?? []).length > 0 && (
+                <ul className="space-y-1 pt-0.5">
+                  {(draft.custom_voice_commands ?? []).map((rule, idx) => (
+                    <li
+                      key={`${rule.phrase}-${idx}`}
+                      className={`flex items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-950/70 px-2 py-1 text-[11px] ${
+                        draft.enable_voice_commands ? "text-zinc-200" : "text-zinc-500"
+                      }`}
+                    >
+                      <span className="min-w-0 truncate">
+                        <span className="font-medium">&ldquo;{rule.phrase}&rdquo;</span>
+                        <span className="mx-1.5 text-zinc-500">→</span>
+                        {rule.replacement ? (
+                          <span className="font-mono">{rule.replacement}</span>
+                        ) : (
+                          <span className="italic text-zinc-500">(empty)</span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            custom_voice_commands: (prev.custom_voice_commands ?? []).filter(
+                              (_, i) => i !== idx,
+                            ),
+                          }))
+                        }
+                        className="shrink-0 text-[10px] text-zinc-400 hover:text-rose-300"
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
             <div className="space-y-1 border-t border-zinc-800/70 pt-2">
               <label
                 htmlFor="custom-fillers"
@@ -4732,6 +4873,7 @@ export function SettingsForm({
 
           {(() => {
             const q = recentSearch.trim().toLowerCase();
+            const pinnedCount = recentDictations.filter((entry) => entry.pinned).length;
             const hasFilter = Boolean(q) || pinnedOnly;
             const filtered = recentDictations.filter((entry) => {
               if (pinnedOnly && !entry.pinned) return false;
@@ -4778,13 +4920,13 @@ export function SettingsForm({
                         : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
                     }`}
                   >
-                    Pinned only
+                    {pinnedCount > 0 ? `Pinned only (${pinnedCount})` : "Pinned only"}
                   </button>
                   <button
                     type="button"
                     disabled={
                       !tauriAvailable ||
-                      !recentDictations.some((entry) => entry.pinned)
+                      pinnedCount === 0
                     }
                     onClick={() => {
                       void copyPinnedDictations()
@@ -5710,7 +5852,18 @@ export function SettingsForm({
         </p>
       )}
 
-      <div className="flex items-center justify-end gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() =>
+            document
+              .getElementById("settings-jump-header")
+              ?.scrollIntoView({ behavior: "smooth", block: "start" })
+          }
+          className="text-[11px] text-zinc-500 transition hover:text-zinc-200"
+        >
+          ↑ Back to top
+        </button>
         <button
           type="submit"
           disabled={!tauriAvailable || savingConfig}

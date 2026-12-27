@@ -41,6 +41,11 @@ export interface ReplacementRule {
   to: string;
 }
 
+export interface VoiceCommandRule {
+  phrase: string;
+  replacement: string;
+}
+
 export interface VoiceSnippet {
   trigger: string;
   replacement: string;
@@ -214,6 +219,7 @@ export interface AppConfig {
   ensure_trailing_period: boolean;
   auto_capitalize_first: boolean;
   enable_voice_commands: boolean;
+  custom_voice_commands: VoiceCommandRule[];
   custom_filler_words: string[];
   smart_app_list: string[];
   preserve_raw_apps: string[];
@@ -316,6 +322,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   ensure_trailing_period: false,
   auto_capitalize_first: false,
   enable_voice_commands: false,
+  custom_voice_commands: [],
   custom_filler_words: [],
   smart_app_list: [...DEFAULT_SMART_APP_LIST],
   preserve_raw_apps: [],

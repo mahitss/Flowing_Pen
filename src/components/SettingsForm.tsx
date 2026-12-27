@@ -82,6 +82,7 @@ import {
   transcribeAudioBytes,
   transcribeAudioFile,
   undoClearHistory,
+  updateConfig,
   validateEndpointUrl,
   type ApiKeySlot,
   type AppConfig,
@@ -351,6 +352,9 @@ export function SettingsForm({
   const [cmdReplacement, setCmdReplacement] = useState("");
   const [cmdIoStatus, setCmdIoStatus] = useState<string | null>(null);
   const [cmdIoError, setCmdIoError] = useState<string | null>(null);
+  const [cmdDupError, setCmdDupError] = useState<string | null>(null);
+  const [confirmClearCmds, setConfirmClearCmds] = useState(false);
+  const [copiedPreview, setCopiedPreview] = useState(false);
   const [showCmdImport, setShowCmdImport] = useState(false);
   const [cmdImportRaw, setCmdImportRaw] = useState("");
   const [polishPreviewInput, setPolishPreviewInput] = useState("");
@@ -1128,6 +1132,28 @@ export function SettingsForm({
     const info = whisperStatus?.models?.find((m) => m.id === id);
     if (!info) return "";
     return info.installed ? " — ✓ Installed" : " — Not downloaded";
+  };
+
+  const addCustomVoiceCommand = () => {
+    const phrase = cmdPhrase.trim();
+    if (!phrase) return;
+    const isDup = (draft.custom_voice_commands ?? []).some(
+      (r) => r.phrase.trim().toLowerCase() === phrase.toLowerCase(),
+    );
+    if (isDup) {
+      setCmdDupError("Phrase already exists.");
+      return;
+    }
+    setCmdDupError(null);
+    setDraft((prev) => ({
+      ...prev,
+      custom_voice_commands: [
+        ...(prev.custom_voice_commands ?? []),
+        { phrase, replacement: cmdReplacement },
+      ],
+    }));
+    setCmdPhrase("");
+    setCmdReplacement("");
   };
 
   const jumpToSection = (
@@ -3009,7 +3035,10 @@ export function SettingsForm({
 
             <div className="space-y-1.5 pl-2">
               <p className="text-[10px] font-medium text-zinc-400">
-                Custom Spoken Phrase Replacements{" "}
+                Custom Spoken Phrase Replacements
+                {(draft.custom_voice_commands ?? []).length > 0
+                  ? ` (${(draft.custom_voice_commands ?? []).length})`
+                  : ""}{" "}
                 <span className="font-normal text-zinc-500">(optional, longest phrase first)</span>
               </p>
               {!draft.enable_voice_commands && (
@@ -3022,26 +3051,14 @@ export function SettingsForm({
                   type="text"
                   value={cmdPhrase}
                   disabled={!draft.enable_voice_commands}
-                  onChange={(e) => setCmdPhrase(e.target.value)}
+                  onChange={(e) => {
+                    setCmdPhrase(e.target.value);
+                    if (cmdDupError) setCmdDupError(null);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      const phrase = cmdPhrase.trim();
-                      if (!phrase) return;
-                      setDraft((prev) => {
-                        const existing = (prev.custom_voice_commands ?? []).filter(
-                          (r) => r.phrase.trim().toLowerCase() !== phrase.toLowerCase(),
-                        );
-                        return {
-                          ...prev,
-                          custom_voice_commands: [
-                            ...existing,
-                            { phrase, replacement: cmdReplacement },
-                          ],
-                        };
-                      });
-                      setCmdPhrase("");
-                      setCmdReplacement("");
+                      addCustomVoiceCommand();
                     }
                   }}
                   placeholder="Spoken phrase (e.g. arrow sign)"
@@ -3056,22 +3073,7 @@ export function SettingsForm({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      const phrase = cmdPhrase.trim();
-                      if (!phrase) return;
-                      setDraft((prev) => {
-                        const existing = (prev.custom_voice_commands ?? []).filter(
-                          (r) => r.phrase.trim().toLowerCase() !== phrase.toLowerCase(),
-                        );
-                        return {
-                          ...prev,
-                          custom_voice_commands: [
-                            ...existing,
-                            { phrase, replacement: cmdReplacement },
-                          ],
-                        };
-                      });
-                      setCmdPhrase("");
-                      setCmdReplacement("");
+                      addCustomVoiceCommand();
                     }
                   }}
                   placeholder="Replacement (e.g. =>)"
@@ -3081,29 +3083,17 @@ export function SettingsForm({
                 <button
                   type="button"
                   disabled={!draft.enable_voice_commands || !cmdPhrase.trim()}
-                  onClick={() => {
-                    const phrase = cmdPhrase.trim();
-                    if (!phrase) return;
-                    setDraft((prev) => {
-                      const existing = (prev.custom_voice_commands ?? []).filter(
-                        (r) => r.phrase.trim().toLowerCase() !== phrase.toLowerCase(),
-                      );
-                      return {
-                        ...prev,
-                        custom_voice_commands: [
-                          ...existing,
-                          { phrase, replacement: cmdReplacement },
-                        ],
-                      };
-                    });
-                    setCmdPhrase("");
-                    setCmdReplacement("");
-                  }}
+                  onClick={addCustomVoiceCommand}
                   className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
                 >
                   Add
                 </button>
               </div>
+              {cmdDupError && (
+                <p role="alert" className="text-[10px] text-amber-300">
+                  {cmdDupError}
+                </p>
+              )}
               {(draft.custom_voice_commands ?? []).length > 0 && (
                 <ul className="space-y-1 pt-0.5">
                   {(draft.custom_voice_commands ?? []).map((rule, idx) => (
@@ -3171,6 +3161,47 @@ export function SettingsForm({
                   className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
                 >
                   {showCmdImport ? "Close Import" : "Import JSON"}
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    !tauriAvailable ||
+                    (draft.custom_voice_commands ?? []).length === 0
+                  }
+                  onClick={() => {
+                    setCmdIoError(null);
+                    if (!confirmClearCmds) {
+                      setConfirmClearCmds(true);
+                      window.setTimeout(() => setConfirmClearCmds(false), 3000);
+                      return;
+                    }
+                    setConfirmClearCmds(false);
+                    void updateConfig({
+                      ...config,
+                      custom_voice_commands: [],
+                    })
+                      .then(() => {
+                        setDraft((prev) => ({
+                          ...prev,
+                          custom_voice_commands: [],
+                        }));
+                        setCmdDupError(null);
+                        setCmdIoStatus("Cleared all custom rules.");
+                        window.setTimeout(() => setCmdIoStatus(null), 2200);
+                      })
+                      .catch((err) =>
+                        setCmdIoError(
+                          err instanceof Error ? err.message : String(err),
+                        ),
+                      );
+                  }}
+                  className={`rounded border px-2 py-0.5 text-[10px] font-medium disabled:opacity-45 ${
+                    confirmClearCmds
+                      ? "border-rose-500/80 bg-rose-950/70 text-rose-200"
+                      : "border-zinc-700 bg-zinc-900 text-rose-300 hover:bg-rose-950/40"
+                  }`}
+                >
+                  {confirmClearCmds ? "Confirm?" : "Clear All"}
                 </button>
                 {cmdIoStatus && (
                   <span className="text-[10px] text-emerald-400">{cmdIoStatus}</span>
@@ -3246,9 +3277,26 @@ export function SettingsForm({
                   className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
                 />
                 {polishPreviewInput && (
-                  <pre className="whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950/80 px-2 py-1 font-mono text-[10px] text-emerald-300">
-                    {polishPreviewOutput || "…"}
-                  </pre>
+                  <div className="flex items-start gap-1.5">
+                    <pre className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950/80 px-2 py-1 font-mono text-[10px] text-emerald-300">
+                      {polishPreviewOutput || "…"}
+                    </pre>
+                    <button
+                      type="button"
+                      disabled={!tauriAvailable || !polishPreviewOutput}
+                      onClick={() => {
+                        void copyTextToClipboard(polishPreviewOutput)
+                          .then(() => {
+                            setCopiedPreview(true);
+                            window.setTimeout(() => setCopiedPreview(false), 1600);
+                          })
+                          .catch(() => {});
+                      }}
+                      className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                    >
+                      {copiedPreview ? "Copied ✓" : "Copy"}
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

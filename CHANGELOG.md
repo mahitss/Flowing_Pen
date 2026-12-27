@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.10.0
+
+Voice actions & recovery release (M103.1): **Inline Spoken Formatting Commands**, **Backup Slot Restore**, and **History Entry Copy Feedback**.
+
+### What's New
+- **Inline Spoken Formatting Commands (`enable_voice_commands`):** Opt-in conversion for `"new paragraph"`, `"new line"`, `"open paren"`, `"close paren"`, `"period"`, `"question mark"`, `"exclamation mark"`, and `"colon"` with stray-space cleanup (skipped in Edit Mode, Preserve Raw apps, and smart terminal mode).
+- **Backup Slot Restore (`restore_config_backup`):** One-click **Restore** with a 3s inline `Confirm?` guard on each `config.bak.1..3.json` slot in **Settings → Backup** (path-traversal safe via `validate_backup_slot_name`, rotates current config into `config.bak.1.json`).
+- **History Entry Copy Feedback:** Inline `Copied ✓` (`1600ms`) confirmation on each **Recent Dictations** row's **Copy** button.
+
+### Verification
+- 101/101 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.9.0
 
 Ergonomics & reliability release (M101.1): **Config Backup Metadata Readout**, **Copy All Pinned**, and **Expandable History Previews**.

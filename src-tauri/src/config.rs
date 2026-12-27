@@ -240,6 +240,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub auto_capitalize_first: bool,
     #[serde(default)]
+    pub enable_voice_commands: bool,
+    #[serde(default)]
     pub custom_filler_words: Vec<String>,
     #[serde(default = "default_smart_app_list")]
     pub smart_app_list: Vec<String>,
@@ -307,6 +309,7 @@ impl Default for AppConfig {
             remove_filler_words: true,
             ensure_trailing_period: false,
             auto_capitalize_first: false,
+            enable_voice_commands: false,
             custom_filler_words: Vec::new(),
             smart_app_list: default_smart_app_list(),
             preserve_raw_apps: Vec::new(),
@@ -771,6 +774,14 @@ pub fn load_config_with_backup_fallback(config_path: &Path) -> (AppConfig, bool)
     (AppConfig::default(), false)
 }
 
+/// Validates that `name` is strictly one of the 3 rolling backup slot filenames (no path traversal).
+pub fn validate_backup_slot_name(name: &str) -> bool {
+    matches!(
+        name,
+        "config.bak.1.json" | "config.bak.2.json" | "config.bak.3.json"
+    )
+}
+
 /// Reads, strips untrusted secret keys, clamps, and validates `config.bak.1.json`.
 pub fn load_latest_config_backup(config_path: &Path) -> Result<AppConfig, String> {
     let backup = config_backup_path(config_path, 1);
@@ -985,6 +996,7 @@ mod tests {
         assert!(created.remove_filler_words);
         assert!(!created.ensure_trailing_period);
         assert!(!created.auto_capitalize_first);
+        assert!(!created.enable_voice_commands);
         assert!(created.custom_filler_words.is_empty());
         assert_eq!(created.smart_app_list, default_smart_app_list());
         assert!(created.preserve_raw_apps.is_empty());
@@ -1049,6 +1061,7 @@ mod tests {
         updated.remove_filler_words = false;
         updated.ensure_trailing_period = true;
         updated.auto_capitalize_first = true;
+        updated.enable_voice_commands = true;
         updated.custom_filler_words = vec!["like".to_string(), "actually".to_string()];
         updated.preserve_raw_apps = vec!["WindowsTerminal.exe".to_string()];
         updated.scratchpad_apps = vec!["SumatraPDF.exe".to_string(), "YouTube".to_string()];
@@ -1123,6 +1136,7 @@ mod tests {
         assert!(!reloaded.remove_filler_words);
         assert!(reloaded.ensure_trailing_period);
         assert!(reloaded.auto_capitalize_first);
+        assert!(reloaded.enable_voice_commands);
         assert_eq!(reloaded.custom_filler_words, vec!["like", "actually"]);
         assert_eq!(reloaded.preserve_raw_apps, vec!["WindowsTerminal.exe"]);
         assert_eq!(
@@ -1197,6 +1211,7 @@ mod tests {
         assert!(legacy.remove_filler_words);
         assert!(!legacy.ensure_trailing_period);
         assert!(!legacy.auto_capitalize_first);
+        assert!(!legacy.enable_voice_commands);
         assert!(legacy.custom_filler_words.is_empty());
         assert_eq!(legacy.smart_app_list, default_smart_app_list());
         assert!(legacy.preserve_raw_apps.is_empty());
@@ -1434,6 +1449,19 @@ mod tests {
         assert!(three.iter().all(|b| b.size_bytes > 0));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validate_backup_slot_name_rejects_traversal() {
+        assert!(validate_backup_slot_name("config.bak.1.json"));
+        assert!(validate_backup_slot_name("config.bak.2.json"));
+        assert!(validate_backup_slot_name("config.bak.3.json"));
+        assert!(!validate_backup_slot_name("config.bak.4.json"));
+        assert!(!validate_backup_slot_name("config.json"));
+        assert!(!validate_backup_slot_name("../config.bak.1.json"));
+        assert!(!validate_backup_slot_name(r"sub\config.bak.1.json"));
+        assert!(!validate_backup_slot_name("config.bak.1.json "));
+        assert!(!validate_backup_slot_name(""));
     }
 
     #[test]

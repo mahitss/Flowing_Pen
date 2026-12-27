@@ -66,6 +66,7 @@ import {
   resetStats,
   resetSessionStats,
   restoreClearedScratchpad,
+  restoreConfigBackup,
   retranscribeLastAudio,
   setAutostartStatus,
   setDictateToScratchpad,
@@ -279,6 +280,7 @@ export function SettingsForm({
     remove_filler_words: config.remove_filler_words ?? true,
     ensure_trailing_period: config.ensure_trailing_period ?? false,
     auto_capitalize_first: config.auto_capitalize_first ?? false,
+    enable_voice_commands: config.enable_voice_commands ?? false,
     custom_filler_words: config.custom_filler_words ?? [],
     smart_app_list: config.smart_app_list ?? [...DEFAULT_SMART_APP_LIST],
     preserve_raw_apps: config.preserve_raw_apps ?? [],
@@ -315,6 +317,7 @@ export function SettingsForm({
   const [backupError, setBackupError] = useState<string | null>(null);
   const [backupStatus, setBackupStatus] = useState<ConfigBackupStatus | null>(null);
   const [backupFiles, setBackupFiles] = useState<BackupFileInfo[]>([]);
+  const [confirmRestoreSlot, setConfirmRestoreSlot] = useState<string | null>(null);
   const [showPasteImport, setShowPasteImport] = useState(false);
   const [pasteImportJson, setPasteImportJson] = useState("");
   const [exportCopied, setExportCopied] = useState(false);
@@ -326,6 +329,7 @@ export function SettingsForm({
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [expandedEntryIds, setExpandedEntryIds] = useState<Record<number, boolean>>({});
   const [copiedPinnedCount, setCopiedPinnedCount] = useState<number | null>(null);
+  const [copiedEntryId, setCopiedEntryId] = useState<number | null>(null);
   const [copiedExportMd, setCopiedExportMd] = useState(false);
   const [exportedHistoryFile, setExportedHistoryFile] = useState<string | null>(null);
   const [copiedShortcuts, setCopiedShortcuts] = useState(false);
@@ -2944,6 +2948,29 @@ export function SettingsForm({
               />
             </div>
 
+            <div className="flex items-center justify-between gap-3 border-t border-zinc-800/70 pt-2">
+              <div>
+                <p className="text-xs font-medium text-zinc-200">
+                  Spoken Formatting Commands
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  Converts &ldquo;new line&rdquo;, &ldquo;new paragraph&rdquo;, &ldquo;open/close paren&rdquo;, &ldquo;period&rdquo;, &ldquo;question mark&rdquo;, &ldquo;exclamation mark&rdquo;, and &ldquo;colon&rdquo; (skipped in Edit Mode, Raw Apps, and smart terminals).
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                aria-label="Spoken Formatting Commands"
+                checked={draft.enable_voice_commands}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    enable_voice_commands: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 accent-emerald-500"
+              />
+            </div>
+
             <div className="space-y-1 border-t border-zinc-800/70 pt-2">
               <label
                 htmlFor="custom-fillers"
@@ -3807,13 +3834,13 @@ export function SettingsForm({
             <p className="text-[11px] text-rose-300">{backupError}</p>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-2 text-[10px]">
-            <div className="min-w-0 flex-1 font-mono text-zinc-400">
+            <div className="min-w-0 flex-1 space-y-1 font-mono text-zinc-400">
               {backupFiles.length === 0 ? (
                 <span className="text-zinc-500">No backups yet</span>
               ) : (
-                <span>
-                  Backups:{" "}
-                  {backupFiles.map((b, i) => {
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-zinc-400">Backups:</span>
+                  {backupFiles.map((b) => {
                     const sizeLabel =
                       b.size_bytes >= 1024
                         ? `${(b.size_bytes / 1024).toFixed(1)} KB`
@@ -3821,14 +3848,62 @@ export function SettingsForm({
                     const tsTitle = b.modified_epoch_secs
                       ? new Date(b.modified_epoch_secs * 1000).toLocaleString()
                       : "Unknown modified time";
+                    const isConfirming = confirmRestoreSlot === b.name;
                     return (
-                      <span key={b.name} title={tsTitle}>
-                        {i > 0 ? " · " : ""}
-                        <span className="text-zinc-200">{b.name}</span> ({sizeLabel})
+                      <span
+                        key={b.name}
+                        title={tsTitle}
+                        className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5"
+                      >
+                        <span className="text-zinc-200">{b.name}</span>
+                        <span>({sizeLabel})</span>
+                        <button
+                          type="button"
+                          disabled={!tauriAvailable || backupBusy}
+                          onClick={() => {
+                            if (!isConfirming) {
+                              setConfirmRestoreSlot(b.name);
+                              window.setTimeout(() => {
+                                setConfirmRestoreSlot((cur) =>
+                                  cur === b.name ? null : cur,
+                                );
+                              }, 3000);
+                              return;
+                            }
+                            setConfirmRestoreSlot(null);
+                            setBackupBusy(true);
+                            setBackupError(null);
+                            setBackupMessage(null);
+                            void restoreConfigBackup(b.name)
+                              .then((restored) => {
+                                setDraft((prev) => ({ ...prev, ...restored }));
+                                setBackupMessage(`Restored backup slot ${b.name}.`);
+                                void getConfigBackupStatus()
+                                  .then((s) => setBackupStatus(s))
+                                  .catch(() => {});
+                                void getConfigBackupsInfo()
+                                  .then((files) => setBackupFiles(files))
+                                  .catch(() => {});
+                              })
+                              .catch((err) =>
+                                setBackupError(
+                                  err instanceof Error ? err.message : String(err),
+                                ),
+                              )
+                              .finally(() => setBackupBusy(false));
+                          }}
+                          className={`rounded border px-1.5 py-0.5 font-sans text-[9px] font-medium disabled:opacity-45 ${
+                            isConfirming
+                              ? "border-amber-500/80 bg-amber-950/70 text-amber-200"
+                              : "border-zinc-700 bg-zinc-950 text-amber-200 hover:bg-amber-950/40"
+                          }`}
+                        >
+                          {isConfirming ? "Confirm?" : "Restore"}
+                        </button>
                       </span>
                     );
                   })}
-                </span>
+                </div>
               )}
             </div>
             <button
@@ -4862,12 +4937,20 @@ export function SettingsForm({
                         type="button"
                         onClick={() => {
                           void copyTextToClipboard(entry.text)
-                            .then(() => setRecentStatus("Copied to clipboard."))
+                            .then(() => {
+                              setCopiedEntryId(entry.id);
+                              setRecentStatus("Copied to clipboard.");
+                              window.setTimeout(() => {
+                                setCopiedEntryId((cur) =>
+                                  cur === entry.id ? null : cur,
+                                );
+                              }, 1600);
+                            })
                             .catch(() => {});
                         }}
                         className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800"
                       >
-                        Copy
+                        {copiedEntryId === entry.id ? "Copied ✓" : "Copy"}
                       </button>
                     </div>
                   </li>

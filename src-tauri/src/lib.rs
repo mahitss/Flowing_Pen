@@ -1039,6 +1039,25 @@ async fn restore_previous_config_backup(app: AppHandle) -> Result<AppConfig, Str
 }
 
 #[tauri::command]
+async fn restore_config_backup(app: AppHandle, slot_name: String) -> Result<AppConfig, String> {
+    if !config::validate_backup_slot_name(&slot_name) {
+        return Err(format!("Invalid backup slot name: '{slot_name}'"));
+    }
+    let cfg_path = config::config_path().map_err(|e| e.to_string())?;
+    let dir = cfg_path
+        .parent()
+        .ok_or_else(|| "Unable to resolve parent config directory.".to_string())?;
+    let backup_path = dir.join(&slot_name);
+    if !backup_path.exists() {
+        return Err(format!("Backup slot '{slot_name}' does not exist."));
+    }
+    let contents = fs::read_to_string(&backup_path)
+        .map_err(|e| format!("Failed to read backup '{slot_name}': {e}"))?;
+    let restored = config::import_safe_config_json(&contents, &AppConfig::default())?;
+    update_config(app, restored).await
+}
+
+#[tauri::command]
 fn get_stats(state: State<'_, AppState>) -> Result<stats::DictationStats, String> {
     state
         .stats
@@ -3601,8 +3620,12 @@ async fn stop_and_process_internal(
                 &spaced,
                 cfg.auto_capitalize_first && apply_prose_polish,
             );
-            app_context::apply_trailing_period(
+            let commanded = app_context::apply_voice_commands(
                 &capped,
+                cfg.enable_voice_commands && apply_prose_polish,
+            );
+            app_context::apply_trailing_period(
+                &commanded,
                 cfg.ensure_trailing_period && apply_prose_polish,
             )
         };
@@ -4591,6 +4614,7 @@ pub fn run() {
             reset_session_stats,
             reset_stats,
             restore_previous_config_backup,
+            restore_config_backup,
             get_config_backup_status,
             get_config_backups_info,
             transcribe_audio_file,

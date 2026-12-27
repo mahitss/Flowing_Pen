@@ -213,6 +213,7 @@ export interface AppConfig {
   remove_filler_words: boolean;
   ensure_trailing_period: boolean;
   auto_capitalize_first: boolean;
+  enable_voice_commands: boolean;
   custom_filler_words: string[];
   smart_app_list: string[];
   preserve_raw_apps: string[];
@@ -314,6 +315,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   remove_filler_words: true,
   ensure_trailing_period: false,
   auto_capitalize_first: false,
+  enable_voice_commands: false,
   custom_filler_words: [],
   smart_app_list: [...DEFAULT_SMART_APP_LIST],
   preserve_raw_apps: [],
@@ -510,6 +512,10 @@ export interface BackupFileInfo {
 
 export async function restorePreviousConfigBackup(): Promise<AppConfig> {
   return invoke<AppConfig>("restore_previous_config_backup");
+}
+
+export async function restoreConfigBackup(slotName: string): Promise<AppConfig> {
+  return invoke<AppConfig>("restore_config_backup", { slotName });
 }
 
 export async function getConfigBackupStatus(): Promise<ConfigBackupStatus> {

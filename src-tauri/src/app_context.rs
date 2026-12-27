@@ -229,6 +229,82 @@ pub fn apply_auto_capitalize_first(text: &str, enabled: bool) -> String {
     out
 }
 
+/// Replaces spoken formatting markers (case-insensitive, word-bounded) with literal
+/// punctuation/newlines when `enabled` is true.
+pub fn apply_voice_commands(text: &str, enabled: bool) -> String {
+    if !enabled || text.is_empty() {
+        return text.to_string();
+    }
+    const MARKERS: &[(&str, &str)] = &[
+        ("new paragraph", "\n\n"),
+        ("new line", "\n"),
+        ("exclamation mark", "!"),
+        ("question mark", "?"),
+        ("open paren", "("),
+        ("close paren", ")"),
+        ("period", "."),
+        ("colon", ":"),
+    ];
+    let bytes = text.as_bytes();
+    let lower = text.to_ascii_lowercase();
+    let lower_bytes = lower.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+
+    while i < text.len() {
+        let mut matched: Option<(&str, &str)> = None;
+        let prev_ok = if i == 0 {
+            true
+        } else {
+            text[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric())
+        };
+        if prev_ok && i < lower_bytes.len() && lower_bytes[i].is_ascii_alphabetic() {
+            for &(phrase, replacement) in MARKERS {
+                let end = i + phrase.len();
+                if end <= lower_bytes.len() && &lower_bytes[i..end] == phrase.as_bytes() {
+                    let next_ok = if end == bytes.len() {
+                        true
+                    } else {
+                        text[end..]
+                            .chars()
+                            .next()
+                            .is_none_or(|c| !c.is_alphanumeric())
+                    };
+                    if next_ok {
+                        matched = Some((phrase, replacement));
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some((phrase, replacement)) = matched {
+            let trims_before = matches!(replacement, "\n" | "\n\n" | "." | "!" | "?" | ":" | ")");
+            if trims_before {
+                while out.ends_with([' ', '\t']) {
+                    out.pop();
+                }
+            }
+            out.push_str(replacement);
+            i += phrase.len();
+            let trims_after = matches!(replacement, "\n" | "\n\n" | "(");
+            if trims_after {
+                while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
+                    i += 1;
+                }
+            }
+        } else if let Some(ch) = text[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
 /// Appends a trailing `.` when `enabled` is true, `text` is non-empty, and it does not
 /// already end with terminal/clause punctuation or a closing quote/paren.
 pub fn apply_trailing_period(text: &str, enabled: bool) -> String {
@@ -1015,5 +1091,33 @@ mod tests {
         assert_eq!(apply_auto_capitalize_first("  leading", true), "  Leading");
         assert_eq!(apply_auto_capitalize_first("éclair time", true), "Éclair time");
         assert_eq!(apply_auto_capitalize_first("über cool", true), "Über cool");
+    }
+
+    #[test]
+    fn apply_voice_commands_transforms_markers_when_enabled() {
+        assert_eq!(
+            apply_voice_commands("hello new line world", false),
+            "hello new line world"
+        );
+        assert_eq!(
+            apply_voice_commands("hello new line world", true),
+            "hello\nworld"
+        );
+        assert_eq!(
+            apply_voice_commands("first new paragraph second", true),
+            "first\n\nsecond"
+        );
+        assert_eq!(
+            apply_voice_commands(
+                "Note colon check open paren foo close paren Period Ready Question Mark Wait Exclamation Mark",
+                true
+            ),
+            "Note: check (foo). Ready? Wait!"
+        );
+        // Word boundaries prevent mangling normal prose.
+        assert_eq!(
+            apply_voice_commands("we check periodically", true),
+            "we check periodically"
+        );
     }
 }

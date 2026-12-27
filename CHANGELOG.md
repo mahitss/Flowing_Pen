@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.13.0
+
+Voice-command UX polish release (M109.1): **Rule Count & Duplicate Hint**, **Clear All Custom Rules**, and **Copy Preview Output**.
+
+### What's New
+- **Rule Count & Duplicate Feedback:** Heading displays `Custom Spoken Phrase Replacements (N)` when rules exist; adding a case-insensitive duplicate surfaces an inline `Phrase already exists.` alert (clears on input edit) instead of overwriting silently.
+- **Clear All Custom Phrase Rules:** Compact **Clear All** button beside **Export JSON** / **Import JSON** (disabled when 0 rules exist) with a 3s inline `Confirm?` guard persisting via `update_config` so rolling backups rotate automatically.
+- **Copy Preview Output:** Compact **Copy** (`Copied ✓`, `1600ms`) button right beside the debounced **Test Rule Pipeline** output readout (disabled when output is empty).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.12.0
 
 Voice-command power-user release (M107.1): **Custom Voice Command JSON I/O**, **Live Prose-Polish Preview**, and **`+ Pad` Timing Alignment**.

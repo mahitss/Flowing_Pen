@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.12.0
+
+Voice-command power-user release (M107.1): **Custom Voice Command JSON I/O**, **Live Prose-Polish Preview**, and **`+ Pad` Timing Alignment**.
+
+### What's New
+- **Voice Command JSON I/O (`export_voice_commands_json` / `import_voice_commands_json`):** Pure `parse_voice_commands_json` trims fields, skips blank phrases, deduplicates case-insensitively (first wins), rejects empty/invalid JSON, and saves via `update_config` so rolling backups rotate.
+- **Live Prose-Polish Preview (`preview_prose_polish`):** Shared `apply_prose_polish_pipeline` (`apply_voice_commands` → `apply_custom_voice_commands` → `apply_auto_capitalize_first` → `apply_trailing_period`) powering a debounced **Test Rule Pipeline** input in Settings (read-only; never mutates history or stats).
+- **History `+ Pad` Feedback Alignment:** Aligned the existing **Recent Dictations** `+ Pad` row button (`append_to_scratchpad`) `Added ✓` feedback timer to `1600ms`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.11.0
 
 Ergonomics & extensibility release (M105.1): **Custom Spoken Phrase Replacements**, **Live Pinned Count Badge**, and **Settings Back-to-Top Link**.

@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.18.0
+
+Custom rule power-user release (M119.1): **Built-in Collision Hint**, **`Copy Visible` Rules JSON**, and **`Ctrl+S` Quick Save**.
+
+### What's New
+- **Built-in Spoken Marker Collision Warning:** `BUILTIN_VOICE_COMMAND_PHRASES` matches the 8 built-in markers in `apply_voice_commands` (`new paragraph`, `new line`, `exclamation mark`, `question mark`, `open paren`, `close paren`, `period`, `colon`), showing a quiet inline amber note under the add/edit inputs without blocking the user.
+- **`Copy Visible` JSON Button:** Compact **`Copy Visible`** (`Copied ✓`, `1600ms`) button in the filter bar when a filter query matches ≥ 1 rule, copying only the visible `VoiceCommandRule[]` as pretty-printed JSON.
+- **`Ctrl+S` / `Cmd+S` Quick Save:** Pressing `Ctrl+S` / `Cmd+S` inside the Custom Spoken Phrase Replacements + **Test Rule Pipeline** container prevents Save Page and calls `saveVoiceCommandChangesNow()` when `hasUnsavedVoiceCommandChanges && !savingVoiceCmds`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.17.0
 
 Custom rule safety & speed release (M117.1): **Inline `Save now`** and **RAM-Only `Undo` After Removing a Rule**.

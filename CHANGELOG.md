@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.14.0
+
+Custom rule management release (M111.1): **Inline Edit**, **Compact Live Filter**, and **Preview `Clear`**.
+
+### What's New
+- **Inline Edit for Custom Spoken Phrase Rules:** Edit any saved `phrase => replacement` row directly in place (`Edit` → `Save` / `Cancel`, `Enter` saves, `Escape` cancels) with blank-phrase and case-insensitive uniqueness checks excluding the edited row.
+- **Compact Live Rule Filter:** Filter input beside **Custom Spoken Phrase Replacements (N)** matching `phrase` or `replacement` case-insensitively with `Showing X of Y`, no-match state, and `Escape` / `×` clear while keeping original rule indices.
+- **Quick `Clear` on `Test Rule Pipeline`:** Compact **Clear** button beside `#polish-preview-input` (disabled when empty) clearing input, preview output, and `copiedPreview` state in one click.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.13.0
 
 Voice-command UX polish release (M109.1): **Rule Count & Duplicate Hint**, **Clear All Custom Rules**, and **Copy Preview Output**.

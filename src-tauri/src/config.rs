@@ -791,6 +791,34 @@ pub fn validate_backup_slot_name(name: &str) -> bool {
     )
 }
 
+/// Parses and validates a JSON array of `VoiceCommandRule` entries, trimming fields,
+/// skipping blank phrases, and deduplicating phrases case-insensitively (first wins).
+pub fn parse_voice_commands_json(raw: &str) -> Result<Vec<VoiceCommandRule>, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Voice commands JSON is empty.".to_string());
+    }
+    let parsed: Vec<VoiceCommandRule> = serde_json::from_str(trimmed)
+        .map_err(|e| format!("Invalid voice commands JSON array: {e}"))?;
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for rule in parsed {
+        let phrase = rule.phrase.trim().to_string();
+        if phrase.is_empty() {
+            continue;
+        }
+        let key = phrase.to_lowercase();
+        if !seen.insert(key) {
+            continue;
+        }
+        out.push(VoiceCommandRule {
+            phrase,
+            replacement: rule.replacement.trim().to_string(),
+        });
+    }
+    Ok(out)
+}
+
 /// Reads, strips untrusted secret keys, clamps, and validates `config.bak.1.json`.
 pub fn load_latest_config_backup(config_path: &Path) -> Result<AppConfig, String> {
     let backup = config_backup_path(config_path, 1);
@@ -1656,6 +1684,25 @@ mod tests {
         assert_eq!(merged[0].replacement, "Global");
         assert_eq!(merged[1].app_filter, "Code.exe");
         assert_eq!(merged[2].trigger, "gm");
+    }
+
+    #[test]
+    fn parse_voice_commands_json_dedupes_and_skips_blanks() {
+        assert!(parse_voice_commands_json("   ").is_err());
+        assert!(parse_voice_commands_json("{not-an-array}").is_err());
+
+        let raw = r#"[
+            {"phrase": "   ", "replacement": "skip me"},
+            {"phrase": " Arrow Sign ", "replacement": " => "},
+            {"phrase": "arrow sign", "replacement": "->"},
+            {"phrase": "new bullet", "replacement": "- "}
+        ]"#;
+        let parsed = parse_voice_commands_json(raw).expect("valid array");
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].phrase, "Arrow Sign");
+        assert_eq!(parsed[0].replacement, "=>");
+        assert_eq!(parsed[1].phrase, "new bullet");
+        assert_eq!(parsed[1].replacement, "-");
     }
 
     #[test]

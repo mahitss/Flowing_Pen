@@ -414,6 +414,20 @@ export async function importSnippetsJson(json: string): Promise<number> {
   return invoke<number>("import_snippets_json", { json });
 }
 
+export async function previewProsePolish(text: string): Promise<string> {
+  return invoke<string>("preview_prose_polish", { text });
+}
+
+export async function exportVoiceCommandsJson(): Promise<string> {
+  return invoke<string>("export_voice_commands_json");
+}
+
+export async function importVoiceCommandsJson(
+  raw: string,
+): Promise<VoiceCommandRule[]> {
+  return invoke<VoiceCommandRule[]>("import_voice_commands_json", { raw });
+}
+
 export async function undoLastDictation(): Promise<string> {
   return invoke<string>("undo_last_dictation");
 }

@@ -1569,6 +1569,76 @@ fn import_snippets_json(app: AppHandle, json: String) -> Result<usize, String> {
     Ok(added)
 }
 
+fn apply_prose_polish_pipeline(
+    text: &str,
+    cfg: &AppConfig,
+    apply_prose_polish: bool,
+) -> String {
+    let commanded = app_context::apply_voice_commands(
+        text,
+        cfg.enable_voice_commands && apply_prose_polish,
+    );
+    let custom_commanded = app_context::apply_custom_voice_commands(
+        &commanded,
+        &cfg.custom_voice_commands,
+        cfg.enable_voice_commands && apply_prose_polish,
+    );
+    let capped = app_context::apply_auto_capitalize_first(
+        &custom_commanded,
+        cfg.auto_capitalize_first && apply_prose_polish,
+    );
+    app_context::apply_trailing_period(
+        &capped,
+        cfg.ensure_trailing_period && apply_prose_polish,
+    )
+}
+
+#[tauri::command]
+fn preview_prose_polish(
+    state: State<'_, AppState>,
+    text: String,
+) -> Result<String, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    Ok(apply_prose_polish_pipeline(&text, &cfg, true))
+}
+
+#[tauri::command]
+fn export_voice_commands_json(state: State<'_, AppState>) -> Result<String, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    let json = serde_json::to_string_pretty(&cfg.custom_voice_commands)
+        .map_err(|e| format!("Failed to serialize voice commands: {e}"))?;
+    drop(cfg);
+    let _ = clipboard::write_clipboard_text(&json);
+    Ok(json)
+}
+
+#[tauri::command]
+async fn import_voice_commands_json(
+    app: AppHandle,
+    raw: String,
+) -> Result<Vec<config::VoiceCommandRule>, String> {
+    let parsed = config::parse_voice_commands_json(&raw)?;
+    let next_cfg = {
+        let app_state = app.state::<AppState>();
+        let mut cfg = app_state
+            .config
+            .lock()
+            .map(|g| g.clone())
+            .map_err(|_| "Config state lock poisoned".to_string())?;
+        cfg.custom_voice_commands = parsed.clone();
+        cfg
+    };
+    update_config(app, next_cfg).await?;
+    Ok(parsed)
+}
+
 #[tauri::command]
 fn export_safe_settings(state: State<'_, AppState>) -> Result<String, String> {
     let cfg = state
@@ -3616,23 +3686,7 @@ async fn stop_and_process_internal(
                 is_terminal,
             );
             let apply_prose_polish = !(cfg.smart_app_formatting && is_terminal);
-            let capped = app_context::apply_auto_capitalize_first(
-                &spaced,
-                cfg.auto_capitalize_first && apply_prose_polish,
-            );
-            let commanded = app_context::apply_voice_commands(
-                &capped,
-                cfg.enable_voice_commands && apply_prose_polish,
-            );
-            let custom_commanded = app_context::apply_custom_voice_commands(
-                &commanded,
-                &cfg.custom_voice_commands,
-                cfg.enable_voice_commands && apply_prose_polish,
-            );
-            app_context::apply_trailing_period(
-                &custom_commanded,
-                cfg.ensure_trailing_period && apply_prose_polish,
-            )
+            apply_prose_polish_pipeline(&spaced, &cfg, apply_prose_polish)
         };
 
         if !final_text.trim().is_empty() {
@@ -4595,6 +4649,9 @@ pub fn run() {
             import_safe_settings,
             export_snippets_json,
             import_snippets_json,
+            preview_prose_polish,
+            export_voice_commands_json,
+            import_voice_commands_json,
             undo_last_dictation,
             secrets::save_api_key,
             secrets::delete_api_key,

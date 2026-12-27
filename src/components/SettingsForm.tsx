@@ -22,6 +22,7 @@ import {
   exportNonSecretConfig,
   exportSafeSettings,
   exportSnippetsJson,
+  exportVoiceCommandsJson,
   formatIpcError,
   getAutostartStatus,
   getConfig,
@@ -44,8 +45,10 @@ import {
   importNonSecretConfig,
   importSafeSettings,
   importSnippetsJson,
+  importVoiceCommandsJson,
   installLocalWhisperServer,
   listInputDevices,
+  previewProsePolish,
   setScratchpad,
   testMicrophoneLevel,
   onAudioLevel,
@@ -346,6 +349,33 @@ export function SettingsForm({
   const [replaceTo, setReplaceTo] = useState("");
   const [cmdPhrase, setCmdPhrase] = useState("");
   const [cmdReplacement, setCmdReplacement] = useState("");
+  const [cmdIoStatus, setCmdIoStatus] = useState<string | null>(null);
+  const [cmdIoError, setCmdIoError] = useState<string | null>(null);
+  const [showCmdImport, setShowCmdImport] = useState(false);
+  const [cmdImportRaw, setCmdImportRaw] = useState("");
+  const [polishPreviewInput, setPolishPreviewInput] = useState("");
+  const [polishPreviewOutput, setPolishPreviewOutput] = useState("");
+
+  useEffect(() => {
+    if (!tauriAvailable || !polishPreviewInput) {
+      setPolishPreviewOutput("");
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void previewProsePolish(polishPreviewInput)
+        .then((res) => {
+          if (!cancelled) setPolishPreviewOutput(res);
+        })
+        .catch(() => {
+          if (!cancelled) setPolishPreviewOutput("");
+        });
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [tauriAvailable, polishPreviewInput, config]);
   const [hotkeysPaused, setHotkeysPausedState] = useState(false);
   const [readinessDismissed, setReadinessDismissed] = useState(false);
   const [dockResetDone, setDockResetDone] = useState(false);
@@ -3110,6 +3140,117 @@ export function SettingsForm({
                   ))}
                 </ul>
               )}
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <button
+                  type="button"
+                  disabled={!tauriAvailable}
+                  onClick={() => {
+                    setCmdIoError(null);
+                    void exportVoiceCommandsJson()
+                      .then((json) => {
+                        const count = (JSON.parse(json) as unknown[]).length;
+                        setCmdIoStatus(`Copied ${count} custom rule(s) JSON to clipboard.`);
+                        window.setTimeout(() => setCmdIoStatus(null), 2200);
+                      })
+                      .catch((err) =>
+                        setCmdIoError(err instanceof Error ? err.message : String(err)),
+                      );
+                  }}
+                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  Export JSON
+                </button>
+                <button
+                  type="button"
+                  disabled={!tauriAvailable}
+                  onClick={() => {
+                    setCmdIoError(null);
+                    setShowCmdImport((prev) => !prev);
+                  }}
+                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  {showCmdImport ? "Close Import" : "Import JSON"}
+                </button>
+                {cmdIoStatus && (
+                  <span className="text-[10px] text-emerald-400">{cmdIoStatus}</span>
+                )}
+                {cmdIoError && (
+                  <span className="text-[10px] text-rose-300">{cmdIoError}</span>
+                )}
+              </div>
+
+              {showCmdImport && (
+                <div className="space-y-1.5 rounded border border-zinc-800 bg-zinc-950/70 p-2">
+                  <textarea
+                    rows={3}
+                    value={cmdImportRaw}
+                    onChange={(e) => setCmdImportRaw(e.target.value)}
+                    placeholder='[{"phrase": "arrow sign", "replacement": "=>"}]'
+                    aria-label="Paste voice commands JSON"
+                    className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[10px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!tauriAvailable || !cmdImportRaw.trim()}
+                      onClick={() => {
+                        setCmdIoError(null);
+                        void importVoiceCommandsJson(cmdImportRaw)
+                          .then((rules) => {
+                            setDraft((prev) => ({
+                              ...prev,
+                              custom_voice_commands: rules,
+                            }));
+                            setCmdImportRaw("");
+                            setShowCmdImport(false);
+                            setCmdIoStatus(`Imported ${rules.length} custom rule(s).`);
+                            window.setTimeout(() => setCmdIoStatus(null), 2400);
+                          })
+                          .catch((err) =>
+                            setCmdIoError(err instanceof Error ? err.message : String(err)),
+                          );
+                      }}
+                      className="rounded border border-emerald-600/60 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-45"
+                    >
+                      Apply Import
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCmdImport(false);
+                        setCmdIoError(null);
+                      }}
+                      className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-400 hover:text-zinc-200"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1 pt-1">
+                <label
+                  htmlFor="polish-preview-input"
+                  className="text-[10px] font-medium text-zinc-400"
+                >
+                  Test Rule Pipeline{" "}
+                  <span className="font-normal text-zinc-500">(uses saved settings)</span>
+                </label>
+                <input
+                  id="polish-preview-input"
+                  type="text"
+                  value={polishPreviewInput}
+                  onChange={(e) => setPolishPreviewInput(e.target.value)}
+                  placeholder="Try: hello new line arrow sign world"
+                  className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+                />
+                {polishPreviewInput && (
+                  <pre className="whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950/80 px-2 py-1 font-mono text-[10px] text-emerald-300">
+                    {polishPreviewOutput || "…"}
+                  </pre>
+                )}
+              </div>
             </div>
 
             <div className="space-y-1 border-t border-zinc-800/70 pt-2">
@@ -5056,7 +5197,7 @@ export function SettingsForm({
                               setAddedPadId(entry.id);
                               window.setTimeout(() => {
                                 setAddedPadId((cur) => (cur === entry.id ? null : cur));
-                              }, 1500);
+                              }, 1600);
                             })
                             .catch(() => {});
                         }}

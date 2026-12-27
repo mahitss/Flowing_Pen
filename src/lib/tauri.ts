@@ -463,6 +463,10 @@ export async function copyHistoryExport(format: "md" | "txt"): Promise<number> {
   return invoke<number>("copy_history_export", { format });
 }
 
+export async function exportHistoryMarkdown(): Promise<string> {
+  return invoke<string>("export_history_markdown");
+}
+
 export async function playSoundCuePreview(
   kind: "start" | "stop" | "cancel" | "success",
 ): Promise<void> {

@@ -129,6 +129,7 @@ const DOCK_MENU_PAUSE_HOTKEYS_ID: &str = "dock-pause-hotkeys";
 const DOCK_MENU_SCRATCHPAD_MODE_ID: &str = "dock-scratchpad-mode";
 const DOCK_MENU_COPY_SCRATCHPAD_ID: &str = "dock-copy-scratchpad";
 const DOCK_MENU_COPY_LAST_ID: &str = "dock-copy-last";
+const DOCK_MENU_REPASTE_LAST_ID: &str = "dock-repaste-last";
 const DOCK_MENU_RETRANSCRIBE_ID: &str = "dock-retranscribe-last";
 const DOCK_MENU_UNDO_LAST_ID: &str = "dock-undo-last";
 const DOCK_MENU_OPEN_SETTINGS_ID: &str = "dock-open-settings";
@@ -187,6 +188,83 @@ pub fn format_pinned_dictations(entries: &VecDeque<RecentDictation>) -> Option<(
         let count = pinned.len();
         Some((pinned.join("\n\n"), count))
     }
+}
+
+/// Formats recent dictation entries into a clean Markdown report with timestamps,
+/// smart mode/engine context, and text. Returns an empty string when `entries` is empty.
+pub fn format_history_markdown(entries: &[RecentDictation]) -> String {
+    if entries.is_empty() {
+        return String::new();
+    }
+    let body = entries
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let pin_tag = if e.pinned { " [Pinned]" } else { "" };
+            format!(
+                "- **{}**{} — `{}` · `{}` · `{}` ms\n  > {}",
+                i + 1,
+                pin_tag,
+                e.smart_mode,
+                e.engine,
+                e.timestamp_ms,
+                e.text.replace('\n', "\n  > ")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!("## Flowing Pen — Recent Dictations\n\n{body}\n")
+}
+
+/// Formats a UTC `history-YYYYMMDD-HHMMSS.md` filename from Unix seconds without extra crates.
+fn format_history_filename_utc(unix_secs: u64) -> String {
+    let days = (unix_secs / 86_400) as i64;
+    let secs_of_day = unix_secs % 86_400;
+    let hh = secs_of_day / 3_600;
+    let mm = (secs_of_day % 3_600) / 60;
+    let ss = secs_of_day % 60;
+    // Howard Hinnant's civil_from_days algorithm (days since 1970-01-01).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    if m <= 2 {
+        y += 1;
+    }
+    format!("history-{y:04}{m:02}{d:02}-{hh:02}{mm:02}{ss:02}.md")
+}
+
+#[tauri::command]
+fn export_history_markdown(state: State<'_, AppState>) -> Result<String, String> {
+    let entries: Vec<RecentDictation> = state
+        .recent_dictations
+        .lock()
+        .map(|g| g.iter().cloned().collect())
+        .map_err(|_| "Recent dictations lock poisoned".to_string())?;
+    let markdown = format_history_markdown(&entries);
+    if markdown.is_empty() {
+        return Err("No recent dictations available to export.".to_string());
+    }
+    let cfg_path = config::config_path().map_err(|e| e.to_string())?;
+    let dir = cfg_path
+        .parent()
+        .ok_or_else(|| "Unable to resolve parent config directory.".to_string())?;
+    fs::create_dir_all(dir)
+        .map_err(|e| format!("Failed to create config directory {}: {e}", dir.display()))?;
+    let unix_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let filename = format_history_filename_utc(unix_secs);
+    let out_path = dir.join(&filename);
+    fs::write(&out_path, markdown.as_bytes())
+        .map_err(|e| format!("Failed to write history export {}: {e}", out_path.display()))?;
+    Ok(filename)
 }
 
 /// Formats recent dictation entries as Markdown (`as_markdown = true`) or plain text.
@@ -2517,6 +2595,14 @@ fn show_dock_context_menu(app: AppHandle) -> Result<(), String> {
         None::<&str>,
     )
     .map_err(|e| e.to_string())?;
+    let repaste_item = MenuItem::with_id(
+        &app,
+        DOCK_MENU_REPASTE_LAST_ID,
+        "Re-Paste Last Dictation",
+        has_last_text,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
     let retranscribe_item = MenuItem::with_id(
         &app,
         DOCK_MENU_RETRANSCRIBE_ID,
@@ -2591,6 +2677,7 @@ fn show_dock_context_menu(app: AppHandle) -> Result<(), String> {
             &copy_scratchpad_item,
             &sep1,
             &copy_item,
+            &repaste_item,
             &retranscribe_item,
             &undo_item,
             &mic_submenu,
@@ -4087,6 +4174,14 @@ pub fn run() {
             DOCK_MENU_COPY_LAST_ID => {
                 copy_last_dictation_to_clipboard(app);
             }
+            DOCK_MENU_REPASTE_LAST_ID => {
+                let app_clone = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(err) = repaste_last_dictation(app_clone.clone()).await {
+                        emit_pipeline_error(&app_clone, err);
+                    }
+                });
+            }
             DOCK_MENU_RETRANSCRIBE_ID => {
                 let app_clone = app.clone();
                 tauri::async_runtime::spawn(async move {
@@ -4356,6 +4451,7 @@ pub fn run() {
             toggle_pin_recent_dictation,
             copy_pinned_dictations,
             copy_history_export,
+            export_history_markdown,
             play_sound_cue_preview,
             get_hotkey_health,
             repaste_last_dictation,
@@ -4869,6 +4965,42 @@ mod tests {
         assert!(txt.contains("[PINNED] [code_terminal | local]\nShipped v2.6.0"));
         assert!(txt.contains("[chat | groq]\nHello team"));
         assert!(!txt.contains("## "));
+    }
+
+    #[test]
+    fn format_history_markdown_renders_entries_and_empty() {
+        assert_eq!(format_history_markdown(&[]), "");
+        let entries = vec![
+            RecentDictation {
+                id: 1,
+                text: "ship release notes".to_string(),
+                engine: "Local Whisper".to_string(),
+                smart_mode: "CodeTerminal".to_string(),
+                timestamp_ms: 1_700_000_000_000,
+                pinned: true,
+            },
+            RecentDictation {
+                id: 2,
+                text: "line one\nline two".to_string(),
+                engine: "Groq".to_string(),
+                smart_mode: "General".to_string(),
+                timestamp_ms: 1_700_000_005_000,
+                pinned: false,
+            },
+        ];
+        let md = format_history_markdown(&entries);
+        assert!(md.starts_with("## Flowing Pen — Recent Dictations"));
+        assert!(md.contains("[Pinned]"));
+        assert!(md.contains("CodeTerminal"));
+        assert!(md.contains("Local Whisper"));
+        assert!(md.contains("1700000000000"));
+        assert!(md.contains("ship release notes"));
+        assert!(md.contains("line one\n  > line two"));
+        assert_eq!(format_history_filename_utc(0), "history-19700101-000000.md");
+        assert_eq!(
+            format_history_filename_utc(1_700_000_000),
+            "history-20231114-221320.md"
+        );
     }
 
     #[test]

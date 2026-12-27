@@ -15,6 +15,7 @@ import {
   copyScratchpad,
   copyTextToClipboard,
   exportDiagnosticsSummary,
+  exportHistoryMarkdown,
   saveDiagnosticsBundleToFile,
   downloadLocalWhisperModel,
   exportNonSecretConfig,
@@ -318,6 +319,7 @@ export function SettingsForm({
   const [recentSearch, setRecentSearch] = useState("");
   const [copiedPinnedCount, setCopiedPinnedCount] = useState<number | null>(null);
   const [copiedExportMd, setCopiedExportMd] = useState(false);
+  const [exportedHistoryFile, setExportedHistoryFile] = useState<string | null>(null);
   const [copiedShortcuts, setCopiedShortcuts] = useState(false);
   const [hotkeyHealth, setHotkeyHealth] = useState<string[]>([]);
   const [wavPath, setWavPath] = useState("");
@@ -2347,30 +2349,48 @@ export function SettingsForm({
                 </span>
               )}
             </div>
-            <select
-              id="input-device"
-              value={draft.input_device_name ?? ""}
-              onChange={(e) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  input_device_name: e.target.value ? e.target.value : null,
-                }))
-              }
-              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
-            >
-              <option value="">System Default</option>
-              {draft.input_device_name &&
-                !inputDevices.includes(draft.input_device_name) && (
-                  <option value={draft.input_device_name}>
-                    {draft.input_device_name} (disconnected)
+            <div className="flex items-center gap-2">
+              <select
+                id="input-device"
+                value={draft.input_device_name ?? ""}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    input_device_name: e.target.value ? e.target.value : null,
+                  }))
+                }
+                className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-zinc-400 focus:outline-none"
+              >
+                <option value="">System Default</option>
+                {draft.input_device_name &&
+                  !inputDevices.includes(draft.input_device_name) && (
+                    <option value={draft.input_device_name}>
+                      {draft.input_device_name} (disconnected)
+                    </option>
+                  )}
+                {inputDevices.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
                   </option>
-                )}
-              {inputDevices.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+                ))}
+              </select>
+              <div
+                title={`Live input level: ${Math.round(micLevel * 100)}%`}
+                aria-label={`Live input level ${Math.round(micLevel * 100)}%`}
+                className="h-2 w-24 shrink-0 overflow-hidden rounded-full border border-zinc-800 bg-zinc-900 sm:w-28"
+              >
+                <div
+                  style={{ width: `${Math.round(micLevel * 100)}%` }}
+                  className={`h-full transition-[width] duration-75 ease-out ${
+                    micLevel >= 0.16
+                      ? "bg-emerald-500"
+                      : micLevel > 0.01
+                        ? "bg-amber-400"
+                        : "bg-zinc-600"
+                  }`}
+                />
+              </div>
+            </div>
             <p className="text-[11px] text-zinc-500">
               Falls back to System Default if disconnected.
             </p>
@@ -4438,7 +4458,27 @@ export function SettingsForm({
                 }}
                 className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
               >
-                {copiedExportMd ? "Copied ✓" : "Export MD"}
+                {copiedExportMd ? "Copied ✓" : "Copy MD"}
+              </button>
+              <button
+                type="button"
+                disabled={!tauriAvailable || recentDictations.length === 0}
+                onClick={() => {
+                  void exportHistoryMarkdown()
+                    .then((filename) => {
+                      setExportedHistoryFile(filename);
+                      setRecentStatus(`Saved ${filename} to config folder.`);
+                    })
+                    .catch((err) => {
+                      setExportedHistoryFile(null);
+                      setRecentStatus(
+                        err instanceof Error ? err.message : String(err),
+                      );
+                    });
+                }}
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+              >
+                Export MD
               </button>
               <button
                 type="button"
@@ -4549,7 +4589,19 @@ export function SettingsForm({
                 </div>
 
                 {recentStatus && (
-                  <p className="text-[10px] text-zinc-400">{recentStatus}</p>
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
+                    <span>{recentStatus}</span>
+                    {exportedHistoryFile && (
+                      <button
+                        type="button"
+                        disabled={!tauriAvailable}
+                        onClick={() => void openConfigFolder().catch(() => {})}
+                        className="text-sky-300 underline hover:text-sky-200 disabled:opacity-45"
+                      >
+                        Open Folder
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {recentDictations.length > 0 ? (

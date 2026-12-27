@@ -112,6 +112,17 @@ import {
   type VoiceMacro,
 } from "../lib/tauri";
 
+const BUILTIN_VOICE_COMMAND_PHRASES = new Set([
+  "new paragraph",
+  "new line",
+  "exclamation mark",
+  "question mark",
+  "open paren",
+  "close paren",
+  "period",
+  "colon",
+]);
+
 interface SettingsFormProps {
   section: "general" | "dictionary";
   config: AppConfig;
@@ -361,6 +372,7 @@ export function SettingsForm({
     index: number;
   } | null>(null);
   const [copiedPreview, setCopiedPreview] = useState(false);
+  const [copiedVisibleCmds, setCopiedVisibleCmds] = useState(false);
   const [copiedCmdIdx, setCopiedCmdIdx] = useState<number | null>(null);
   const [cmdFilter, setCmdFilter] = useState("");
   const [editingCmdIdx, setEditingCmdIdx] = useState<number | null>(null);
@@ -1258,6 +1270,17 @@ export function SettingsForm({
     setCmdDupError(null);
     setLastRemovedCmd(null);
   };
+
+  const draftVoiceCmds = draft.custom_voice_commands ?? [];
+  const savedVoiceCmds = config.custom_voice_commands ?? [];
+  const hasUnsavedVoiceCommandChanges =
+    draft.enable_voice_commands !== (config.enable_voice_commands ?? false) ||
+    draftVoiceCmds.length !== savedVoiceCmds.length ||
+    draftVoiceCmds.some(
+      (r, i) =>
+        r.phrase !== savedVoiceCmds[i]?.phrase ||
+        r.replacement !== savedVoiceCmds[i]?.replacement,
+    );
 
   const jumpToSection = (
     targetSection: "general" | "dictionary",
@@ -3136,7 +3159,17 @@ export function SettingsForm({
               />
             </div>
 
-            <div className="space-y-1.5 pl-2">
+            <div
+              className="space-y-1.5 pl-2"
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+                  e.preventDefault();
+                  if (hasUnsavedVoiceCommandChanges && !savingVoiceCmds) {
+                    saveVoiceCommandChangesNow();
+                  }
+                }
+              }}
+            >
               {(() => {
                 const allCmds = draft.custom_voice_commands ?? [];
                 const q = cmdFilter.trim().toLowerCase();
@@ -3189,6 +3222,31 @@ export function SettingsForm({
                             <span className="font-mono text-[9px] text-zinc-400">
                               Showing {visibleCmds.length} of {allCmds.length}
                             </span>
+                          )}
+                          {q && visibleCmds.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={!tauriAvailable}
+                              onClick={() => {
+                                const json = JSON.stringify(
+                                  visibleCmds.map(({ rule }) => rule),
+                                  null,
+                                  2,
+                                );
+                                void copyTextToClipboard(json)
+                                  .then(() => {
+                                    setCopiedVisibleCmds(true);
+                                    window.setTimeout(
+                                      () => setCopiedVisibleCmds(false),
+                                      1600,
+                                    );
+                                  })
+                                  .catch(() => {});
+                              }}
+                              className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                            >
+                              {copiedVisibleCmds ? "Copied ✓" : "Copy Visible"}
+                            </button>
                           )}
                         </div>
                       )}
@@ -3245,6 +3303,13 @@ export function SettingsForm({
                     {cmdDupError && (
                       <p role="alert" className="text-[10px] text-amber-300">
                         {cmdDupError}
+                      </p>
+                    )}
+                    {BUILTIN_VOICE_COMMAND_PHRASES.has(
+                      cmdPhrase.trim().toLowerCase(),
+                    ) && (
+                      <p role="note" className="text-[10px] text-amber-300/90">
+                        Matches a built-in command — built-in formatting runs first.
                       </p>
                     )}
                     {allCmds.length > 0 &&
@@ -3323,6 +3388,13 @@ export function SettingsForm({
                                     {editCmdError && (
                                       <p role="alert" className="text-[10px] text-amber-300">
                                         {editCmdError}
+                                      </p>
+                                    )}
+                                    {BUILTIN_VOICE_COMMAND_PHRASES.has(
+                                      editCmdPhrase.trim().toLowerCase(),
+                                    ) && (
+                                      <p role="note" className="text-[10px] text-amber-300/90">
+                                        Matches a built-in command — built-in formatting runs first.
                                       </p>
                                     )}
                                   </div>
@@ -3589,37 +3661,24 @@ export function SettingsForm({
                   Test Rule Pipeline{" "}
                   <span className="font-normal text-zinc-500">(uses saved settings)</span>
                 </label>
-                {(() => {
-                  const draftCmds = draft.custom_voice_commands ?? [];
-                  const savedCmds = config.custom_voice_commands ?? [];
-                  const hasUnsavedVoiceCommandChanges =
-                    draft.enable_voice_commands !==
-                      (config.enable_voice_commands ?? false) ||
-                    draftCmds.length !== savedCmds.length ||
-                    draftCmds.some(
-                      (r, i) =>
-                        r.phrase !== savedCmds[i]?.phrase ||
-                        r.replacement !== savedCmds[i]?.replacement,
-                    );
-                  return hasUnsavedVoiceCommandChanges ? (
-                    <div
-                      role="status"
-                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-600/50 bg-amber-950/30 px-2 py-1 text-[10px] text-amber-300"
+                {hasUnsavedVoiceCommandChanges && (
+                  <div
+                    role="status"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-600/50 bg-amber-950/30 px-2 py-1 text-[10px] text-amber-300"
+                  >
+                    <span>
+                      Unsaved rule changes — save settings to reflect them in live preview and dictation.
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!tauriAvailable || savingVoiceCmds}
+                      onClick={saveVoiceCommandChangesNow}
+                      className="shrink-0 rounded border border-amber-500/70 bg-amber-900/50 px-2 py-0.5 text-[10px] font-medium text-amber-100 hover:bg-amber-800/60 disabled:opacity-45"
                     >
-                      <span>
-                        Unsaved rule changes — save settings to reflect them in live preview and dictation.
-                      </span>
-                      <button
-                        type="button"
-                        disabled={!tauriAvailable || savingVoiceCmds}
-                        onClick={saveVoiceCommandChangesNow}
-                        className="shrink-0 rounded border border-amber-500/70 bg-amber-900/50 px-2 py-0.5 text-[10px] font-medium text-amber-100 hover:bg-amber-800/60 disabled:opacity-45"
-                      >
-                        {savingVoiceCmds ? "Saving…" : "Save now"}
-                      </button>
-                    </div>
-                  ) : null;
-                })()}
+                      {savingVoiceCmds ? "Saving…" : "Save now"}
+                    </button>
+                  </div>
+                )}
                 <div className="flex gap-1.5">
                   <input
                     ref={polishPreviewInputRef}

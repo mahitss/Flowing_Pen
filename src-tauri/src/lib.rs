@@ -1831,6 +1831,49 @@ fn get_diagnostics_snapshot(state: State<'_, AppState>) -> Result<DiagnosticsSna
     })
 }
 
+/// Builds a concise, secret-free plain-text diagnostics summary.
+/// Never includes API keys, tokens, or raw history text.
+pub fn format_diagnostics_summary(
+    version: &str,
+    os: &str,
+    mic: &str,
+    paused: bool,
+    snippet_count: usize,
+    ignored_count: usize,
+) -> String {
+    let mic_label = if mic.trim().is_empty() {
+        "System Default"
+    } else {
+        mic.trim()
+    };
+    let hotkey_state = if paused { "Paused" } else { "Active" };
+    format!(
+        "Flowing Pen v{version} ({os})\nMic: {mic_label}\nHotkeys: {hotkey_state}\nSnippets: {snippet_count} | Ignored apps: {ignored_count}"
+    )
+}
+
+#[tauri::command]
+fn get_diagnostics_summary_text(state: State<'_, AppState>) -> Result<String, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "Config state lock poisoned".to_string())?;
+    let mic = cfg
+        .input_device_name
+        .as_deref()
+        .unwrap_or("System Default");
+    let paused = state.hotkeys_paused.load(Ordering::SeqCst);
+    Ok(format_diagnostics_summary(
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        mic,
+        paused,
+        cfg.voice_snippets.len(),
+        cfg.ignored_apps.len(),
+    ))
+}
+
 #[tauri::command]
 fn get_diagnostics_summary() -> Result<DiagnosticsSummary, String> {
     let cfg_path = config::config_path().map_err(|e| e.to_string())?;
@@ -4545,6 +4588,7 @@ pub fn run() {
             start_local_whisper,
             stop_local_whisper,
             get_diagnostics_summary,
+            get_diagnostics_summary_text,
             get_diagnostics_snapshot,
             get_launch_on_startup,
             set_launch_on_startup,
@@ -4861,6 +4905,24 @@ mod tests {
         assert!(!lower.contains("token"));
         assert!(!lower.contains("do_not_leak"));
         assert!(!lower.contains("secret trigger"));
+    }
+
+    #[test]
+    fn format_diagnostics_summary_is_secret_free_and_complete() {
+        let summary = format_diagnostics_summary("3.7.0", "windows", "USB Mic", true, 5, 2);
+        assert!(summary.contains("Flowing Pen v3.7.0 (windows)"));
+        assert!(summary.contains("Mic: USB Mic"));
+        assert!(summary.contains("Hotkeys: Paused"));
+        assert!(summary.contains("Snippets: 5 | Ignored apps: 2"));
+        let lower = summary.to_ascii_lowercase();
+        assert!(!lower.contains("api_key"));
+        assert!(!lower.contains("token"));
+        assert!(!lower.contains("secret"));
+        assert!(!lower.contains("password"));
+
+        let default_mic = format_diagnostics_summary("3.7.0", "windows", "  ", false, 0, 0);
+        assert!(default_mic.contains("Mic: System Default"));
+        assert!(default_mic.contains("Hotkeys: Active"));
     }
 
     #[test]

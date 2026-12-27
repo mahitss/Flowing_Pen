@@ -28,6 +28,7 @@ import {
   getConfigBackupStatus,
   getConfigDirPath,
   getDiagnosticsSnapshot,
+  getDiagnosticsSummaryText,
   getDictateToScratchpad,
   getHotkeysPaused,
   getHotkeyHealth,
@@ -319,6 +320,7 @@ export function SettingsForm({
   const [stats, setStats] = useState<DictationStats | null>(null);
   const [sessionStats, setSessionStats] = useState<SessionStats | null>(null);
   const [recentSearch, setRecentSearch] = useState("");
+  const [pinnedOnly, setPinnedOnly] = useState(false);
   const [copiedPinnedCount, setCopiedPinnedCount] = useState<number | null>(null);
   const [copiedExportMd, setCopiedExportMd] = useState(false);
   const [exportedHistoryFile, setExportedHistoryFile] = useState<string | null>(null);
@@ -338,6 +340,7 @@ export function SettingsForm({
   const [dockResetDone, setDockResetDone] = useState(false);
   const [dockVisualsResetDone, setDockVisualsResetDone] = useState(false);
   const [diagMdCopied, setDiagMdCopied] = useState(false);
+  const [diagSummaryCopied, setDiagSummaryCopied] = useState(false);
   const [diagSavedFile, setDiagSavedFile] = useState<string | null>(null);
   const [diagSaveError, setDiagSaveError] = useState<string | null>(null);
   const [configPathCopied, setConfigPathCopied] = useState<"diag" | "backup" | null>(null);
@@ -1126,6 +1129,27 @@ export function SettingsForm({
           </button>
         ))}
       </div>
+
+      {hotkeysPaused && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-600/60 bg-amber-950/40 px-3 py-2 text-[11px] text-amber-200"
+        >
+          <span>Hotkeys are paused — dictation shortcuts won&apos;t fire.</span>
+          <button
+            type="button"
+            disabled={!tauriAvailable}
+            onClick={() => {
+              void setHotkeysPaused(false)
+                .then((next) => setHotkeysPausedState(next))
+                .catch(() => {});
+            }}
+            className="shrink-0 rounded border border-amber-500/70 bg-amber-900/50 px-2.5 py-0.5 text-[10px] font-medium text-amber-100 hover:bg-amber-800/60 disabled:opacity-45"
+          >
+            Resume
+          </button>
+        </div>
+      )}
 
       {section === "general" && (
         <>
@@ -3447,6 +3471,22 @@ export function SettingsForm({
                 </button>
                 <button
                   type="button"
+                  disabled={!tauriAvailable}
+                  onClick={() => {
+                    void getDiagnosticsSummaryText()
+                      .then((summary) => copyTextToClipboard(summary))
+                      .then(() => {
+                        setDiagSummaryCopied(true);
+                        window.setTimeout(() => setDiagSummaryCopied(false), 1800);
+                      })
+                      .catch(() => {});
+                  }}
+                  className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  {diagSummaryCopied ? "Copied ✓" : "Copy Summary"}
+                </button>
+                <button
+                  type="button"
                   disabled={!tauriAvailable || checkingUpdate}
                   onClick={() => void handleCheckForUpdates()}
                   className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
@@ -4592,17 +4632,19 @@ export function SettingsForm({
 
           {(() => {
             const q = recentSearch.trim().toLowerCase();
-            const filtered = q
-              ? recentDictations.filter(
-                  (entry) =>
-                    entry.text.toLowerCase().includes(q) ||
-                    entry.smart_mode.toLowerCase().includes(q) ||
-                    entry.engine.toLowerCase().includes(q),
-                )
-              : recentDictations;
+            const hasFilter = Boolean(q) || pinnedOnly;
+            const filtered = recentDictations.filter((entry) => {
+              if (pinnedOnly && !entry.pinned) return false;
+              if (!q) return true;
+              return (
+                entry.text.toLowerCase().includes(q) ||
+                entry.smart_mode.toLowerCase().includes(q) ||
+                entry.engine.toLowerCase().includes(q)
+              );
+            });
             return (
               <>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <input
                     type="text"
                     value={recentSearch}
@@ -4626,7 +4668,19 @@ export function SettingsForm({
                       ×
                     </button>
                   )}
-                  {q && (
+                  <button
+                    type="button"
+                    aria-pressed={pinnedOnly}
+                    onClick={() => setPinnedOnly((prev) => !prev)}
+                    className={`shrink-0 rounded border px-2 py-1 text-[10px] font-medium transition-colors ${
+                      pinnedOnly
+                        ? "border-amber-500/70 bg-amber-950/60 text-amber-200"
+                        : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+                    }`}
+                  >
+                    Pinned only
+                  </button>
+                  {hasFilter && (
                     <span className="shrink-0 font-mono text-[10px] text-zinc-400">
                       Showing {filtered.length} of {recentDictations.length}
                     </span>
@@ -4650,14 +4704,21 @@ export function SettingsForm({
                 )}
 
                 {recentDictations.length > 0 ? (
-                  filtered.length === 0 && q ? (
+                  filtered.length === 0 && hasFilter ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800/80 bg-zinc-900/40 px-3 py-2 text-[11px]">
                       <span className="text-zinc-400">
-                        No dictations match &ldquo;{recentSearch.trim()}&rdquo;
+                        {pinnedOnly && !q
+                          ? "No pinned dictations yet."
+                          : pinnedOnly
+                            ? `No pinned dictations match "${recentSearch.trim()}"`
+                            : `No dictations match "${recentSearch.trim()}"`}
                       </span>
                       <button
                         type="button"
-                        onClick={() => setRecentSearch("")}
+                        onClick={() => {
+                          setRecentSearch("");
+                          setPinnedOnly(false);
+                        }}
                         className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:bg-zinc-800"
                       >
                         Reset Filters

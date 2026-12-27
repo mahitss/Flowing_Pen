@@ -600,6 +600,10 @@ export async function getDiagnosticsSummary(): Promise<DiagnosticsSummary> {
   return invoke<DiagnosticsSummary>("get_diagnostics_summary");
 }
 
+export async function getDiagnosticsSummaryText(): Promise<string> {
+  return invoke<string>("get_diagnostics_summary_text");
+}
+
 export async function getDiagnosticsSnapshot(): Promise<DiagnosticsSnapshot> {
   return invoke<DiagnosticsSnapshot>("get_diagnostics_snapshot");
 }

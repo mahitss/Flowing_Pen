@@ -372,6 +372,7 @@ export function SettingsForm({
     index: number;
   } | null>(null);
   const [copiedPreview, setCopiedPreview] = useState(false);
+  const [showBuiltinMarkerChips, setShowBuiltinMarkerChips] = useState(true);
   const [copiedVisibleCmds, setCopiedVisibleCmds] = useState(false);
   const [copiedCmdIdx, setCopiedCmdIdx] = useState<number | null>(null);
   const [cmdFilter, setCmdFilter] = useState("");
@@ -3159,24 +3160,38 @@ export function SettingsForm({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 pl-2">
-              {Array.from(BUILTIN_VOICE_COMMAND_PHRASES).map((marker) => (
+            <div className="space-y-1 pl-2">
+              <div className="flex items-center gap-2">
                 <button
-                  key={marker}
                   type="button"
-                  title={`Append "${marker}" to Test Rule Pipeline`}
-                  onClick={() => {
-                    setCopiedPreview(false);
-                    setPolishPreviewInput((prev) =>
-                      prev.trim() ? `${prev.trimEnd()} ${marker}` : marker,
-                    );
-                    polishPreviewInputRef.current?.focus();
-                  }}
-                  className="rounded-full border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 font-mono text-[9px] text-zinc-400 transition hover:border-sky-600/60 hover:text-sky-200"
+                  aria-expanded={showBuiltinMarkerChips}
+                  onClick={() => setShowBuiltinMarkerChips((prev) => !prev)}
+                  className="text-[10px] font-medium text-zinc-500 transition hover:text-zinc-200"
                 >
-                  {marker}
+                  {showBuiltinMarkerChips ? "Hide markers" : "Show markers"}
                 </button>
-              ))}
+              </div>
+              {showBuiltinMarkerChips && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {Array.from(BUILTIN_VOICE_COMMAND_PHRASES).map((marker) => (
+                    <button
+                      key={marker}
+                      type="button"
+                      title={`Append "${marker}" to Test Rule Pipeline`}
+                      onClick={() => {
+                        setCopiedPreview(false);
+                        setPolishPreviewInput((prev) =>
+                          prev.trim() ? `${prev.trimEnd()} ${marker}` : marker,
+                        );
+                        polishPreviewInputRef.current?.focus();
+                      }}
+                      className="rounded-full border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 font-mono text-[9px] text-zinc-400 transition hover:border-sky-600/60 hover:text-sky-200"
+                    >
+                      {marker}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div
@@ -3467,6 +3482,23 @@ export function SettingsForm({
                                     <div className="flex shrink-0 items-center gap-2">
                                       <button
                                         type="button"
+                                        onClick={() => {
+                                          setCopiedPreview(false);
+                                          setPolishPreviewInput(rule.phrase);
+                                          polishPreviewInputRef.current?.scrollIntoView(
+                                            {
+                                              behavior: "smooth",
+                                              block: "center",
+                                            },
+                                          );
+                                          polishPreviewInputRef.current?.focus();
+                                        }}
+                                        className="text-[10px] text-zinc-400 hover:text-sky-200"
+                                      >
+                                        Test
+                                      </button>
+                                      <button
+                                        type="button"
                                         disabled={!tauriAvailable || !rule.replacement}
                                         onClick={() => {
                                           void copyTextToClipboard(rule.replacement)
@@ -3552,14 +3584,24 @@ export function SettingsForm({
                         <span className="min-w-0 truncate">
                           Removed &ldquo;{lastRemovedCmd.rule.phrase}&rdquo;.
                         </span>
-                        <button
-                          type="button"
-                          disabled={savingVoiceCmds}
-                          onClick={undoRemoveCustomVoiceCommand}
-                          className="shrink-0 rounded border border-sky-600/60 bg-sky-950/40 px-2 py-0.5 text-[10px] font-medium text-sky-200 hover:bg-sky-900/50 disabled:opacity-45"
-                        >
-                          Undo
-                        </button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={savingVoiceCmds}
+                            onClick={undoRemoveCustomVoiceCommand}
+                            className="rounded border border-sky-600/60 bg-sky-950/40 px-2 py-0.5 text-[10px] font-medium text-sky-200 hover:bg-sky-900/50 disabled:opacity-45"
+                          >
+                            Undo
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Dismiss undo bar"
+                            onClick={() => setLastRemovedCmd(null)}
+                            className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:text-zinc-100"
+                          >
+                            ×
+                          </button>
+                        </div>
                       </div>
                     )}
                   </>

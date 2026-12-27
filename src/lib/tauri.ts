@@ -502,12 +502,22 @@ export interface ConfigBackupStatus {
   latest_modified_unix_secs: number | null;
 }
 
+export interface BackupFileInfo {
+  name: string;
+  size_bytes: number;
+  modified_epoch_secs: number;
+}
+
 export async function restorePreviousConfigBackup(): Promise<AppConfig> {
   return invoke<AppConfig>("restore_previous_config_backup");
 }
 
 export async function getConfigBackupStatus(): Promise<ConfigBackupStatus> {
   return invoke<ConfigBackupStatus>("get_config_backup_status");
+}
+
+export async function getConfigBackupsInfo(): Promise<BackupFileInfo[]> {
+  return invoke<BackupFileInfo[]>("get_config_backups_info");
 }
 
 export async function resetStats(): Promise<DictationStats> {

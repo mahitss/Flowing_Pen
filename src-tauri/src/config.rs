@@ -688,6 +688,45 @@ pub struct ConfigBackupStatus {
     pub latest_modified_unix_secs: Option<u64>,
 }
 
+/// Metadata for a single rolling `config.bak.N.json` backup slot.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BackupFileInfo {
+    pub name: String,
+    pub size_bytes: u64,
+    pub modified_epoch_secs: u64,
+}
+
+/// Returns metadata for each existing rolling backup slot (`config.bak.1..3.json`).
+pub fn list_config_backups_meta(config_path: &Path) -> Vec<BackupFileInfo> {
+    let mut items = Vec::new();
+    for slot in 1..=3 {
+        let path = config_backup_path(config_path, slot);
+        if !path.exists() {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| format!("config.bak.{slot}.json"));
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        let size_bytes = meta.len();
+        let modified_epoch_secs = meta
+            .modified()
+            .ok()
+            .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        items.push(BackupFileInfo {
+            name,
+            size_bytes,
+            modified_epoch_secs,
+        });
+    }
+    items
+}
+
 /// Inspects up to 3 rolling config backup slots (`config.bak.1..3.json`).
 pub fn inspect_config_backups(config_path: &Path) -> ConfigBackupStatus {
     let mut count = 0usize;
@@ -1361,6 +1400,38 @@ mod tests {
         let s3 = inspect_config_backups(&cfg_path);
         assert_eq!(s3.count, 3);
         assert!(s3.latest_modified_unix_secs.is_some());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn list_config_backups_meta_reports_existing_slots() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("flowing_pen_bak_meta_{unique}"));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let cfg_path = dir.join("config.json");
+
+        assert!(list_config_backups_meta(&cfg_path).is_empty());
+
+        save_config_at(&cfg_path, &AppConfig::default()).expect("save config");
+        rotate_config_backups(&cfg_path, 3).expect("rotate 1");
+        let one = list_config_backups_meta(&cfg_path);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].name, "config.bak.1.json");
+        assert!(one[0].size_bytes > 0);
+        assert!(one[0].modified_epoch_secs > 0);
+
+        rotate_config_backups(&cfg_path, 3).expect("rotate 2");
+        rotate_config_backups(&cfg_path, 3).expect("rotate 3");
+        let three = list_config_backups_meta(&cfg_path);
+        assert_eq!(three.len(), 3);
+        assert_eq!(three[0].name, "config.bak.1.json");
+        assert_eq!(three[1].name, "config.bak.2.json");
+        assert_eq!(three[2].name, "config.bak.3.json");
+        assert!(three.iter().all(|b| b.size_bytes > 0));
 
         let _ = fs::remove_dir_all(&dir);
     }

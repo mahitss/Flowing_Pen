@@ -26,6 +26,7 @@ import {
   getAutostartStatus,
   getConfig,
   getConfigBackupStatus,
+  getConfigBackupsInfo,
   getConfigDirPath,
   getDiagnosticsSnapshot,
   getDiagnosticsSummaryText,
@@ -81,6 +82,7 @@ import {
   type ApiKeySlot,
   type AppConfig,
   type AppRule,
+  type BackupFileInfo,
   type ConfigBackupStatus,
   type CustomAppRule,
   type DictationStats,
@@ -312,6 +314,7 @@ export function SettingsForm({
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [backupStatus, setBackupStatus] = useState<ConfigBackupStatus | null>(null);
+  const [backupFiles, setBackupFiles] = useState<BackupFileInfo[]>([]);
   const [showPasteImport, setShowPasteImport] = useState(false);
   const [pasteImportJson, setPasteImportJson] = useState("");
   const [exportCopied, setExportCopied] = useState(false);
@@ -321,6 +324,7 @@ export function SettingsForm({
   const [sessionStats, setSessionStats] = useState<SessionStats | null>(null);
   const [recentSearch, setRecentSearch] = useState("");
   const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [expandedEntryIds, setExpandedEntryIds] = useState<Record<number, boolean>>({});
   const [copiedPinnedCount, setCopiedPinnedCount] = useState<number | null>(null);
   const [copiedExportMd, setCopiedExportMd] = useState(false);
   const [exportedHistoryFile, setExportedHistoryFile] = useState<string | null>(null);
@@ -724,6 +728,11 @@ export function SettingsForm({
     void getConfigBackupStatus()
       .then((status) => {
         if (!disposed) setBackupStatus(status);
+      })
+      .catch(() => {});
+    void getConfigBackupsInfo()
+      .then((files) => {
+        if (!disposed) setBackupFiles(files);
       })
       .catch(() => {});
     return () => {
@@ -3797,6 +3806,47 @@ export function SettingsForm({
           {backupError && (
             <p className="text-[11px] text-rose-300">{backupError}</p>
           )}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-2 text-[10px]">
+            <div className="min-w-0 flex-1 font-mono text-zinc-400">
+              {backupFiles.length === 0 ? (
+                <span className="text-zinc-500">No backups yet</span>
+              ) : (
+                <span>
+                  Backups:{" "}
+                  {backupFiles.map((b, i) => {
+                    const sizeLabel =
+                      b.size_bytes >= 1024
+                        ? `${(b.size_bytes / 1024).toFixed(1)} KB`
+                        : `${b.size_bytes} B`;
+                    const tsTitle = b.modified_epoch_secs
+                      ? new Date(b.modified_epoch_secs * 1000).toLocaleString()
+                      : "Unknown modified time";
+                    return (
+                      <span key={b.name} title={tsTitle}>
+                        {i > 0 ? " · " : ""}
+                        <span className="text-zinc-200">{b.name}</span> ({sizeLabel})
+                      </span>
+                    );
+                  })}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={!tauriAvailable}
+              onClick={() => {
+                void getConfigBackupStatus()
+                  .then((s) => setBackupStatus(s))
+                  .catch(() => {});
+                void getConfigBackupsInfo()
+                  .then((files) => setBackupFiles(files))
+                  .catch(() => {});
+              }}
+              className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+            >
+              Refresh
+            </button>
+          </div>
         </div>
 
         <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
@@ -4479,31 +4529,6 @@ export function SettingsForm({
               </button>
               <button
                 type="button"
-                disabled={
-                  !tauriAvailable ||
-                  !recentDictations.some((entry) => entry.pinned)
-                }
-                onClick={() => {
-                  void copyPinnedDictations()
-                    .then((count) => {
-                      setCopiedPinnedCount(count);
-                      setRecentStatus(`Copied ${count} pinned dictation(s).`);
-                      window.setTimeout(() => setCopiedPinnedCount(null), 1800);
-                    })
-                    .catch((err) =>
-                      setRecentStatus(
-                        err instanceof Error ? err.message : String(err),
-                      ),
-                    );
-                }}
-                className="rounded border border-amber-600/60 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-950/50 disabled:opacity-45"
-              >
-                {copiedPinnedCount !== null
-                  ? `Copied ${copiedPinnedCount} ✓`
-                  : "Copy Pinned"}
-              </button>
-              <button
-                type="button"
                 disabled={!tauriAvailable || recentDictations.length === 0}
                 onClick={() => {
                   void copyHistoryExport("md")
@@ -4680,6 +4705,29 @@ export function SettingsForm({
                   >
                     Pinned only
                   </button>
+                  <button
+                    type="button"
+                    disabled={
+                      !tauriAvailable ||
+                      !recentDictations.some((entry) => entry.pinned)
+                    }
+                    onClick={() => {
+                      void copyPinnedDictations()
+                        .then((count) => {
+                          setCopiedPinnedCount(count);
+                          setRecentStatus(`Copied ${count} pinned dictation(s).`);
+                          window.setTimeout(() => setCopiedPinnedCount(null), 1800);
+                        })
+                        .catch((err) =>
+                          setRecentStatus(
+                            err instanceof Error ? err.message : String(err),
+                          ),
+                        );
+                    }}
+                    className="shrink-0 rounded border border-amber-600/60 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-amber-200 hover:bg-amber-950/50 disabled:opacity-45"
+                  >
+                    {copiedPinnedCount !== null ? "Copied ✓" : "Copy Pinned"}
+                  </button>
                   {hasFilter && (
                     <span className="shrink-0 font-mono text-[10px] text-zinc-400">
                       Showing {filtered.length} of {recentDictations.length}
@@ -4726,7 +4774,10 @@ export function SettingsForm({
                     </div>
                   ) : (
                   <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-                    {filtered.map((entry) => (
+                    {filtered.map((entry) => {
+                      const isLong = entry.text.length > 180;
+                      const isExpanded = Boolean(expandedEntryIds[entry.id]);
+                      return (
                   <li
                     key={entry.id}
                     className={`flex items-start justify-between gap-2 rounded border px-2.5 py-1.5 ${
@@ -4749,9 +4800,33 @@ export function SettingsForm({
                           {entry.engine}
                         </span>
                       </div>
-                      <p className="truncate text-[11px] text-zinc-200">
-                        {entry.text}
+                      <p
+                        className={`text-[11px] text-zinc-200 ${
+                          isLong && !isExpanded
+                            ? "line-clamp-2 break-words"
+                            : isExpanded
+                              ? "whitespace-pre-wrap break-words"
+                              : "truncate"
+                        }`}
+                      >
+                        {isLong && !isExpanded
+                          ? `${entry.text.slice(0, 180)}…`
+                          : entry.text}
                       </p>
+                      {isLong && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedEntryIds((prev) => ({
+                              ...prev,
+                              [entry.id]: !prev[entry.id],
+                            }))
+                          }
+                          className="text-[10px] font-medium text-sky-300 hover:text-sky-200"
+                        >
+                          {isExpanded ? "Show less" : "Show more"}
+                        </button>
+                      )}
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <button
@@ -4796,7 +4871,8 @@ export function SettingsForm({
                       </button>
                     </div>
                   </li>
-                ))}
+                      );
+                    })}
             </ul>
                   )
           ) : (

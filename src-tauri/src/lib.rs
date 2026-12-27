@@ -176,6 +176,16 @@ pub fn retain_pinned_or_clear(entries: &mut VecDeque<RecentDictation>, force: bo
     }
 }
 
+/// Joins only pinned dictation texts with blank lines (`"\n\n"`). Returns `""` when none are pinned.
+pub fn format_pinned_plain_text(entries: &[RecentDictation]) -> String {
+    entries
+        .iter()
+        .filter(|e| e.pinned)
+        .map(|e| e.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 pub fn format_pinned_dictations(entries: &VecDeque<RecentDictation>) -> Option<(String, usize)> {
     let pinned: Vec<&str> = entries
         .iter()
@@ -2420,6 +2430,13 @@ fn get_config_backup_status() -> Result<config::ConfigBackupStatus, String> {
     Ok(config::inspect_config_backups(&path))
 }
 
+#[tauri::command]
+fn get_config_backups_info() -> Vec<config::BackupFileInfo> {
+    config::config_path()
+        .map(|p| config::list_config_backups_meta(&p))
+        .unwrap_or_default()
+}
+
 pub fn restore_scratchpad_snapshot(
     current: &mut String,
     snapshot: &mut Option<String>,
@@ -4575,6 +4592,7 @@ pub fn run() {
             reset_stats,
             restore_previous_config_backup,
             get_config_backup_status,
+            get_config_backups_info,
             transcribe_audio_file,
             transcribe_audio_bytes,
             has_last_audio,
@@ -5062,6 +5080,38 @@ mod tests {
             format_pinned_dictations(&entries),
             Some(("first pinned\n\nsecond pinned".to_string(), 2))
         );
+    }
+
+    #[test]
+    fn format_pinned_plain_text_joins_pinned_only() {
+        assert_eq!(format_pinned_plain_text(&[]), "");
+        let entries = vec![
+            RecentDictation {
+                id: 1,
+                text: "alpha".to_string(),
+                engine: "Local Whisper".to_string(),
+                smart_mode: "General".to_string(),
+                timestamp_ms: 1,
+                pinned: false,
+            },
+            RecentDictation {
+                id: 2,
+                text: "beta".to_string(),
+                engine: "Local Whisper".to_string(),
+                smart_mode: "General".to_string(),
+                timestamp_ms: 2,
+                pinned: true,
+            },
+            RecentDictation {
+                id: 3,
+                text: "gamma".to_string(),
+                engine: "Groq".to_string(),
+                smart_mode: "Chat".to_string(),
+                timestamp_ms: 3,
+                pinned: true,
+            },
+        ];
+        assert_eq!(format_pinned_plain_text(&entries), "beta\n\ngamma");
     }
 
     #[test]

@@ -355,6 +355,7 @@ export function SettingsForm({
   const [cmdDupError, setCmdDupError] = useState<string | null>(null);
   const [confirmClearCmds, setConfirmClearCmds] = useState(false);
   const [copiedPreview, setCopiedPreview] = useState(false);
+  const [copiedCmdIdx, setCopiedCmdIdx] = useState<number | null>(null);
   const [cmdFilter, setCmdFilter] = useState("");
   const [editingCmdIdx, setEditingCmdIdx] = useState<number | null>(null);
   const [editCmdPhrase, setEditCmdPhrase] = useState("");
@@ -365,6 +366,7 @@ export function SettingsForm({
   const [polishPreviewInput, setPolishPreviewInput] = useState("");
   const [polishPreviewOutput, setPolishPreviewOutput] = useState("");
   const cmdFilterInputRef = useRef<HTMLInputElement | null>(null);
+  const cmdPhraseInputRef = useRef<HTMLInputElement | null>(null);
   const polishPreviewInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -3144,6 +3146,7 @@ export function SettingsForm({
                     )}
                     <div className="flex flex-wrap gap-1.5">
                       <input
+                        ref={cmdPhraseInputRef}
                         type="text"
                         value={cmdPhrase}
                         disabled={!draft.enable_voice_commands}
@@ -3289,6 +3292,38 @@ export function SettingsForm({
                                     <div className="flex shrink-0 items-center gap-2">
                                       <button
                                         type="button"
+                                        disabled={!tauriAvailable || !rule.replacement}
+                                        onClick={() => {
+                                          void copyTextToClipboard(rule.replacement)
+                                            .then(() => {
+                                              setCopiedCmdIdx(idx);
+                                              window.setTimeout(() => {
+                                                setCopiedCmdIdx((cur) =>
+                                                  cur === idx ? null : cur,
+                                                );
+                                              }, 1600);
+                                            })
+                                            .catch(() => {});
+                                        }}
+                                        className="text-[10px] text-zinc-400 hover:text-emerald-300 disabled:opacity-45"
+                                      >
+                                        {copiedCmdIdx === idx ? "Copied ✓" : "Copy"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={!draft.enable_voice_commands}
+                                        onClick={() => {
+                                          setCmdPhrase(`${rule.phrase} copy`);
+                                          setCmdReplacement(rule.replacement);
+                                          setCmdDupError(null);
+                                          cmdPhraseInputRef.current?.focus();
+                                        }}
+                                        className="text-[10px] text-zinc-400 hover:text-amber-300 disabled:opacity-45"
+                                      >
+                                        Clone
+                                      </button>
+                                      <button
+                                        type="button"
                                         onClick={() =>
                                           startEditCustomVoiceCommand(idx, rule)
                                         }
@@ -3305,6 +3340,9 @@ export function SettingsForm({
                                               prev.custom_voice_commands ?? []
                                             ).filter((_, i) => i !== idx),
                                           }));
+                                          if (copiedCmdIdx === idx) {
+                                            setCopiedCmdIdx(null);
+                                          }
                                           if (editingCmdIdx === idx) {
                                             cancelEditCustomVoiceCommand();
                                           } else if (
@@ -3471,6 +3509,24 @@ export function SettingsForm({
                   Test Rule Pipeline{" "}
                   <span className="font-normal text-zinc-500">(uses saved settings)</span>
                 </label>
+                {(() => {
+                  const draftCmds = draft.custom_voice_commands ?? [];
+                  const savedCmds = config.custom_voice_commands ?? [];
+                  const hasUnsavedVoiceCommandChanges =
+                    draft.enable_voice_commands !==
+                      (config.enable_voice_commands ?? false) ||
+                    draftCmds.length !== savedCmds.length ||
+                    draftCmds.some(
+                      (r, i) =>
+                        r.phrase !== savedCmds[i]?.phrase ||
+                        r.replacement !== savedCmds[i]?.replacement,
+                    );
+                  return hasUnsavedVoiceCommandChanges ? (
+                    <p role="status" className="text-[10px] text-amber-300">
+                      Unsaved rule changes — save settings to reflect them in live preview and dictation.
+                    </p>
+                  ) : null;
+                })()}
                 <div className="flex gap-1.5">
                   <input
                     ref={polishPreviewInputRef}

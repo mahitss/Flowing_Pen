@@ -108,6 +108,7 @@ import {
   type SessionStats,
   type SttLanguage,
   type UpdateCheckResult,
+  type VoiceCommandRule,
   type VoiceMacro,
 } from "../lib/tauri";
 
@@ -354,6 +355,11 @@ export function SettingsForm({
   const [cmdIoError, setCmdIoError] = useState<string | null>(null);
   const [cmdDupError, setCmdDupError] = useState<string | null>(null);
   const [confirmClearCmds, setConfirmClearCmds] = useState(false);
+  const [savingVoiceCmds, setSavingVoiceCmds] = useState(false);
+  const [lastRemovedCmd, setLastRemovedCmd] = useState<{
+    rule: VoiceCommandRule;
+    index: number;
+  } | null>(null);
   const [copiedPreview, setCopiedPreview] = useState(false);
   const [copiedCmdIdx, setCopiedCmdIdx] = useState<number | null>(null);
   const [cmdFilter, setCmdFilter] = useState("");
@@ -1203,6 +1209,54 @@ export function SettingsForm({
       ),
     }));
     cancelEditCustomVoiceCommand();
+  };
+
+  const saveVoiceCommandChangesNow = () => {
+    if (!tauriAvailable || savingVoiceCmds) return;
+    setSavingVoiceCmds(true);
+    setCmdIoError(null);
+    void updateConfig({
+      ...config,
+      enable_voice_commands: draft.enable_voice_commands,
+      custom_voice_commands: draft.custom_voice_commands ?? [],
+    })
+      .then(() => {
+        setLastRemovedCmd(null);
+        setCmdIoStatus("Saved spoken command settings.");
+        window.setTimeout(() => setCmdIoStatus(null), 2200);
+        if (polishPreviewInput) {
+          void previewProsePolish(polishPreviewInput)
+            .then((res) => setPolishPreviewOutput(res))
+            .catch(() => {});
+        }
+      })
+      .catch((err) =>
+        setCmdIoError(err instanceof Error ? err.message : String(err)),
+      )
+      .finally(() => setSavingVoiceCmds(false));
+  };
+
+  const undoRemoveCustomVoiceCommand = () => {
+    if (!lastRemovedCmd) return;
+    const { rule, index } = lastRemovedCmd;
+    const current = draft.custom_voice_commands ?? [];
+    const isDup = current.some(
+      (r) => r.phrase.trim().toLowerCase() === rule.phrase.trim().toLowerCase(),
+    );
+    if (isDup) {
+      setLastRemovedCmd(null);
+      setCmdDupError("Phrase already exists.");
+      return;
+    }
+    const insertAt = Math.min(Math.max(0, index), current.length);
+    const next = [...current];
+    next.splice(insertAt, 0, rule);
+    setDraft((prev) => ({
+      ...prev,
+      custom_voice_commands: next,
+    }));
+    setCmdDupError(null);
+    setLastRemovedCmd(null);
   };
 
   const jumpToSection = (
@@ -3333,7 +3387,12 @@ export function SettingsForm({
                                       </button>
                                       <button
                                         type="button"
+                                        disabled={savingVoiceCmds}
                                         onClick={() => {
+                                          setLastRemovedCmd({
+                                            rule: { ...rule },
+                                            index: idx,
+                                          });
                                           setDraft((prev) => ({
                                             ...prev,
                                             custom_voice_commands: (
@@ -3352,7 +3411,7 @@ export function SettingsForm({
                                             setEditingCmdIdx(editingCmdIdx - 1);
                                           }
                                         }}
-                                        className="text-[10px] text-zinc-400 hover:text-rose-300"
+                                        className="text-[10px] text-zinc-400 hover:text-rose-300 disabled:opacity-45"
                                       >
                                         Remove
                                       </button>
@@ -3364,6 +3423,24 @@ export function SettingsForm({
                           })}
                         </ul>
                       ))}
+                    {lastRemovedCmd && (
+                      <div
+                        role="status"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-900/70 px-2 py-1 text-[10px] text-zinc-300"
+                      >
+                        <span className="min-w-0 truncate">
+                          Removed &ldquo;{lastRemovedCmd.rule.phrase}&rdquo;.
+                        </span>
+                        <button
+                          type="button"
+                          disabled={savingVoiceCmds}
+                          onClick={undoRemoveCustomVoiceCommand}
+                          className="shrink-0 rounded border border-sky-600/60 bg-sky-950/40 px-2 py-0.5 text-[10px] font-medium text-sky-200 hover:bg-sky-900/50 disabled:opacity-45"
+                        >
+                          Undo
+                        </button>
+                      </div>
+                    )}
                   </>
                 );
               })()}
@@ -3403,6 +3480,7 @@ export function SettingsForm({
                   type="button"
                   disabled={
                     !tauriAvailable ||
+                    savingVoiceCmds ||
                     (draft.custom_voice_commands ?? []).length === 0
                   }
                   onClick={() => {
@@ -3424,6 +3502,7 @@ export function SettingsForm({
                         }));
                         setCmdDupError(null);
                         setCmdFilter("");
+                        setLastRemovedCmd(null);
                         cancelEditCustomVoiceCommand();
                         setCmdIoStatus("Cleared all custom rules.");
                         window.setTimeout(() => setCmdIoStatus(null), 2200);
@@ -3475,6 +3554,7 @@ export function SettingsForm({
                             setCmdImportRaw("");
                             setShowCmdImport(false);
                             setCmdFilter("");
+                            setLastRemovedCmd(null);
                             cancelEditCustomVoiceCommand();
                             setCmdIoStatus(`Imported ${rules.length} custom rule(s).`);
                             window.setTimeout(() => setCmdIoStatus(null), 2400);
@@ -3522,9 +3602,22 @@ export function SettingsForm({
                         r.replacement !== savedCmds[i]?.replacement,
                     );
                   return hasUnsavedVoiceCommandChanges ? (
-                    <p role="status" className="text-[10px] text-amber-300">
-                      Unsaved rule changes — save settings to reflect them in live preview and dictation.
-                    </p>
+                    <div
+                      role="status"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-600/50 bg-amber-950/30 px-2 py-1 text-[10px] text-amber-300"
+                    >
+                      <span>
+                        Unsaved rule changes — save settings to reflect them in live preview and dictation.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!tauriAvailable || savingVoiceCmds}
+                        onClick={saveVoiceCommandChangesNow}
+                        className="shrink-0 rounded border border-amber-500/70 bg-amber-900/50 px-2 py-0.5 text-[10px] font-medium text-amber-100 hover:bg-amber-800/60 disabled:opacity-45"
+                      >
+                        {savingVoiceCmds ? "Saving…" : "Save now"}
+                      </button>
+                    </div>
                   ) : null;
                 })()}
                 <div className="flex gap-1.5">

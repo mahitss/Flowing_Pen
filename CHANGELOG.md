@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.16.0
+
+Custom rule ergonomics release (M115.1): **Unsaved Rule Warning**, **`Clone` Shortcut**, and **Per-Row `Copy` Action**.
+
+### What's New
+- **Unsaved-Changes Hint on `Test Rule Pipeline`:** Compares `draft.enable_voice_commands` and `draft.custom_voice_commands` against saved `config` and shows an amber warning (`Unsaved rule changes — save settings to reflect them in live preview and dictation.`) when they differ.
+- **`Clone` Shortcut on Custom Rule Rows:** Compact **Clone** button beside **Edit** pre-fills `${rule.phrase} copy` and `rule.replacement`, clears duplicate errors, and focuses the add-rule phrase input.
+- **Per-Row `Copy` Action:** Compact **Copy** (`Copied ✓`, `1600ms`) button on each rule row copying `rule.replacement` directly to the clipboard (disabled when unavailable or empty).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.15.0
 
 Preview & keyboard ergonomics release (M113.1): **`Try sample` Chip**, **Preview Output Stats**, and **Focus Return on Clear**.

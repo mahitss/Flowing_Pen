@@ -355,6 +355,11 @@ export function SettingsForm({
   const [cmdDupError, setCmdDupError] = useState<string | null>(null);
   const [confirmClearCmds, setConfirmClearCmds] = useState(false);
   const [copiedPreview, setCopiedPreview] = useState(false);
+  const [cmdFilter, setCmdFilter] = useState("");
+  const [editingCmdIdx, setEditingCmdIdx] = useState<number | null>(null);
+  const [editCmdPhrase, setEditCmdPhrase] = useState("");
+  const [editCmdReplacement, setEditCmdReplacement] = useState("");
+  const [editCmdError, setEditCmdError] = useState<string | null>(null);
   const [showCmdImport, setShowCmdImport] = useState(false);
   const [cmdImportRaw, setCmdImportRaw] = useState("");
   const [polishPreviewInput, setPolishPreviewInput] = useState("");
@@ -1154,6 +1159,46 @@ export function SettingsForm({
     }));
     setCmdPhrase("");
     setCmdReplacement("");
+  };
+
+  const startEditCustomVoiceCommand = (
+    idx: number,
+    rule: { phrase: string; replacement: string },
+  ) => {
+    setEditingCmdIdx(idx);
+    setEditCmdPhrase(rule.phrase);
+    setEditCmdReplacement(rule.replacement);
+    setEditCmdError(null);
+  };
+
+  const cancelEditCustomVoiceCommand = () => {
+    setEditingCmdIdx(null);
+    setEditCmdError(null);
+  };
+
+  const saveEditCustomVoiceCommand = () => {
+    if (editingCmdIdx === null) return;
+    const phrase = editCmdPhrase.trim();
+    if (!phrase) {
+      setEditCmdError("Phrase cannot be empty.");
+      return;
+    }
+    const isDup = (draft.custom_voice_commands ?? []).some(
+      (r, i) =>
+        i !== editingCmdIdx &&
+        r.phrase.trim().toLowerCase() === phrase.toLowerCase(),
+    );
+    if (isDup) {
+      setEditCmdError("Phrase already exists.");
+      return;
+    }
+    setDraft((prev) => ({
+      ...prev,
+      custom_voice_commands: (prev.custom_voice_commands ?? []).map((r, i) =>
+        i === editingCmdIdx ? { phrase, replacement: editCmdReplacement } : r,
+      ),
+    }));
+    cancelEditCustomVoiceCommand();
   };
 
   const jumpToSection = (
@@ -3034,102 +3079,250 @@ export function SettingsForm({
             </div>
 
             <div className="space-y-1.5 pl-2">
-              <p className="text-[10px] font-medium text-zinc-400">
-                Custom Spoken Phrase Replacements
-                {(draft.custom_voice_commands ?? []).length > 0
-                  ? ` (${(draft.custom_voice_commands ?? []).length})`
-                  : ""}{" "}
-                <span className="font-normal text-zinc-500">(optional, longest phrase first)</span>
-              </p>
-              {!draft.enable_voice_commands && (
-                <p className="text-[10px] text-zinc-500">
-                  Enable Spoken Formatting Commands above to apply custom phrase replacements.
-                </p>
-              )}
-              <div className="flex flex-wrap gap-1.5">
-                <input
-                  type="text"
-                  value={cmdPhrase}
-                  disabled={!draft.enable_voice_commands}
-                  onChange={(e) => {
-                    setCmdPhrase(e.target.value);
-                    if (cmdDupError) setCmdDupError(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addCustomVoiceCommand();
-                    }
-                  }}
-                  placeholder="Spoken phrase (e.g. arrow sign)"
-                  aria-label="Custom spoken phrase"
-                  className="min-w-[140px] flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
-                />
-                <input
-                  type="text"
-                  value={cmdReplacement}
-                  disabled={!draft.enable_voice_commands}
-                  onChange={(e) => setCmdReplacement(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addCustomVoiceCommand();
-                    }
-                  }}
-                  placeholder="Replacement (e.g. =>)"
-                  aria-label="Custom spoken replacement"
-                  className="min-w-[120px] flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
-                />
-                <button
-                  type="button"
-                  disabled={!draft.enable_voice_commands || !cmdPhrase.trim()}
-                  onClick={addCustomVoiceCommand}
-                  className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
-                >
-                  Add
-                </button>
-              </div>
-              {cmdDupError && (
-                <p role="alert" className="text-[10px] text-amber-300">
-                  {cmdDupError}
-                </p>
-              )}
-              {(draft.custom_voice_commands ?? []).length > 0 && (
-                <ul className="space-y-1 pt-0.5">
-                  {(draft.custom_voice_commands ?? []).map((rule, idx) => (
-                    <li
-                      key={`${rule.phrase}-${idx}`}
-                      className={`flex items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-950/70 px-2 py-1 text-[11px] ${
-                        draft.enable_voice_commands ? "text-zinc-200" : "text-zinc-500"
-                      }`}
-                    >
-                      <span className="min-w-0 truncate">
-                        <span className="font-medium">&ldquo;{rule.phrase}&rdquo;</span>
-                        <span className="mx-1.5 text-zinc-500">→</span>
-                        {rule.replacement ? (
-                          <span className="font-mono">{rule.replacement}</span>
-                        ) : (
-                          <span className="italic text-zinc-500">(empty)</span>
-                        )}
-                      </span>
+              {(() => {
+                const allCmds = draft.custom_voice_commands ?? [];
+                const q = cmdFilter.trim().toLowerCase();
+                const indexed = allCmds.map((rule, idx) => ({ rule, idx }));
+                const visibleCmds = q
+                  ? indexed.filter(
+                      ({ rule }) =>
+                        rule.phrase.toLowerCase().includes(q) ||
+                        rule.replacement.toLowerCase().includes(q),
+                    )
+                  : indexed;
+                return (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[10px] font-medium text-zinc-400">
+                        Custom Spoken Phrase Replacements
+                        {allCmds.length > 0 ? ` (${allCmds.length})` : ""}{" "}
+                        <span className="font-normal text-zinc-500">
+                          (optional, longest phrase first)
+                        </span>
+                      </p>
+                      {allCmds.length > 0 && (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            value={cmdFilter}
+                            onChange={(e) => setCmdFilter(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") setCmdFilter("");
+                            }}
+                            placeholder="Filter rules…"
+                            aria-label="Filter custom spoken rules"
+                            className="w-32 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                          />
+                          {cmdFilter && (
+                            <button
+                              type="button"
+                              aria-label="Clear rules filter"
+                              onClick={() => setCmdFilter("")}
+                              className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:text-zinc-100"
+                            >
+                              ×
+                            </button>
+                          )}
+                          {q && (
+                            <span className="font-mono text-[9px] text-zinc-400">
+                              Showing {visibleCmds.length} of {allCmds.length}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    {!draft.enable_voice_commands && (
+                      <p className="text-[10px] text-zinc-500">
+                        Enable Spoken Formatting Commands above to apply custom phrase replacements.
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-1.5">
+                      <input
+                        type="text"
+                        value={cmdPhrase}
+                        disabled={!draft.enable_voice_commands}
+                        onChange={(e) => {
+                          setCmdPhrase(e.target.value);
+                          if (cmdDupError) setCmdDupError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addCustomVoiceCommand();
+                          }
+                        }}
+                        placeholder="Spoken phrase (e.g. arrow sign)"
+                        aria-label="Custom spoken phrase"
+                        className="min-w-[140px] flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
+                      />
+                      <input
+                        type="text"
+                        value={cmdReplacement}
+                        disabled={!draft.enable_voice_commands}
+                        onChange={(e) => setCmdReplacement(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addCustomVoiceCommand();
+                          }
+                        }}
+                        placeholder="Replacement (e.g. =>)"
+                        aria-label="Custom spoken replacement"
+                        className="min-w-[120px] flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
+                      />
                       <button
                         type="button"
-                        onClick={() =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            custom_voice_commands: (prev.custom_voice_commands ?? []).filter(
-                              (_, i) => i !== idx,
-                            ),
-                          }))
-                        }
-                        className="shrink-0 text-[10px] text-zinc-400 hover:text-rose-300"
+                        disabled={!draft.enable_voice_commands || !cmdPhrase.trim()}
+                        onClick={addCustomVoiceCommand}
+                        className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
                       >
-                        Remove
+                        Add
                       </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+                    </div>
+                    {cmdDupError && (
+                      <p role="alert" className="text-[10px] text-amber-300">
+                        {cmdDupError}
+                      </p>
+                    )}
+                    {allCmds.length > 0 &&
+                      (visibleCmds.length === 0 ? (
+                        <p className="text-[10px] text-zinc-500">
+                          No rules match &ldquo;{cmdFilter.trim()}&rdquo;.
+                        </p>
+                      ) : (
+                        <ul className="space-y-1 pt-0.5">
+                          {visibleCmds.map(({ rule, idx }) => {
+                            const isEditing = editingCmdIdx === idx;
+                            return (
+                              <li
+                                key={`${rule.phrase}-${idx}`}
+                                className={`rounded border border-zinc-800 bg-zinc-950/70 px-2 py-1 text-[11px] ${
+                                  draft.enable_voice_commands
+                                    ? "text-zinc-200"
+                                    : "text-zinc-500"
+                                }`}
+                              >
+                                {isEditing ? (
+                                  <div className="space-y-1">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <input
+                                        type="text"
+                                        value={editCmdPhrase}
+                                        onChange={(e) => {
+                                          setEditCmdPhrase(e.target.value);
+                                          if (editCmdError) setEditCmdError(null);
+                                        }}
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter") {
+                                            e.preventDefault();
+                                            saveEditCustomVoiceCommand();
+                                          } else if (e.key === "Escape") {
+                                            e.preventDefault();
+                                            cancelEditCustomVoiceCommand();
+                                          }
+                                        }}
+                                        aria-label="Edit spoken phrase"
+                                        className="min-w-[120px] flex-1 rounded border border-zinc-600 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-100 focus:border-zinc-400 focus:outline-none"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={editCmdReplacement}
+                                        onChange={(e) =>
+                                          setEditCmdReplacement(e.target.value)
+                                        }
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter") {
+                                            e.preventDefault();
+                                            saveEditCustomVoiceCommand();
+                                          } else if (e.key === "Escape") {
+                                            e.preventDefault();
+                                            cancelEditCustomVoiceCommand();
+                                          }
+                                        }}
+                                        aria-label="Edit spoken replacement"
+                                        className="min-w-[100px] flex-1 rounded border border-zinc-600 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-100 focus:border-zinc-400 focus:outline-none"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={saveEditCustomVoiceCommand}
+                                        className="shrink-0 rounded border border-emerald-600/60 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-900/50"
+                                      >
+                                        Save
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={cancelEditCustomVoiceCommand}
+                                        className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-400 hover:text-zinc-200"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                    {editCmdError && (
+                                      <p role="alert" className="text-[10px] text-amber-300">
+                                        {editCmdError}
+                                      </p>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="min-w-0 truncate">
+                                      <span className="font-medium">
+                                        &ldquo;{rule.phrase}&rdquo;
+                                      </span>
+                                      <span className="mx-1.5 text-zinc-500">→</span>
+                                      {rule.replacement ? (
+                                        <span className="font-mono">
+                                          {rule.replacement}
+                                        </span>
+                                      ) : (
+                                        <span className="italic text-zinc-500">
+                                          (empty)
+                                        </span>
+                                      )}
+                                    </span>
+                                    <div className="flex shrink-0 items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          startEditCustomVoiceCommand(idx, rule)
+                                        }
+                                        className="text-[10px] text-zinc-400 hover:text-sky-300"
+                                      >
+                                        Edit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setDraft((prev) => ({
+                                            ...prev,
+                                            custom_voice_commands: (
+                                              prev.custom_voice_commands ?? []
+                                            ).filter((_, i) => i !== idx),
+                                          }));
+                                          if (editingCmdIdx === idx) {
+                                            cancelEditCustomVoiceCommand();
+                                          } else if (
+                                            editingCmdIdx !== null &&
+                                            idx < editingCmdIdx
+                                          ) {
+                                            setEditingCmdIdx(editingCmdIdx - 1);
+                                          }
+                                        }}
+                                        className="text-[10px] text-zinc-400 hover:text-rose-300"
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ))}
+                  </>
+                );
+              })()}
 
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
                 <button
@@ -3186,6 +3379,8 @@ export function SettingsForm({
                           custom_voice_commands: [],
                         }));
                         setCmdDupError(null);
+                        setCmdFilter("");
+                        cancelEditCustomVoiceCommand();
                         setCmdIoStatus("Cleared all custom rules.");
                         window.setTimeout(() => setCmdIoStatus(null), 2200);
                       })
@@ -3235,6 +3430,8 @@ export function SettingsForm({
                             }));
                             setCmdImportRaw("");
                             setShowCmdImport(false);
+                            setCmdFilter("");
+                            cancelEditCustomVoiceCommand();
                             setCmdIoStatus(`Imported ${rules.length} custom rule(s).`);
                             window.setTimeout(() => setCmdIoStatus(null), 2400);
                           })
@@ -3268,14 +3465,28 @@ export function SettingsForm({
                   Test Rule Pipeline{" "}
                   <span className="font-normal text-zinc-500">(uses saved settings)</span>
                 </label>
-                <input
-                  id="polish-preview-input"
-                  type="text"
-                  value={polishPreviewInput}
-                  onChange={(e) => setPolishPreviewInput(e.target.value)}
-                  placeholder="Try: hello new line arrow sign world"
-                  className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
-                />
+                <div className="flex gap-1.5">
+                  <input
+                    id="polish-preview-input"
+                    type="text"
+                    value={polishPreviewInput}
+                    onChange={(e) => setPolishPreviewInput(e.target.value)}
+                    placeholder="Try: hello new line arrow sign world"
+                    className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={!polishPreviewInput}
+                    onClick={() => {
+                      setPolishPreviewInput("");
+                      setPolishPreviewOutput("");
+                      setCopiedPreview(false);
+                    }}
+                    className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                  >
+                    Clear
+                  </button>
+                </div>
                 {polishPreviewInput && (
                   <div className="flex items-start gap-1.5">
                     <pre className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950/80 px-2 py-1 font-mono text-[10px] text-emerald-300">

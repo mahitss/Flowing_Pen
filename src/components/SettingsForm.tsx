@@ -3159,6 +3159,26 @@ export function SettingsForm({
               />
             </div>
 
+            <div className="flex flex-wrap items-center gap-1 pl-2">
+              {Array.from(BUILTIN_VOICE_COMMAND_PHRASES).map((marker) => (
+                <button
+                  key={marker}
+                  type="button"
+                  title={`Append "${marker}" to Test Rule Pipeline`}
+                  onClick={() => {
+                    setCopiedPreview(false);
+                    setPolishPreviewInput((prev) =>
+                      prev.trim() ? `${prev.trimEnd()} ${marker}` : marker,
+                    );
+                    polishPreviewInputRef.current?.focus();
+                  }}
+                  className="rounded-full border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 font-mono text-[9px] text-zinc-400 transition hover:border-sky-600/60 hover:text-sky-200"
+                >
+                  {marker}
+                </button>
+              ))}
+            </div>
+
             <div
               className="space-y-1.5 pl-2"
               onKeyDown={(e) => {
@@ -3172,6 +3192,9 @@ export function SettingsForm({
             >
               {(() => {
                 const allCmds = draft.custom_voice_commands ?? [];
+                const shadowedVoiceCommandCount = allCmds.filter((r) =>
+                  BUILTIN_VOICE_COMMAND_PHRASES.has(r.phrase.trim().toLowerCase()),
+                ).length;
                 const q = cmdFilter.trim().toLowerCase();
                 const indexed = allCmds.map((rule, idx) => ({ rule, idx }));
                 const visibleCmds = q
@@ -3184,12 +3207,26 @@ export function SettingsForm({
                 return (
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[10px] font-medium text-zinc-400">
-                        Custom Spoken Phrase Replacements
-                        {allCmds.length > 0 ? ` (${allCmds.length})` : ""}{" "}
-                        <span className="font-normal text-zinc-500">
-                          (optional, longest phrase first)
+                      <p className="flex flex-wrap items-center gap-1.5 text-[10px] font-medium text-zinc-400">
+                        <span>
+                          Custom Spoken Phrase Replacements
+                          {allCmds.length > 0 ? ` (${allCmds.length})` : ""}{" "}
+                          <span className="font-normal text-zinc-500">
+                            (optional, longest phrase first)
+                          </span>
                         </span>
+                        {shadowedVoiceCommandCount > 0 && (
+                          <span
+                            role="note"
+                            className="rounded-full border border-amber-600/50 bg-amber-950/40 px-1.5 py-0.5 text-[9px] font-medium text-amber-300"
+                          >
+                            {shadowedVoiceCommandCount}{" "}
+                            {shadowedVoiceCommandCount === 1
+                              ? "overlaps"
+                              : "overlap"}{" "}
+                            built-in
+                          </span>
+                        )}
                       </p>
                       {allCmds.length > 0 && (
                         <div className="flex items-center gap-1">
@@ -3314,9 +3351,21 @@ export function SettingsForm({
                     )}
                     {allCmds.length > 0 &&
                       (visibleCmds.length === 0 ? (
-                        <p className="text-[10px] text-zinc-500">
-                          No rules match &ldquo;{cmdFilter.trim()}&rdquo;.
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-500">
+                          <span>
+                            No rules match &ldquo;{cmdFilter.trim()}&rdquo;.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCmdFilter("");
+                              cmdFilterInputRef.current?.focus();
+                            }}
+                            className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800"
+                          >
+                            Clear filter
+                          </button>
+                        </div>
                       ) : (
                         <ul className="space-y-1 pt-0.5">
                           {visibleCmds.map(({ rule, idx }) => {

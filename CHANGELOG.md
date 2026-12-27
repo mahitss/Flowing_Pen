@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.8.0
+
+Everyday clarity & diagnostics release (M099.1): **Pinned-Only History Filter**, **Paused-Hotkeys Banner**, and **Copy Diagnostics Summary**.
+
+### What's New
+- **Pinned-Only History Filter:** Compact **Pinned only** toggle chip beside the **Recent Dictations** search input, integrated with `Showing X of Y`, empty-state messages, and **Reset Filters**.
+- **Paused-Hotkeys Banner:** Slim amber inline banner at the top of Settings when hotkeys are paused (`Hotkeys are paused — dictation shortcuts won't fire.`) with a one-click **Resume** button.
+- **Copy Diagnostics Summary (`get_diagnostics_summary_text`):** Pure `format_diagnostics_summary` helper and **Copy Summary** (`Copied ✓`) button beside **Save Report** generating a secret-free plain-text snapshot.
+
+### Verification
+- 97/97 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.7.0
 
 Safety & diagnostics release (M097.1): **Clear Unpinned History (with Undo)**, **Mic Signal Diagnostics**, and **History Search Empty State**.

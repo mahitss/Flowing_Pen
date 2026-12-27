@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.11.0
+
+Ergonomics & extensibility release (M105.1): **Custom Spoken Phrase Replacements**, **Live Pinned Count Badge**, and **Settings Back-to-Top Link**.
+
+### What's New
+- **Custom Spoken Phrase Replacements (`custom_voice_commands`):** User-defined Unicode-safe `phrase => replacement` rules applied by `apply_custom_voice_commands` (case-insensitive, word-bounded, longest-phrase-first, skips blank phrases) immediately after `apply_voice_commands` under the `enable_voice_commands && apply_prose_polish` guard (skipped in Edit Mode, Preserve Raw apps, and smart terminal mode).
+- **Live Pinned Count Badge:** **Recent Dictations** `Pinned only` chip shows `Pinned only (N)` when at least one entry is pinned.
+- **Settings Back-to-Top Link:** Subtle `↑ Back to top` button beside **Save Settings** smoothly scrolls back to `#settings-jump-header`.
+
+### Verification
+- 102/102 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.10.0
 
 Voice actions & recovery release (M103.1): **Inline Spoken Formatting Commands**, **Backup Slot Restore**, and **History Entry Copy Feedback**.

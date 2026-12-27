@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.19.0
+
+Discoverability & filter UX release (M121.1): **Clickable Built-in Marker Chips**, **Shadowed-Rule Summary Badge**, and **Empty-Filter `Clear filter`**.
+
+### What's New
+- **Clickable Built-in Spoken Marker Chips:** Reuses `BUILTIN_VOICE_COMMAND_PHRASES` below **Spoken Formatting Commands**; clicking appends the marker to `#polish-preview-input` (with a leading space when non-empty), clears `copiedPreview`, and focuses `#polish-preview-input`.
+- **Shadowed-Rule Summary Badge:** Counts `custom_voice_commands` entries matching `BUILTIN_VOICE_COMMAND_PHRASES` and renders an inline amber badge (`1 overlaps built-in` / `N overlap built-in`) beside the heading when `> 0`.
+- **Empty-Filter `Clear filter` Button:** Compact **`Clear filter`** button inside the custom rule filter's zero-match state that resets `cmdFilter` and focuses `cmdFilterInputRef`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.18.0
 
 Custom rule power-user release (M119.1): **Built-in Collision Hint**, **`Copy Visible` Rules JSON**, and **`Ctrl+S` Quick Save**.

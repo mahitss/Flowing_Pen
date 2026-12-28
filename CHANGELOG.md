@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.22.0
+
+Custom rule power-user release (M127.1): **Clickable Shadow-Filter Toggle**, **Rule Reorder (`↑`/`↓`)**, and **Batch-Add Focus Flow**.
+
+### What's New
+- **Clickable `overlaps built-in` Filter Toggle:** `showShadowedOnly` state (auto-resets when `shadowedVoiceCommandCount === 0` or on **Clear filter**) turning the amber badge into a toggle button (`aria-pressed={shadowActive}`) filtering visible rows to only rules overlapping `BUILTIN_VOICE_COMMAND_PHRASES`, updating `Showing X of Y` and `Copy Visible`.
+- **Compact Rule Reorder (`↑` / `↓`):** `moveCustomVoiceCommand(index, delta)` buttons on each rule row (disabled when filtered, editing, saving, or at list boundaries).
+- **Batch-Add Focus Flow:** Returns focus to `cmdPhraseInputRef` after successfully adding a rule via **Add** or `Enter`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.21.0
 
 Custom rule ergonomics release (M125.1): **In-Place Swap (`⇄`)**, **`Saved ✓` Confirmation Pill**, and **Import Drawer `Escape` Close**.

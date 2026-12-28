@@ -378,6 +378,7 @@ export function SettingsForm({
   const copiedPreviewOutputTimerRef = useRef<number | null>(null);
   const [showBuiltinMarkerChips, setShowBuiltinMarkerChips] = useState(true);
   const [copiedVisibleCmds, setCopiedVisibleCmds] = useState(false);
+  const copiedVisibleCmdsTimerRef = useRef<number | null>(null);
   const [copiedCmdIdx, setCopiedCmdIdx] = useState<number | null>(null);
   const [copiedPairIdx, setCopiedPairIdx] = useState<number | null>(null);
   const [copiedAllPairs, setCopiedAllPairs] = useState(false);
@@ -406,6 +407,9 @@ export function SettingsForm({
       }
       if (copiedPreviewOutputTimerRef.current !== null) {
         window.clearTimeout(copiedPreviewOutputTimerRef.current);
+      }
+      if (copiedVisibleCmdsTimerRef.current !== null) {
+        window.clearTimeout(copiedVisibleCmdsTimerRef.current);
       }
     };
   }, []);
@@ -3497,8 +3501,22 @@ export function SettingsForm({
                             </button>
                           )}
                           {isFiltered && (
-                            <span className="font-mono text-[9px] text-zinc-400">
-                              Showing {visibleCmds.length} of {allCmds.length}
+                            <span className="inline-flex items-center gap-1 font-mono text-[9px] text-zinc-400">
+                              <span>
+                                Showing {visibleCmds.length} of {allCmds.length}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label="Reset rules filter"
+                                onClick={() => {
+                                  setCmdFilter("");
+                                  setShowShadowedOnly(false);
+                                  cmdFilterInputRef.current?.focus();
+                                }}
+                                className="rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 font-sans text-[9px] font-medium text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+                              >
+                                × Reset
+                              </button>
                             </span>
                           )}
                           {isFiltered && visibleCmds.length > 0 && (
@@ -3514,10 +3532,19 @@ export function SettingsForm({
                                 void copyTextToClipboard(json)
                                   .then(() => {
                                     setCopiedVisibleCmds(true);
-                                    window.setTimeout(
-                                      () => setCopiedVisibleCmds(false),
-                                      1600,
-                                    );
+                                    if (
+                                      copiedVisibleCmdsTimerRef.current !== null
+                                    ) {
+                                      window.clearTimeout(
+                                        copiedVisibleCmdsTimerRef.current,
+                                      );
+                                    }
+                                    copiedVisibleCmdsTimerRef.current =
+                                      window.setTimeout(() => {
+                                        setCopiedVisibleCmds(false);
+                                        copiedVisibleCmdsTimerRef.current =
+                                          null;
+                                      }, 1600);
                                   })
                                   .catch(() => {});
                               }}
@@ -3681,7 +3708,14 @@ export function SettingsForm({
                                           if (editCmdError) setEditCmdError(null);
                                         }}
                                         onKeyDown={(e) => {
-                                          if (e.key === "Enter") {
+                                          if (
+                                            (e.ctrlKey || e.metaKey) &&
+                                            e.key === "Enter"
+                                          ) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            saveEditCustomVoiceCommand();
+                                          } else if (e.key === "Enter") {
                                             e.preventDefault();
                                             saveEditCustomVoiceCommand();
                                           } else if (e.key === "Escape") {
@@ -3714,7 +3748,14 @@ export function SettingsForm({
                                           setEditCmdReplacement(e.target.value)
                                         }
                                         onKeyDown={(e) => {
-                                          if (e.key === "Enter") {
+                                          if (
+                                            (e.ctrlKey || e.metaKey) &&
+                                            e.key === "Enter"
+                                          ) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            saveEditCustomVoiceCommand();
+                                          } else if (e.key === "Enter") {
                                             e.preventDefault();
                                             saveEditCustomVoiceCommand();
                                           } else if (e.key === "Escape") {

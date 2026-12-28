@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.24.0
+
+Custom rule diagnostics & keyboard polish release (M132.1): **One-Click `Test all` Sample Builder**, **Live Duplicate Warning Inside Inline Rule Edit**, and **`Escape` Clears Rule Filter Input**.
+
+### What's New
+- **One-Click `Test all` Sample Builder (`loadAllRulesIntoPreview`):** Joins up to the first 10 non-empty custom rule phrases with `" — "` into `#polish-preview-input` (clearing stale `copiedPreview` and focusing `polishPreviewInputRef`) so users can check rule interactions and longest-phrase-first precedence in one click.
+- **Live Duplicate Warning Inside Inline Rule Edit (`editCmdDuplicate`):** Warns `Matches another existing rule.` (`role="note"`) live directly under the inline edit inputs before clicking **Save** (suppressed when `editCmdError === "Phrase already exists."` is already shown).
+- **`Escape` Clears Rule Filter Input:** Pressing `Escape` inside `cmdFilterInputRef` clears `cmdFilter` and resets `showShadowedOnly` to `false`, calling `e.preventDefault()` and `e.stopPropagation()` only when a filter was active so outer `Escape` handlers (such as canceling `confirmClearCmds`) continue working normally.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.23.0
 
 Custom rule organization & recovery release (M129.1–M130.1): **`Sort A–Z`**, **One-Click `Revert`**, **`Add & Test`**, **`Clear` Add-Rule Inputs**, **Per-Row `Copy pair`**, and **`Escape` Cancels `Clear All`**.

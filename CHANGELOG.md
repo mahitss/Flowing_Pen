@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.27.0
+
+Custom rule diagnostics & keyboard navigation release (M138.1): **`Test visible` Subset Preview**, **`Rules applied` / `No change` Diff Pill**, and **`/` Filter Shortcut**.
+
+### What's New
+- **`Test visible` Subset Preview:** Dynamically switches `Test all` to `Test visible` when a search or shadow filter is active (via shared `getCustomVoiceCommandFilterState()`), loading up to the first 10 visible rule phrases into `#polish-preview-input` (disabled when zero match).
+- **`Rules applied` / `No change` Diff Pill:** Inline status pill (`role="status"`) beside the preview output stats — emerald **`Rules applied`** when output differs from input, muted **`No change`** when equal.
+- **`/` Keyboard Shortcut for Rule Filter:** Scoped `window` `keydown` listener (guarded against active inputs, modifiers, and hotkey recording) smoothly scrolls to and focuses `cmdFilterInputRef`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.26.0
 
 Custom rule ergonomics & diagnostics release (M136.1): **`Copy visible pairs`**, **Compact Rule Health Status Pill**, and **`Escape` Clears `#polish-preview-input`**.

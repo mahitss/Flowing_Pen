@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.25.0
+
+Custom rule ergonomics & readability release (M134.1): **`Sort A–Z` / `Sort Z–A` Toggle**, **One-Click `Copy pairs` Plain-Text Action**, and **Inline "Deletes phrase" Hint**.
+
+### What's New
+- **`Sort A–Z` / `Sort Z–A` Toggle (`sortCustomVoiceCommandsAZ`):** Flips automatically to Z–A when rules are already alphabetized A–Z (case-insensitive `localeCompare`) with dynamic button labeling (`Sort A–Z` / `Sort Z–A`), clearing `copiedCmdIdx`, `copiedPairIdx`, and canceling inline edit.
+- **One-Click `Copy pairs` Plain-Text Action:** Compact **`Copy pairs`** (`Copied ✓`, 1600ms, timer cleared on unmount) button beside **Sort A–Z / Z–A** and **Export JSON** copying all custom rules as `phrase => replacement` lines separated by `\n`.
+- **Inline "Deletes phrase" Hint:** Quiet non-blocking note (`Blank replacement will strip the spoken phrase.`, `role="note"`) beneath both add-rule and inline edit inputs when `phrase.trim()` is non-empty and `replacement` is whitespace-only.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.24.0
 
 Custom rule diagnostics & keyboard polish release (M132.1): **One-Click `Test all` Sample Builder**, **Live Duplicate Warning Inside Inline Rule Edit**, and **`Escape` Clears Rule Filter Input**.

@@ -1224,6 +1224,32 @@ export function SettingsForm({
     });
   };
 
+  const sortCustomVoiceCommandsAZ = () => {
+    const current = draft.custom_voice_commands ?? [];
+    if (current.length < 2) return;
+    const sorted = [...current].sort((a, b) =>
+      a.phrase.localeCompare(b.phrase, undefined, { sensitivity: "base" }),
+    );
+    const unchanged = sorted.every(
+      (r, i) =>
+        r.phrase === current[i].phrase &&
+        r.replacement === current[i].replacement,
+    );
+    setCopiedCmdIdx(null);
+    cancelEditCustomVoiceCommand();
+    if (unchanged) {
+      setCmdIoStatus("Rules already sorted A–Z.");
+      window.setTimeout(() => setCmdIoStatus(null), 1800);
+      return;
+    }
+    setDraft((prev) => ({
+      ...prev,
+      custom_voice_commands: sorted,
+    }));
+    setCmdIoStatus("Sorted rules A–Z.");
+    window.setTimeout(() => setCmdIoStatus(null), 1800);
+  };
+
   const startEditCustomVoiceCommand = (
     idx: number,
     rule: { phrase: string; replacement: string },
@@ -3250,6 +3276,9 @@ export function SettingsForm({
                   if (hasUnsavedVoiceCommandChanges && !savingVoiceCmds) {
                     saveVoiceCommandChangesNow();
                   }
+                } else if (e.key === "Escape" && confirmClearCmds) {
+                  e.preventDefault();
+                  setConfirmClearCmds(false);
                 }
               }}
             >
@@ -3423,6 +3452,20 @@ export function SettingsForm({
                       >
                         Add
                       </button>
+                      {(cmdPhrase || cmdReplacement) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCmdPhrase("");
+                            setCmdReplacement("");
+                            setCmdDupError(null);
+                            cmdPhraseInputRef.current?.focus();
+                          }}
+                          className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                        >
+                          Clear
+                        </button>
+                      )}
                     </div>
                     {cmdDupError && (
                       <p role="alert" className="text-[10px] text-amber-300">
@@ -3730,6 +3773,18 @@ export function SettingsForm({
               })()}
 
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <button
+                  type="button"
+                  disabled={
+                    (draft.custom_voice_commands ?? []).length < 2 ||
+                    editingCmdIdx !== null ||
+                    savingVoiceCmds
+                  }
+                  onClick={sortCustomVoiceCommandsAZ}
+                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                >
+                  Sort A–Z
+                </button>
                 <button
                   type="button"
                   disabled={!tauriAvailable}

@@ -1257,6 +1257,14 @@ export function SettingsForm({
     polishPreviewInputRef.current?.focus();
   };
 
+  const swapAddCustomVoiceCommandInputs = () => {
+    if (!cmdPhrase && !cmdReplacement) return;
+    setCmdPhrase(cmdReplacement);
+    setCmdReplacement(cmdPhrase);
+    setCmdDupError(null);
+    cmdPhraseInputRef.current?.focus();
+  };
+
   const getCustomVoiceCommandFilterState = () => {
     const allRules = draft.custom_voice_commands ?? [];
     const shadowedCount = allRules.filter((r) =>
@@ -3617,18 +3625,33 @@ export function SettingsForm({
                         Add &amp; Test
                       </button>
                       {(cmdPhrase || cmdReplacement) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCmdPhrase("");
-                            setCmdReplacement("");
-                            setCmdDupError(null);
+                        <>
+                          <button
+                            type="button"
+                            disabled={
+                              !draft.enable_voice_commands ||
+                              (!cmdPhrase && !cmdReplacement)
+                            }
+                            title="Swap phrase and replacement"
+                            aria-label="Swap phrase and replacement"
+                            onClick={swapAddCustomVoiceCommandInputs}
+                            className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 hover:text-white disabled:opacity-45"
+                          >
+                            ⇄
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCmdPhrase("");
+                              setCmdReplacement("");
+                              setCmdDupError(null);
                             cmdPhraseInputRef.current?.focus();
                           }}
                           className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
                         >
                           Clear
                         </button>
+                        </>
                       )}
                     </div>
                     {cmdDupError && (
@@ -4102,9 +4125,11 @@ export function SettingsForm({
                       >
                         {copiedAllPairs
                           ? "Copied ✓"
-                          : isFiltered
-                            ? "Copy visible pairs"
-                            : "Copy pairs"}
+                          : `${isFiltered ? "Copy visible pairs" : "Copy pairs"}${
+                              pairsTarget.length > 0
+                                ? ` (${pairsTarget.length})`
+                                : ""
+                            }`}
                       </button>
                     </>
                   );
@@ -4278,6 +4303,19 @@ export function SettingsForm({
                       Unsaved rule changes — save settings to reflect them in live preview and dictation.
                     </span>
                     <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          polishPreviewInputRef.current?.scrollIntoView({
+                            behavior: "smooth",
+                            block: "center",
+                          });
+                          polishPreviewInputRef.current?.focus();
+                        }}
+                        className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-zinc-800"
+                      >
+                        Preview
+                      </button>
                       <button
                         type="button"
                         disabled={savingVoiceCmds}

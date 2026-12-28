@@ -374,6 +374,8 @@ export function SettingsForm({
     index: number;
   } | null>(null);
   const [copiedPreview, setCopiedPreview] = useState(false);
+  const [copiedPreviewOutput, setCopiedPreviewOutput] = useState(false);
+  const copiedPreviewOutputTimerRef = useRef<number | null>(null);
   const [showBuiltinMarkerChips, setShowBuiltinMarkerChips] = useState(true);
   const [copiedVisibleCmds, setCopiedVisibleCmds] = useState(false);
   const [copiedCmdIdx, setCopiedCmdIdx] = useState<number | null>(null);
@@ -401,6 +403,9 @@ export function SettingsForm({
       }
       if (copiedAllPairsTimerRef.current !== null) {
         window.clearTimeout(copiedAllPairsTimerRef.current);
+      }
+      if (copiedPreviewOutputTimerRef.current !== null) {
+        window.clearTimeout(copiedPreviewOutputTimerRef.current);
       }
     };
   }, []);
@@ -3622,7 +3627,11 @@ export function SettingsForm({
                       (visibleCmds.length === 0 ? (
                         <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-500">
                           <span>
-                            No rules match &ldquo;{cmdFilter.trim()}&rdquo;.
+                            {q && shadowActive
+                              ? <>No rules match &ldquo;{cmdFilter.trim()}&rdquo; among overlapping rules.</>
+                              : shadowActive
+                                ? "No overlapping built-in rules."
+                                : <>No rules match &ldquo;{cmdFilter.trim()}&rdquo;.</>}
                           </span>
                           <button
                             type="button"
@@ -3677,6 +3686,7 @@ export function SettingsForm({
                                             saveEditCustomVoiceCommand();
                                           } else if (e.key === "Escape") {
                                             e.preventDefault();
+                                            e.stopPropagation();
                                             cancelEditCustomVoiceCommand();
                                           }
                                         }}
@@ -3709,6 +3719,7 @@ export function SettingsForm({
                                             saveEditCustomVoiceCommand();
                                           } else if (e.key === "Escape") {
                                             e.preventDefault();
+                                            e.stopPropagation();
                                             cancelEditCustomVoiceCommand();
                                           }
                                         }}
@@ -4357,6 +4368,34 @@ export function SettingsForm({
                             >
                               {rulesApplied ? "Rules applied" : "No change"}
                             </span>
+                            <button
+                              type="button"
+                              disabled={!tauriAvailable || !polishPreviewOutput}
+                              onClick={() => {
+                                void copyTextToClipboard(polishPreviewOutput)
+                                  .then(() => {
+                                    setCopiedPreviewOutput(true);
+                                    if (
+                                      copiedPreviewOutputTimerRef.current !==
+                                      null
+                                    ) {
+                                      window.clearTimeout(
+                                        copiedPreviewOutputTimerRef.current,
+                                      );
+                                    }
+                                    copiedPreviewOutputTimerRef.current =
+                                      window.setTimeout(() => {
+                                        setCopiedPreviewOutput(false);
+                                        copiedPreviewOutputTimerRef.current =
+                                          null;
+                                      }, 1600);
+                                  })
+                                  .catch(() => {});
+                              }}
+                              className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                            >
+                              {copiedPreviewOutput ? "Copied ✓" : "Copy output"}
+                            </button>
                           </div>
                         );
                       })()}

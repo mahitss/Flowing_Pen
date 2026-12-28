@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.28.0
+
+Custom rule ergonomics & polish release (M140.1): **One-Click `Copy output`**, **Descriptive Empty-Filter State**, and **Clean `Escape` Cancel on Inline Rule Edit**.
+
+### What's New
+- **One-Click `Copy output` in `Test Rule Pipeline`:** Added `copiedPreviewOutput` (1600ms reset, timer cleared on unmount) and a compact **`Copy output`** (`Copied ✓`) button right beside the `Rules applied` / `No change` stats copying `polishPreviewOutput` (disabled when empty or `!tauriAvailable`).
+- **Descriptive Empty-Filter State:** Distinguishes search + overlapping built-in filter (`No rules match “<q>” among overlapping rules.`), overlapping filter only (`No overlapping built-in rules.`), and search query only (`No rules match “<q>”.`) beside **Clear filter**.
+- **Clean `Escape` Cancel on Inline Rule Edit:** Added `e.stopPropagation()` to both phrase and replacement edit inputs so pressing `Escape` cancels the inline edit and clears `editCmdError` without triggering outer `Escape` handlers (like `confirmClearCmds`).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.27.0
 
 Custom rule diagnostics & keyboard navigation release (M138.1): **`Test visible` Subset Preview**, **`Rules applied` / `No change` Diff Pill**, and **`/` Filter Shortcut**.

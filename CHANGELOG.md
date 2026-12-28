@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.31.0
+
+Custom rule safety & keyboard ergonomics release (M146.1): **3-Second `Confirm?` Guard on `Revert`**, **`Alt+N` New-Rule Shortcut**, and **Clearer `Import JSON` Summary**.
+
+### What's New
+- **3-Second `Confirm?` Guard on `Revert`:** Requires a second click within 3000ms inside the amber unsaved-changes banner (timer cleared on unmount, revert, and when unsaved changes clear); cancelable cleanly with `Escape`.
+- **`Alt+N` New-Rule Shortcut:** Smoothly scrolls to and focuses `cmdPhraseInputRef` from anywhere in Settings when not recording a hotkey (skips when disabled).
+- **Clearer `Import JSON` Summary:** Reports both newly added and skipped duplicate counts with singular/plural wording (e.g., `Imported 4 rules (2 duplicates skipped).` or `No new rules imported (3 duplicates skipped).`).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.30.0
 
 Custom rule ergonomics & feedback release (M144.1): **Add-Form `⇄` Swap**, **Count Badge on `Copy pairs` / `Copy visible pairs`**, and **One-Click `Preview` Jump**.

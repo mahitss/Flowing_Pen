@@ -378,6 +378,7 @@ export function SettingsForm({
   const [copiedVisibleCmds, setCopiedVisibleCmds] = useState(false);
   const [copiedCmdIdx, setCopiedCmdIdx] = useState<number | null>(null);
   const [cmdFilter, setCmdFilter] = useState("");
+  const [showShadowedOnly, setShowShadowedOnly] = useState(false);
   const [editingCmdIdx, setEditingCmdIdx] = useState<number | null>(null);
   const [editCmdPhrase, setEditCmdPhrase] = useState("");
   const [editCmdReplacement, setEditCmdReplacement] = useState("");
@@ -397,6 +398,16 @@ export function SettingsForm({
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!showShadowedOnly) return;
+    const count = (draft.custom_voice_commands ?? []).filter((r) =>
+      BUILTIN_VOICE_COMMAND_PHRASES.has(r.phrase.trim().toLowerCase()),
+    ).length;
+    if (count === 0) {
+      setShowShadowedOnly(false);
+    }
+  }, [showShadowedOnly, draft.custom_voice_commands]);
 
   useEffect(() => {
     if (!tauriAvailable || !polishPreviewInput) {
@@ -1192,6 +1203,25 @@ export function SettingsForm({
     }));
     setCmdPhrase("");
     setCmdReplacement("");
+    cmdPhraseInputRef.current?.focus();
+  };
+
+  const moveCustomVoiceCommand = (index: number, delta: -1 | 1) => {
+    setDraft((prev) => {
+      const list = [...(prev.custom_voice_commands ?? [])];
+      const target = index + delta;
+      if (
+        index < 0 ||
+        index >= list.length ||
+        target < 0 ||
+        target >= list.length
+      ) {
+        return prev;
+      }
+      const [item] = list.splice(index, 1);
+      list.splice(target, 0, item);
+      return { ...prev, custom_voice_commands: list };
+    });
   };
 
   const startEditCustomVoiceCommand = (
@@ -3229,14 +3259,25 @@ export function SettingsForm({
                   BUILTIN_VOICE_COMMAND_PHRASES.has(r.phrase.trim().toLowerCase()),
                 ).length;
                 const q = cmdFilter.trim().toLowerCase();
+                const shadowActive =
+                  showShadowedOnly && shadowedVoiceCommandCount > 0;
+                const isFiltered = Boolean(q) || shadowActive;
                 const indexed = allCmds.map((rule, idx) => ({ rule, idx }));
-                const visibleCmds = q
-                  ? indexed.filter(
-                      ({ rule }) =>
-                        rule.phrase.toLowerCase().includes(q) ||
-                        rule.replacement.toLowerCase().includes(q),
+                const visibleCmds = indexed.filter(({ rule }) => {
+                  if (
+                    shadowActive &&
+                    !BUILTIN_VOICE_COMMAND_PHRASES.has(
+                      rule.phrase.trim().toLowerCase(),
                     )
-                  : indexed;
+                  ) {
+                    return false;
+                  }
+                  if (!q) return true;
+                  return (
+                    rule.phrase.toLowerCase().includes(q) ||
+                    rule.replacement.toLowerCase().includes(q)
+                  );
+                });
                 return (
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3249,16 +3290,29 @@ export function SettingsForm({
                           </span>
                         </span>
                         {shadowedVoiceCommandCount > 0 && (
-                          <span
-                            role="note"
-                            className="rounded-full border border-amber-600/50 bg-amber-950/40 px-1.5 py-0.5 text-[9px] font-medium text-amber-300"
+                          <button
+                            type="button"
+                            aria-pressed={shadowActive}
+                            title={
+                              shadowActive
+                                ? "Show all custom rules"
+                                : "Filter to rules overlapping built-in commands"
+                            }
+                            onClick={() =>
+                              setShowShadowedOnly((prev) => !prev)
+                            }
+                            className={`rounded-full border px-1.5 py-0.5 text-[9px] font-medium transition ${
+                              shadowActive
+                                ? "border-amber-400 bg-amber-900/60 text-amber-100"
+                                : "border-amber-600/50 bg-amber-950/40 text-amber-300 hover:border-amber-500/80 hover:text-amber-200"
+                            }`}
                           >
                             {shadowedVoiceCommandCount}{" "}
                             {shadowedVoiceCommandCount === 1
                               ? "overlaps"
                               : "overlap"}{" "}
                             built-in
-                          </span>
+                          </button>
                         )}
                       </p>
                       {allCmds.length > 0 && (
@@ -3288,12 +3342,12 @@ export function SettingsForm({
                               ×
                             </button>
                           )}
-                          {q && (
+                          {isFiltered && (
                             <span className="font-mono text-[9px] text-zinc-400">
                               Showing {visibleCmds.length} of {allCmds.length}
                             </span>
                           )}
-                          {q && visibleCmds.length > 0 && (
+                          {isFiltered && visibleCmds.length > 0 && (
                             <button
                               type="button"
                               disabled={!tauriAvailable}
@@ -3392,6 +3446,7 @@ export function SettingsForm({
                             type="button"
                             onClick={() => {
                               setCmdFilter("");
+                              setShowShadowedOnly(false);
                               cmdFilterInputRef.current?.focus();
                             }}
                             className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800"
@@ -3512,6 +3567,40 @@ export function SettingsForm({
                                       )}
                                     </span>
                                     <div className="flex shrink-0 items-center gap-2">
+                                      <button
+                                        type="button"
+                                        title="Move rule up"
+                                        aria-label={`Move "${rule.phrase}" up`}
+                                        disabled={
+                                          isFiltered ||
+                                          editingCmdIdx !== null ||
+                                          savingVoiceCmds ||
+                                          idx === 0
+                                        }
+                                        onClick={() =>
+                                          moveCustomVoiceCommand(idx, -1)
+                                        }
+                                        className="text-[10px] text-zinc-400 hover:text-zinc-100 disabled:opacity-35"
+                                      >
+                                        ↑
+                                      </button>
+                                      <button
+                                        type="button"
+                                        title="Move rule down"
+                                        aria-label={`Move "${rule.phrase}" down`}
+                                        disabled={
+                                          isFiltered ||
+                                          editingCmdIdx !== null ||
+                                          savingVoiceCmds ||
+                                          idx === allCmds.length - 1
+                                        }
+                                        onClick={() =>
+                                          moveCustomVoiceCommand(idx, 1)
+                                        }
+                                        className="text-[10px] text-zinc-400 hover:text-zinc-100 disabled:opacity-35"
+                                      >
+                                        ↓
+                                      </button>
                                       <button
                                         type="button"
                                         onClick={() => {

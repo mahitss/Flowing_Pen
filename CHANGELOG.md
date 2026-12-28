@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.30.0
+
+Custom rule ergonomics & feedback release (M144.1): **Add-Form `⇄` Swap**, **Count Badge on `Copy pairs` / `Copy visible pairs`**, and **One-Click `Preview` Jump**.
+
+### What's New
+- **In-Place `⇄` Swap in Add-Rule Form (`swapAddCustomVoiceCommandInputs`):** Compact **`⇄`** button (`aria-label="Swap phrase and replacement"`) beside **`Clear`** when either input is non-empty swaps `cmdPhrase` and `cmdReplacement`, clears `cmdDupError`, and refocuses `cmdPhraseInputRef`.
+- **Rule Count Badge on `Copy pairs` / `Copy visible pairs`:** Appends ` (N)` when at least 1 rule matches (e.g., `Copy pairs (12)`, `Copy visible pairs (3)`), keeping `Copied ✓` unchanged during the 1600ms confirmation window.
+- **One-Click `Preview` Jump in Unsaved Banner:** Compact **`Preview`** button beside **`Revert`** and **`Save now`** smoothly scrolls `#polish-preview-input` into view and focuses `polishPreviewInputRef`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.29.0
 
 Custom rule speed & feedback release (M142.1): **`Ctrl+Enter` / `Meta+Enter` Edit Save**, **Unmount-Safe `Copy Visible` Timer Cleanup**, and **One-Click `× Reset` on `Showing X of Y`**.

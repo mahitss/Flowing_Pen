@@ -1,5 +1,19 @@
 # Changelog
 
+## Flowing Pen v3.23.0
+
+Custom rule organization & recovery release (M129.1–M130.1): **`Sort A–Z`**, **One-Click `Revert`**, **`Add & Test`**, **`Clear` Add-Rule Inputs**, **Per-Row `Copy pair`**, and **`Escape` Cancels `Clear All`**.
+
+### What's New
+- **One-Click `Sort A–Z` for Custom Spoken Phrase Rules (`sortCustomVoiceCommandsAZ`):** Case-insensitive `localeCompare` sort beside **Export JSON** / **Import JSON** with already-sorted no-op feedback (disabled when `< 2` rules, editing, or saving).
+- **One-Click `Revert` Inside Unsaved Banner (`revertVoiceCommandChanges`):** Restores only `enable_voice_commands` and `custom_voice_commands` from saved config without touching unrelated draft settings (clears edit/undo/confirm/duplicate states).
+- **`Add & Test` Quick Flow & `Clear` Add-Rule Inputs:** Adds a rule and immediately loads/scrolls/focuses it in `#polish-preview-input`, or clears both add-rule inputs and refocuses `cmdPhraseInputRef`.
+- **Per-Row `Copy pair` (`Copied ✓`, 1600ms) & `Escape` Cancels `Clear All` Confirm Guard:** Copies `${rule.phrase} => ${rule.replacement}` directly, and cancels pending `Clear All` confirmations via `Escape`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.22.0
 
 Custom rule power-user release (M127.1): **Clickable Shadow-Filter Toggle**, **Rule Reorder (`↑`/`↓`)**, and **Batch-Add Focus Flow**.

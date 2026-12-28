@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.29.0
+
+Custom rule speed & feedback release (M142.1): **`Ctrl+Enter` / `Meta+Enter` Edit Save**, **Unmount-Safe `Copy Visible` Timer Cleanup**, and **One-Click `× Reset` on `Showing X of Y`**.
+
+### What's New
+- **`Ctrl+Enter` / `Meta+Enter` Saves Inline Rule Edit:** Handles `(e.ctrlKey || e.metaKey) && e.key === "Enter"` with `e.preventDefault()` / `e.stopPropagation()` on both inline edit inputs, completing the keyboard-only edit loop alongside `Enter` save and `Escape` cancel.
+- **Consistent `Copied ✓` (1600ms) on `Copy Visible` JSON:** Adds `copiedVisibleCmdsTimerRef` cleanup before rescheduling on rapid clicks and on unmount (reusing `copiedVisibleCmds`).
+- **One-Click `× Reset` on `Showing X of Y`:** Compact inline **`× Reset`** button beside the filtered count readout clears both `cmdFilter` and `showShadowedOnly` and returns focus to `cmdFilterInputRef`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.28.0
 
 Custom rule ergonomics & polish release (M140.1): **One-Click `Copy output`**, **Descriptive Empty-Filter State**, and **Clean `Escape` Cancel on Inline Rule Edit**.

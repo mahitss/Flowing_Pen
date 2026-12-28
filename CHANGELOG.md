@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.20.0
+
+Custom rule UX polish release (M123.1): **Per-Row `Test` Button**, **Collapsible Built-in Marker Chips**, and **Dismissible Undo Bar**.
+
+### What's New
+- **Per-Row `Test` Rule Button:** Compact **`Test`** action beside **Copy** / **Clone** / **Edit** / **Remove** drops `rule.phrase` directly into `#polish-preview-input`, clears stale `copiedPreview`, scrolls smoothly to the preview input, and focuses it.
+- **Collapsible Built-in Marker Chips:** Compact **`Hide markers` / `Show markers`** toggle (`aria-expanded`, default expanded) controlling the clickable `BUILTIN_VOICE_COMMAND_PHRASES` chip strip below **Spoken Formatting Commands**.
+- **Dismissible Undo Bar (`×`):** Compact **`×`** dismiss button beside **`Undo`** inside the `Removed "<phrase>".` bar clearing `lastRemovedCmd` cleanly.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.19.0
 
 Discoverability & filter UX release (M121.1): **Clickable Built-in Marker Chips**, **Shadowed-Rule Summary Badge**, and **Empty-Filter `Clear filter`**.

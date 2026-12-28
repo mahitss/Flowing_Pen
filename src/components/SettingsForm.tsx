@@ -378,6 +378,8 @@ export function SettingsForm({
   const [copiedVisibleCmds, setCopiedVisibleCmds] = useState(false);
   const [copiedCmdIdx, setCopiedCmdIdx] = useState<number | null>(null);
   const [copiedPairIdx, setCopiedPairIdx] = useState<number | null>(null);
+  const [copiedAllPairs, setCopiedAllPairs] = useState(false);
+  const copiedAllPairsTimerRef = useRef<number | null>(null);
   const [cmdFilter, setCmdFilter] = useState("");
   const [showShadowedOnly, setShowShadowedOnly] = useState(false);
   const [editingCmdIdx, setEditingCmdIdx] = useState<number | null>(null);
@@ -396,6 +398,9 @@ export function SettingsForm({
     return () => {
       if (savedVoiceCmdsTimerRef.current !== null) {
         window.clearTimeout(savedVoiceCmdsTimerRef.current);
+      }
+      if (copiedAllPairsTimerRef.current !== null) {
+        window.clearTimeout(copiedAllPairsTimerRef.current);
       }
     };
   }, []);
@@ -1271,26 +1276,23 @@ export function SettingsForm({
   const sortCustomVoiceCommandsAZ = () => {
     const current = draft.custom_voice_commands ?? [];
     if (current.length < 2) return;
-    const sorted = [...current].sort((a, b) =>
+    const sortedAsc = [...current].sort((a, b) =>
       a.phrase.localeCompare(b.phrase, undefined, { sensitivity: "base" }),
     );
-    const unchanged = sorted.every(
+    const isAlreadyAsc = sortedAsc.every(
       (r, i) =>
         r.phrase === current[i].phrase &&
         r.replacement === current[i].replacement,
     );
+    const nextRules = isAlreadyAsc ? [...sortedAsc].reverse() : sortedAsc;
     setCopiedCmdIdx(null);
+    setCopiedPairIdx(null);
     cancelEditCustomVoiceCommand();
-    if (unchanged) {
-      setCmdIoStatus("Rules already sorted A–Z.");
-      window.setTimeout(() => setCmdIoStatus(null), 1800);
-      return;
-    }
     setDraft((prev) => ({
       ...prev,
-      custom_voice_commands: sorted,
+      custom_voice_commands: nextRules,
     }));
-    setCmdIoStatus("Sorted rules A–Z.");
+    setCmdIoStatus(isAlreadyAsc ? "Sorted rules Z–A." : "Sorted rules A–Z.");
     window.setTimeout(() => setCmdIoStatus(null), 1800);
   };
 
@@ -3543,6 +3545,13 @@ export function SettingsForm({
                         Matches a built-in command — built-in formatting runs first.
                       </p>
                     )}
+                    {cmdPhrase.trim().length > 0 &&
+                      cmdReplacement.length > 0 &&
+                      cmdReplacement.trim() === "" && (
+                        <p role="note" className="text-[10px] text-zinc-400">
+                          Blank replacement will strip the spoken phrase.
+                        </p>
+                      )}
                     {allCmds.length > 0 &&
                       (visibleCmds.length === 0 ? (
                         <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-500">
@@ -3676,6 +3685,16 @@ export function SettingsForm({
                                         Matches a built-in command — built-in formatting runs first.
                                       </p>
                                     )}
+                                    {editCmdPhrase.trim().length > 0 &&
+                                      editCmdReplacement.length > 0 &&
+                                      editCmdReplacement.trim() === "" && (
+                                        <p
+                                          role="note"
+                                          className="text-[10px] text-zinc-400"
+                                        >
+                                          Blank replacement will strip the spoken phrase.
+                                        </p>
+                                      )}
                                   </div>
                                 ) : (
                                   <div className="flex items-center justify-between gap-2">
@@ -3881,18 +3900,67 @@ export function SettingsForm({
               })()}
 
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <button
-                  type="button"
-                  disabled={
-                    (draft.custom_voice_commands ?? []).length < 2 ||
-                    editingCmdIdx !== null ||
-                    savingVoiceCmds
-                  }
-                  onClick={sortCustomVoiceCommandsAZ}
-                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
-                >
-                  Sort A–Z
-                </button>
+                {(() => {
+                  const rules = draft.custom_voice_commands ?? [];
+                  const sortedAsc =
+                    rules.length >= 2
+                      ? [...rules].sort((a, b) =>
+                          a.phrase.localeCompare(b.phrase, undefined, {
+                            sensitivity: "base",
+                          }),
+                        )
+                      : rules;
+                  const isAlreadyAsc =
+                    rules.length >= 2 &&
+                    sortedAsc.every(
+                      (r, i) =>
+                        r.phrase === rules[i].phrase &&
+                        r.replacement === rules[i].replacement,
+                    );
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        disabled={
+                          rules.length < 2 ||
+                          editingCmdIdx !== null ||
+                          savingVoiceCmds
+                        }
+                        onClick={sortCustomVoiceCommandsAZ}
+                        className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                      >
+                        {isAlreadyAsc ? "Sort Z–A" : "Sort A–Z"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!tauriAvailable || rules.length === 0}
+                        onClick={() => {
+                          const text = rules
+                            .map((r) => `${r.phrase} => ${r.replacement}`)
+                            .join("\n");
+                          void copyTextToClipboard(text)
+                            .then(() => {
+                              setCopiedAllPairs(true);
+                              if (copiedAllPairsTimerRef.current !== null) {
+                                window.clearTimeout(
+                                  copiedAllPairsTimerRef.current,
+                                );
+                              }
+                              copiedAllPairsTimerRef.current =
+                                window.setTimeout(() => {
+                                  setCopiedAllPairs(false);
+                                  copiedAllPairsTimerRef.current = null;
+                                }, 1600);
+                            })
+                            .catch(() => {});
+                        }}
+                        className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                      >
+                        {copiedAllPairs ? "Copied ✓" : "Copy pairs"}
+                      </button>
+                    </>
+                  );
+                })()}
                 <button
                   type="button"
                   disabled={!tauriAvailable}

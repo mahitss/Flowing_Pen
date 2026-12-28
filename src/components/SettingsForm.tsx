@@ -538,6 +538,28 @@ export function SettingsForm({
   }, [recordingHotkeyField]);
 
   useEffect(() => {
+    if (recordingHotkeyField) return;
+    const handleSlashFocus = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const input = cmdFilterInputRef.current;
+      if (!input) return;
+      e.preventDefault();
+      input.scrollIntoView({ behavior: "smooth", block: "center" });
+      input.focus();
+    };
+    window.addEventListener("keydown", handleSlashFocus);
+    return () => window.removeEventListener("keydown", handleSlashFocus);
+  }, [recordingHotkeyField]);
+
+  useEffect(() => {
     if (!tauriAvailable || section !== "general") return;
     let disposed = false;
     let unlisten: (() => void) | null = null;
@@ -1226,8 +1248,39 @@ export function SettingsForm({
     polishPreviewInputRef.current?.focus();
   };
 
+  const getCustomVoiceCommandFilterState = () => {
+    const allRules = draft.custom_voice_commands ?? [];
+    const shadowedCount = allRules.filter((r) =>
+      BUILTIN_VOICE_COMMAND_PHRASES.has(r.phrase.trim().toLowerCase()),
+    ).length;
+    const q = cmdFilter.trim().toLowerCase();
+    const shadowActive = showShadowedOnly && shadowedCount > 0;
+    const isFiltered = Boolean(q) || shadowActive;
+    const filteredRules = isFiltered
+      ? allRules.filter((rule) => {
+          if (
+            shadowActive &&
+            !BUILTIN_VOICE_COMMAND_PHRASES.has(
+              rule.phrase.trim().toLowerCase(),
+            )
+          ) {
+            return false;
+          }
+          if (!q) return true;
+          return (
+            rule.phrase.toLowerCase().includes(q) ||
+            rule.replacement.toLowerCase().includes(q)
+          );
+        })
+      : allRules;
+    return { allRules, isFiltered, filteredRules };
+  };
+
   const loadAllRulesIntoPreview = () => {
-    const phrases = (draft.custom_voice_commands ?? [])
+    const { allRules, isFiltered, filteredRules } =
+      getCustomVoiceCommandFilterState();
+    const source = isFiltered ? filteredRules : allRules;
+    const phrases = source
       .map((r) => r.phrase.trim())
       .filter((p) => p.length > 0)
       .slice(0, 10);
@@ -4224,19 +4277,27 @@ export function SettingsForm({
                   >
                     Try sample
                   </button>
-                  <button
-                    type="button"
-                    disabled={
-                      !(draft.custom_voice_commands ?? []).some((r) =>
-                        r.phrase.trim(),
-                      )
-                    }
-                    title="Load up to 10 custom rule phrases into the preview input"
-                    onClick={loadAllRulesIntoPreview}
-                    className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-sky-300 hover:bg-zinc-800 disabled:opacity-45"
-                  >
-                    Test all
-                  </button>
+                  {(() => {
+                    const { allRules, isFiltered, filteredRules } =
+                      getCustomVoiceCommandFilterState();
+                    const source = isFiltered ? filteredRules : allRules;
+                    const hasPhrase = source.some((r) => r.phrase.trim());
+                    return (
+                      <button
+                        type="button"
+                        disabled={!hasPhrase}
+                        title={
+                          isFiltered
+                            ? "Load up to 10 visible filtered rule phrases into the preview input"
+                            : "Load up to 10 custom rule phrases into the preview input"
+                        }
+                        onClick={loadAllRulesIntoPreview}
+                        className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-sky-300 hover:bg-zinc-800 disabled:opacity-45"
+                      >
+                        {isFiltered ? "Test visible" : "Test all"}
+                      </button>
+                    );
+                  })()}
                   <button
                     type="button"
                     disabled={!polishPreviewInput}
@@ -4277,12 +4338,28 @@ export function SettingsForm({
                           {copiedPreview ? "Copied ✓" : "Copy"}
                         </button>
                       </div>
-                      {polishPreviewOutput && (
-                        <p className="font-mono text-[10px] text-zinc-500">
-                          {wordCount} {wordCount === 1 ? "word" : "words"} · {charCount}{" "}
-                          {charCount === 1 ? "char" : "chars"}
-                        </p>
-                      )}
+                      {polishPreviewOutput && (() => {
+                        const rulesApplied =
+                          polishPreviewOutput !== polishPreviewInput;
+                        return (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-mono text-[10px] text-zinc-500">
+                              {wordCount} {wordCount === 1 ? "word" : "words"} · {charCount}{" "}
+                              {charCount === 1 ? "char" : "chars"}
+                            </p>
+                            <span
+                              role="status"
+                              className={`rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${
+                                rulesApplied
+                                  ? "border-emerald-600/50 bg-emerald-950/40 text-emerald-300"
+                                  : "border-zinc-700 bg-zinc-900/70 text-zinc-400"
+                              }`}
+                            >
+                              {rulesApplied ? "Rules applied" : "No change"}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </div>
                   );
                 })()}

@@ -367,6 +367,8 @@ export function SettingsForm({
   const [cmdDupError, setCmdDupError] = useState<string | null>(null);
   const [confirmClearCmds, setConfirmClearCmds] = useState(false);
   const [savingVoiceCmds, setSavingVoiceCmds] = useState(false);
+  const [savedVoiceCmdsFlash, setSavedVoiceCmdsFlash] = useState(false);
+  const savedVoiceCmdsTimerRef = useRef<number | null>(null);
   const [lastRemovedCmd, setLastRemovedCmd] = useState<{
     rule: VoiceCommandRule;
     index: number;
@@ -387,6 +389,14 @@ export function SettingsForm({
   const cmdFilterInputRef = useRef<HTMLInputElement | null>(null);
   const cmdPhraseInputRef = useRef<HTMLInputElement | null>(null);
   const polishPreviewInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedVoiceCmdsTimerRef.current !== null) {
+        window.clearTimeout(savedVoiceCmdsTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!tauriAvailable || !polishPreviewInput) {
@@ -1236,6 +1246,14 @@ export function SettingsForm({
       .then(() => {
         setLastRemovedCmd(null);
         setCmdIoStatus("Saved spoken command settings.");
+        setSavedVoiceCmdsFlash(true);
+        if (savedVoiceCmdsTimerRef.current !== null) {
+          window.clearTimeout(savedVoiceCmdsTimerRef.current);
+        }
+        savedVoiceCmdsTimerRef.current = window.setTimeout(() => {
+          setSavedVoiceCmdsFlash(false);
+          savedVoiceCmdsTimerRef.current = null;
+        }, 1800);
         window.setTimeout(() => setCmdIoStatus(null), 2200);
         if (polishPreviewInput) {
           void previewProsePolish(polishPreviewInput)
@@ -3416,6 +3434,20 @@ export function SettingsForm({
                                         aria-label="Edit spoken phrase"
                                         className="min-w-[120px] flex-1 rounded border border-zinc-600 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-100 focus:border-zinc-400 focus:outline-none"
                                       />
+                                      <button
+                                        type="button"
+                                        title="Swap phrase and replacement"
+                                        aria-label="Swap phrase and replacement"
+                                        onClick={() => {
+                                          const prevPhrase = editCmdPhrase;
+                                          setEditCmdPhrase(editCmdReplacement);
+                                          setEditCmdReplacement(prevPhrase);
+                                          setEditCmdError(null);
+                                        }}
+                                        className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-500 hover:text-white"
+                                      >
+                                        ⇄
+                                      </button>
                                       <input
                                         type="text"
                                         value={editCmdReplacement}
@@ -3698,6 +3730,13 @@ export function SettingsForm({
                     rows={3}
                     value={cmdImportRaw}
                     onChange={(e) => setCmdImportRaw(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        setShowCmdImport(false);
+                        setCmdIoError(null);
+                      }
+                    }}
                     placeholder='[{"phrase": "arrow sign", "replacement": "=>"}]'
                     aria-label="Paste voice commands JSON"
                     className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[10px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
@@ -3745,13 +3784,23 @@ export function SettingsForm({
               )}
 
               <div className="space-y-1 pt-1">
-                <label
-                  htmlFor="polish-preview-input"
-                  className="text-[10px] font-medium text-zinc-400"
-                >
-                  Test Rule Pipeline{" "}
-                  <span className="font-normal text-zinc-500">(uses saved settings)</span>
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label
+                    htmlFor="polish-preview-input"
+                    className="text-[10px] font-medium text-zinc-400"
+                  >
+                    Test Rule Pipeline{" "}
+                    <span className="font-normal text-zinc-500">(uses saved settings)</span>
+                  </label>
+                  {savedVoiceCmdsFlash && (
+                    <span
+                      role="status"
+                      className="rounded-full border border-emerald-600/60 bg-emerald-950/50 px-1.5 py-0.5 text-[9px] font-medium text-emerald-300"
+                    >
+                      Saved ✓
+                    </span>
+                  )}
+                </div>
                 {hasUnsavedVoiceCommandChanges && (
                   <div
                     role="status"

@@ -1221,6 +1221,17 @@ export function SettingsForm({
     polishPreviewInputRef.current?.focus();
   };
 
+  const loadAllRulesIntoPreview = () => {
+    const phrases = (draft.custom_voice_commands ?? [])
+      .map((r) => r.phrase.trim())
+      .filter((p) => p.length > 0)
+      .slice(0, 10);
+    if (phrases.length === 0) return;
+    setCopiedPreview(false);
+    setPolishPreviewInput(phrases.join(" — "));
+    polishPreviewInputRef.current?.focus();
+  };
+
   const revertVoiceCommandChanges = () => {
     setDraft((prev) => ({
       ...prev,
@@ -3385,7 +3396,15 @@ export function SettingsForm({
                             value={cmdFilter}
                             onChange={(e) => setCmdFilter(e.target.value)}
                             onKeyDown={(e) => {
-                              if (e.key === "Escape") setCmdFilter("");
+                              if (
+                                e.key === "Escape" &&
+                                (cmdFilter || showShadowedOnly)
+                              ) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setCmdFilter("");
+                                setShowShadowedOnly(false);
+                              }
                             }}
                             placeholder="Filter rules…"
                             aria-label="Filter custom spoken rules"
@@ -3546,6 +3565,18 @@ export function SettingsForm({
                         <ul className="space-y-1 pt-0.5">
                           {visibleCmds.map(({ rule, idx }) => {
                             const isEditing = editingCmdIdx === idx;
+                            const normalizedEditPhrase = editCmdPhrase
+                              .trim()
+                              .toLowerCase();
+                            const editCmdDuplicate =
+                              isEditing &&
+                              normalizedEditPhrase.length > 0 &&
+                              allCmds.some(
+                                (other, otherIdx) =>
+                                  otherIdx !== editingCmdIdx &&
+                                  other.phrase.trim().toLowerCase() ===
+                                    normalizedEditPhrase,
+                              );
                             return (
                               <li
                                 key={`${rule.phrase}-${idx}`}
@@ -3629,6 +3660,15 @@ export function SettingsForm({
                                         {editCmdError}
                                       </p>
                                     )}
+                                    {editCmdDuplicate &&
+                                      editCmdError !== "Phrase already exists." && (
+                                        <p
+                                          role="note"
+                                          className="text-[10px] text-amber-300/90"
+                                        >
+                                          Matches another existing rule.
+                                        </p>
+                                      )}
                                     {BUILTIN_VOICE_COMMAND_PHRASES.has(
                                       editCmdPhrase.trim().toLowerCase(),
                                     ) && (
@@ -4064,6 +4104,19 @@ export function SettingsForm({
                     className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-sky-300 hover:bg-zinc-800"
                   >
                     Try sample
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      !(draft.custom_voice_commands ?? []).some((r) =>
+                        r.phrase.trim(),
+                      )
+                    }
+                    title="Load up to 10 custom rule phrases into the preview input"
+                    onClick={loadAllRulesIntoPreview}
+                    className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-sky-300 hover:bg-zinc-800 disabled:opacity-45"
+                  >
+                    Test all
                   </button>
                   <button
                     type="button"

@@ -3391,7 +3391,20 @@ export function SettingsForm({
                         )}
                       </p>
                       {allCmds.length > 0 && (
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span
+                            className={`rounded-full border px-1.5 py-0.5 font-mono text-[9px] ${
+                              shadowedVoiceCommandCount > 0
+                                ? "border-amber-600/40 bg-amber-950/30 text-amber-300"
+                                : "border-zinc-800 bg-zinc-900/70 text-zinc-400"
+                            }`}
+                          >
+                            {allCmds.length}{" "}
+                            {allCmds.length === 1 ? "rule" : "rules"}
+                            {shadowedVoiceCommandCount > 0
+                              ? ` · ${shadowedVoiceCommandCount} overlap built-in`
+                              : ""}
+                          </span>
                           <input
                             ref={cmdFilterInputRef}
                             type="text"
@@ -3902,6 +3915,32 @@ export function SettingsForm({
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
                 {(() => {
                   const rules = draft.custom_voice_commands ?? [];
+                  const shadowedCount = rules.filter((r) =>
+                    BUILTIN_VOICE_COMMAND_PHRASES.has(
+                      r.phrase.trim().toLowerCase(),
+                    ),
+                  ).length;
+                  const q = cmdFilter.trim().toLowerCase();
+                  const shadowActive = showShadowedOnly && shadowedCount > 0;
+                  const isFiltered = Boolean(q) || shadowActive;
+                  const filteredRules = isFiltered
+                    ? rules.filter((rule) => {
+                        if (
+                          shadowActive &&
+                          !BUILTIN_VOICE_COMMAND_PHRASES.has(
+                            rule.phrase.trim().toLowerCase(),
+                          )
+                        ) {
+                          return false;
+                        }
+                        if (!q) return true;
+                        return (
+                          rule.phrase.toLowerCase().includes(q) ||
+                          rule.replacement.toLowerCase().includes(q)
+                        );
+                      })
+                    : rules;
+                  const pairsTarget = isFiltered ? filteredRules : rules;
                   const sortedAsc =
                     rules.length >= 2
                       ? [...rules].sort((a, b) =>
@@ -3933,9 +3972,9 @@ export function SettingsForm({
                       </button>
                       <button
                         type="button"
-                        disabled={!tauriAvailable || rules.length === 0}
+                        disabled={!tauriAvailable || pairsTarget.length === 0}
                         onClick={() => {
-                          const text = rules
+                          const text = pairsTarget
                             .map((r) => `${r.phrase} => ${r.replacement}`)
                             .join("\n");
                           void copyTextToClipboard(text)
@@ -3956,7 +3995,11 @@ export function SettingsForm({
                         }}
                         className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
                       >
-                        {copiedAllPairs ? "Copied ✓" : "Copy pairs"}
+                        {copiedAllPairs
+                          ? "Copied ✓"
+                          : isFiltered
+                            ? "Copy visible pairs"
+                            : "Copy pairs"}
                       </button>
                     </>
                   );
@@ -4156,6 +4199,14 @@ export function SettingsForm({
                     type="text"
                     value={polishPreviewInput}
                     onChange={(e) => setPolishPreviewInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && polishPreviewInput.length > 0) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setPolishPreviewInput("");
+                        setCopiedPreview(false);
+                      }
+                    }}
                     placeholder="Try: hello new line arrow sign world"
                     className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
                   />

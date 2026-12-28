@@ -366,6 +366,8 @@ export function SettingsForm({
   const [cmdIoError, setCmdIoError] = useState<string | null>(null);
   const [cmdDupError, setCmdDupError] = useState<string | null>(null);
   const [confirmClearCmds, setConfirmClearCmds] = useState(false);
+  const [confirmRevertUnsaved, setConfirmRevertUnsaved] = useState(false);
+  const confirmRevertUnsavedTimerRef = useRef<number | null>(null);
   const [savingVoiceCmds, setSavingVoiceCmds] = useState(false);
   const [savedVoiceCmdsFlash, setSavedVoiceCmdsFlash] = useState(false);
   const savedVoiceCmdsTimerRef = useRef<number | null>(null);
@@ -411,8 +413,37 @@ export function SettingsForm({
       if (copiedVisibleCmdsTimerRef.current !== null) {
         window.clearTimeout(copiedVisibleCmdsTimerRef.current);
       }
+      if (confirmRevertUnsavedTimerRef.current !== null) {
+        window.clearTimeout(confirmRevertUnsavedTimerRef.current);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    const draftCmds = draft.custom_voice_commands ?? [];
+    const savedCmds = config.custom_voice_commands ?? [];
+    const dirty =
+      draft.enable_voice_commands !== (config.enable_voice_commands ?? false) ||
+      draftCmds.length !== savedCmds.length ||
+      draftCmds.some(
+        (r, i) =>
+          r.phrase !== savedCmds[i]?.phrase ||
+          r.replacement !== savedCmds[i]?.replacement,
+      );
+    if (!dirty && confirmRevertUnsaved) {
+      setConfirmRevertUnsaved(false);
+      if (confirmRevertUnsavedTimerRef.current !== null) {
+        window.clearTimeout(confirmRevertUnsavedTimerRef.current);
+        confirmRevertUnsavedTimerRef.current = null;
+      }
+    }
+  }, [
+    draft.enable_voice_commands,
+    draft.custom_voice_commands,
+    config.enable_voice_commands,
+    config.custom_voice_commands,
+    confirmRevertUnsaved,
+  ]);
 
   useEffect(() => {
     if (!showShadowedOnly) return;
@@ -548,7 +579,20 @@ export function SettingsForm({
 
   useEffect(() => {
     if (recordingHotkeyField) return;
-    const handleSlashFocus = (e: KeyboardEvent) => {
+    const handleCustomRuleShortcut = (e: KeyboardEvent) => {
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        e.key.toLowerCase() === "n"
+      ) {
+        const input = cmdPhraseInputRef.current;
+        if (!input || input.disabled) return;
+        e.preventDefault();
+        input.scrollIntoView({ behavior: "smooth", block: "center" });
+        input.focus();
+        return;
+      }
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
@@ -564,8 +608,8 @@ export function SettingsForm({
       input.scrollIntoView({ behavior: "smooth", block: "center" });
       input.focus();
     };
-    window.addEventListener("keydown", handleSlashFocus);
-    return () => window.removeEventListener("keydown", handleSlashFocus);
+    window.addEventListener("keydown", handleCustomRuleShortcut);
+    return () => window.removeEventListener("keydown", handleCustomRuleShortcut);
   }, [recordingHotkeyField]);
 
   useEffect(() => {
@@ -1318,6 +1362,11 @@ export function SettingsForm({
     cancelEditCustomVoiceCommand();
     setLastRemovedCmd(null);
     setConfirmClearCmds(false);
+    setConfirmRevertUnsaved(false);
+    if (confirmRevertUnsavedTimerRef.current !== null) {
+      window.clearTimeout(confirmRevertUnsavedTimerRef.current);
+      confirmRevertUnsavedTimerRef.current = null;
+    }
     setCmdDupError(null);
     setCopiedCmdIdx(null);
     setCopiedPairIdx(null);
@@ -3392,9 +3441,19 @@ export function SettingsForm({
                   if (hasUnsavedVoiceCommandChanges && !savingVoiceCmds) {
                     saveVoiceCommandChangesNow();
                   }
-                } else if (e.key === "Escape" && confirmClearCmds) {
+                } else if (
+                  e.key === "Escape" &&
+                  (confirmClearCmds || confirmRevertUnsaved)
+                ) {
                   e.preventDefault();
-                  setConfirmClearCmds(false);
+                  if (confirmClearCmds) setConfirmClearCmds(false);
+                  if (confirmRevertUnsaved) {
+                    setConfirmRevertUnsaved(false);
+                    if (confirmRevertUnsavedTimerRef.current !== null) {
+                      window.clearTimeout(confirmRevertUnsavedTimerRef.current);
+                      confirmRevertUnsavedTimerRef.current = null;
+                    }
+                  }
                 }
               }}
             >
@@ -4240,8 +4299,48 @@ export function SettingsForm({
                       disabled={!tauriAvailable || !cmdImportRaw.trim()}
                       onClick={() => {
                         setCmdIoError(null);
+                        const prevKeys = new Set(
+                          (draft.custom_voice_commands ?? []).map((r) =>
+                            r.phrase.trim().toLowerCase(),
+                          ),
+                        );
+                        let dupInPayload = 0;
+                        try {
+                          const rawParsed: unknown = JSON.parse(cmdImportRaw);
+                          if (Array.isArray(rawParsed)) {
+                            const seen = new Set<string>();
+                            for (const item of rawParsed) {
+                              const phrase =
+                                item &&
+                                typeof item === "object" &&
+                                typeof (item as { phrase?: unknown }).phrase ===
+                                  "string"
+                                  ? (item as { phrase: string }).phrase.trim()
+                                  : "";
+                              if (!phrase) continue;
+                              const key = phrase.toLowerCase();
+                              if (seen.has(key)) {
+                                dupInPayload += 1;
+                              } else {
+                                seen.add(key);
+                              }
+                            }
+                          }
+                        } catch {
+                          // Rust validator returns the canonical JSON parse error below.
+                        }
                         void importVoiceCommandsJson(cmdImportRaw)
                           .then((rules) => {
+                            const newlyAdded = rules.filter(
+                              (r) =>
+                                !prevKeys.has(r.phrase.trim().toLowerCase()),
+                            ).length;
+                            const alreadyExisted = rules.length - newlyAdded;
+                            const totalSkipped = dupInPayload + alreadyExisted;
+                            const ruleLabel = (n: number) =>
+                              n === 1 ? "rule" : "rules";
+                            const dupLabel = (n: number) =>
+                              n === 1 ? "duplicate" : "duplicates";
                             setDraft((prev) => ({
                               ...prev,
                               custom_voice_commands: rules,
@@ -4251,7 +4350,15 @@ export function SettingsForm({
                             setCmdFilter("");
                             setLastRemovedCmd(null);
                             cancelEditCustomVoiceCommand();
-                            setCmdIoStatus(`Imported ${rules.length} custom rule(s).`);
+                            const summary =
+                              newlyAdded === 0 && totalSkipped > 0
+                                ? `No new rules imported (${totalSkipped} ${dupLabel(totalSkipped)} skipped).`
+                                : newlyAdded === 0
+                                  ? "No new rules imported."
+                                  : totalSkipped > 0
+                                    ? `Imported ${newlyAdded} ${ruleLabel(newlyAdded)} (${totalSkipped} ${dupLabel(totalSkipped)} skipped).`
+                                    : `Imported ${newlyAdded} ${ruleLabel(newlyAdded)}.`;
+                            setCmdIoStatus(summary);
                             window.setTimeout(() => setCmdIoStatus(null), 2400);
                           })
                           .catch((err) =>
@@ -4319,10 +4426,30 @@ export function SettingsForm({
                       <button
                         type="button"
                         disabled={savingVoiceCmds}
-                        onClick={revertVoiceCommandChanges}
-                        className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+                        onClick={() => {
+                          if (!confirmRevertUnsaved) {
+                            setConfirmRevertUnsaved(true);
+                            if (confirmRevertUnsavedTimerRef.current !== null) {
+                              window.clearTimeout(
+                                confirmRevertUnsavedTimerRef.current,
+                              );
+                            }
+                            confirmRevertUnsavedTimerRef.current =
+                              window.setTimeout(() => {
+                                setConfirmRevertUnsaved(false);
+                                confirmRevertUnsavedTimerRef.current = null;
+                              }, 3000);
+                            return;
+                          }
+                          revertVoiceCommandChanges();
+                        }}
+                        className={`rounded border px-2 py-0.5 text-[10px] font-medium disabled:opacity-45 ${
+                          confirmRevertUnsaved
+                            ? "border-amber-400 bg-amber-900/70 text-amber-100"
+                            : "border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                        }`}
                       >
-                        Revert
+                        {confirmRevertUnsaved ? "Confirm?" : "Revert"}
                       </button>
                       <button
                         type="button"

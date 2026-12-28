@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.21.0
+
+Custom rule ergonomics release (M125.1): **In-Place Swap (`⇄`)**, **`Saved ✓` Confirmation Pill**, and **Import Drawer `Escape` Close**.
+
+### What's New
+- **One-Click Swap (`⇄`) Inside Inline Rule Edit:** Compact **`⇄`** button (`Swap phrase and replacement`) between the phrase and replacement inputs swaps `editCmdPhrase` and `editCmdReplacement` in place and clears `editCmdError`.
+- **`Saved ✓` Confirmation Pill (1800ms):** Subtle emerald **`Saved ✓`** badge beside **Test Rule Pipeline** triggered when `saveVoiceCommandChangesNow()` succeeds (`savedVoiceCmdsTimerRef` cleaned up on unmount).
+- **`Escape` Closes Import JSON Drawer:** Pressing `Escape` inside the inline **Import JSON** textarea closes the drawer and clears `cmdIoError` without touching existing rules.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.20.0
 
 Custom rule UX polish release (M123.1): **Per-Row `Test` Button**, **Collapsible Built-in Marker Chips**, and **Dismissible Undo Bar**.

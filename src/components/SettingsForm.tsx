@@ -377,6 +377,7 @@ export function SettingsForm({
   const [showBuiltinMarkerChips, setShowBuiltinMarkerChips] = useState(true);
   const [copiedVisibleCmds, setCopiedVisibleCmds] = useState(false);
   const [copiedCmdIdx, setCopiedCmdIdx] = useState<number | null>(null);
+  const [copiedPairIdx, setCopiedPairIdx] = useState<number | null>(null);
   const [cmdFilter, setCmdFilter] = useState("");
   const [showShadowedOnly, setShowShadowedOnly] = useState(false);
   const [editingCmdIdx, setEditingCmdIdx] = useState<number | null>(null);
@@ -1183,15 +1184,15 @@ export function SettingsForm({
     return info.installed ? " — ✓ Installed" : " — Not downloaded";
   };
 
-  const addCustomVoiceCommand = () => {
+  const addCustomVoiceCommand = (): string | null => {
     const phrase = cmdPhrase.trim();
-    if (!phrase) return;
+    if (!phrase) return null;
     const isDup = (draft.custom_voice_commands ?? []).some(
       (r) => r.phrase.trim().toLowerCase() === phrase.toLowerCase(),
     );
     if (isDup) {
       setCmdDupError("Phrase already exists.");
-      return;
+      return null;
     }
     setCmdDupError(null);
     setDraft((prev) => ({
@@ -1204,6 +1205,38 @@ export function SettingsForm({
     setCmdPhrase("");
     setCmdReplacement("");
     cmdPhraseInputRef.current?.focus();
+    return phrase;
+  };
+
+  const addAndTestCustomVoiceCommand = () => {
+    if (!cmdReplacement.trim()) return;
+    const added = addCustomVoiceCommand();
+    if (!added) return;
+    setCopiedPreview(false);
+    setPolishPreviewInput(added);
+    polishPreviewInputRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+    polishPreviewInputRef.current?.focus();
+  };
+
+  const revertVoiceCommandChanges = () => {
+    setDraft((prev) => ({
+      ...prev,
+      enable_voice_commands: config.enable_voice_commands ?? false,
+      custom_voice_commands: (config.custom_voice_commands ?? []).map((r) => ({
+        ...r,
+      })),
+    }));
+    cancelEditCustomVoiceCommand();
+    setLastRemovedCmd(null);
+    setConfirmClearCmds(false);
+    setCmdDupError(null);
+    setCopiedCmdIdx(null);
+    setCopiedPairIdx(null);
+    setCmdIoStatus("Reverted unsaved rule changes.");
+    window.setTimeout(() => setCmdIoStatus(null), 1800);
   };
 
   const moveCustomVoiceCommand = (index: number, delta: -1 | 1) => {
@@ -3447,10 +3480,22 @@ export function SettingsForm({
                       <button
                         type="button"
                         disabled={!draft.enable_voice_commands || !cmdPhrase.trim()}
-                        onClick={addCustomVoiceCommand}
+                        onClick={() => addCustomVoiceCommand()}
                         className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
                       >
                         Add
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          !draft.enable_voice_commands ||
+                          !cmdPhrase.trim() ||
+                          !cmdReplacement.trim()
+                        }
+                        onClick={addAndTestCustomVoiceCommand}
+                        className="shrink-0 rounded border border-sky-700/60 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-950/40 disabled:opacity-45"
+                      >
+                        Add &amp; Test
                       </button>
                       {(cmdPhrase || cmdReplacement) && (
                         <button
@@ -3679,6 +3724,29 @@ export function SettingsForm({
                                         className="text-[10px] text-zinc-400 hover:text-emerald-300 disabled:opacity-45"
                                       >
                                         {copiedCmdIdx === idx ? "Copied ✓" : "Copy"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={!tauriAvailable}
+                                        onClick={() => {
+                                          void copyTextToClipboard(
+                                            `${rule.phrase} => ${rule.replacement}`,
+                                          )
+                                            .then(() => {
+                                              setCopiedPairIdx(idx);
+                                              window.setTimeout(() => {
+                                                setCopiedPairIdx((cur) =>
+                                                  cur === idx ? null : cur,
+                                                );
+                                              }, 1600);
+                                            })
+                                            .catch(() => {});
+                                        }}
+                                        className="text-[10px] text-zinc-400 hover:text-emerald-300 disabled:opacity-45"
+                                      >
+                                        {copiedPairIdx === idx
+                                          ? "Copied ✓"
+                                          : "Copy pair"}
                                       </button>
                                       <button
                                         type="button"
@@ -3953,14 +4021,24 @@ export function SettingsForm({
                     <span>
                       Unsaved rule changes — save settings to reflect them in live preview and dictation.
                     </span>
-                    <button
-                      type="button"
-                      disabled={!tauriAvailable || savingVoiceCmds}
-                      onClick={saveVoiceCommandChangesNow}
-                      className="shrink-0 rounded border border-amber-500/70 bg-amber-900/50 px-2 py-0.5 text-[10px] font-medium text-amber-100 hover:bg-amber-800/60 disabled:opacity-45"
-                    >
-                      {savingVoiceCmds ? "Saving…" : "Save now"}
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={savingVoiceCmds}
+                        onClick={revertVoiceCommandChanges}
+                        className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
+                      >
+                        Revert
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!tauriAvailable || savingVoiceCmds}
+                        onClick={saveVoiceCommandChangesNow}
+                        className="rounded border border-amber-500/70 bg-amber-900/50 px-2 py-0.5 text-[10px] font-medium text-amber-100 hover:bg-amber-800/60 disabled:opacity-45"
+                      >
+                        {savingVoiceCmds ? "Saving…" : "Save now"}
+                      </button>
+                    </div>
                   </div>
                 )}
                 <div className="flex gap-1.5">

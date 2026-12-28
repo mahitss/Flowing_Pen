@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.26.0
+
+Custom rule ergonomics & diagnostics release (M136.1): **`Copy visible pairs`**, **Compact Rule Health Status Pill**, and **`Escape` Clears `#polish-preview-input`**.
+
+### What's New
+- **`Copy visible pairs`:** Dynamically switches `Copy pairs` to `Copy visible pairs` when a search or shadow filter is active, copying only visible `phrase => replacement` lines joined by `\n` (disabled when empty or `!tauriAvailable`).
+- **Compact Rule Health Status Pill:** Subtle inline pill right in the rule filter bar showing `${allCmds.length} rule(s)` (plus amber `· X overlap built-in` when collisions exist) so list size and collision health are readable at a glance.
+- **`Escape` Clears `#polish-preview-input`:** Clears `polishPreviewInput` and stale `copiedPreview` in one keystroke (calling `e.preventDefault()` / `e.stopPropagation()` only when non-empty so outer `Escape` handlers continue working normally).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.25.0
 
 Custom rule ergonomics & readability release (M134.1): **`Sort A–Z` / `Sort Z–A` Toggle**, **One-Click `Copy pairs` Plain-Text Action**, and **Inline "Deletes phrase" Hint**.

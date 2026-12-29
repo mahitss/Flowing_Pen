@@ -4780,6 +4780,14 @@ export function SettingsForm({
                     Test Rule Pipeline{" "}
                     <span className="font-normal text-zinc-500">(uses saved settings)</span>
                   </label>
+                  {(() => {
+                    const ruleCount = draft.custom_voice_commands?.length ?? 0;
+                    return (
+                      <span className="rounded-full border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5 font-mono text-[9px] text-zinc-400">
+                        {ruleCount} {ruleCount === 1 ? "rule" : "rules"}
+                      </span>
+                    );
+                  })()}
                   {savedVoiceCmdsFlash && (
                     <span
                       role="status"
@@ -4862,6 +4870,7 @@ export function SettingsForm({
                         e.preventDefault();
                         e.stopPropagation();
                         setPolishPreviewInput("");
+                        setPolishPreviewOutput("");
                         setCopiedPreview(false);
                       }
                     }}
@@ -5022,51 +5031,70 @@ export function SettingsForm({
                             {polishPreviewInput.trim().length > 0 &&
                               polishPreviewInput.trim() !==
                                 polishPreviewOutput && (
-                                <button
-                                  type="button"
-                                  title="Edit matching rule if it exists, or load preview input and output into the add-rule form"
-                                  onClick={() => {
-                                    const phrase = polishPreviewInput.trim();
-                                    const normalized = phrase.toLowerCase();
-                                    const allRules =
-                                      draft.custom_voice_commands ?? [];
-                                    const matchIdx = allRules.findIndex(
-                                      (r) =>
-                                        r.phrase.trim().toLowerCase() ===
-                                        normalized,
-                                    );
-                                    if (matchIdx >= 0) {
-                                      setCmdFilter("");
-                                      setShowShadowedOnly(false);
-                                      startEditCustomVoiceCommand(
-                                        matchIdx,
-                                        allRules[matchIdx],
+                                <>
+                                  <button
+                                    type="button"
+                                    title="Edit matching rule if it exists, or load preview input and output into the add-rule form"
+                                    onClick={() => {
+                                      const phrase = polishPreviewInput.trim();
+                                      const normalized = phrase.toLowerCase();
+                                      const allRules =
+                                        draft.custom_voice_commands ?? [];
+                                      const matchIdx = allRules.findIndex(
+                                        (r) =>
+                                          r.phrase.trim().toLowerCase() ===
+                                          normalized,
                                       );
-                                      window.requestAnimationFrame(() => {
-                                        document
-                                          .getElementById(
-                                            `custom-voice-rule-${matchIdx}`,
-                                          )
-                                          ?.scrollIntoView({
-                                            behavior: "smooth",
-                                            block: "center",
-                                          });
-                                      });
-                                      return;
-                                    }
-                                    setCmdPhrase(phrase);
-                                    setCmdReplacement(polishPreviewOutput);
-                                    setCmdDupError(null);
-                                    cmdPhraseInputRef.current?.scrollIntoView({
-                                      behavior: "smooth",
-                                      block: "center",
-                                    });
-                                    cmdPhraseInputRef.current?.focus();
-                                  }}
-                                  className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium text-sky-300 hover:bg-zinc-800"
-                                >
-                                  Use as rule
-                                </button>
+                                      if (matchIdx >= 0) {
+                                        setCmdFilter("");
+                                        setShowShadowedOnly(false);
+                                        startEditCustomVoiceCommand(
+                                          matchIdx,
+                                          allRules[matchIdx],
+                                        );
+                                        window.requestAnimationFrame(() => {
+                                          document
+                                            .getElementById(
+                                              `custom-voice-rule-${matchIdx}`,
+                                            )
+                                            ?.scrollIntoView({
+                                              behavior: "smooth",
+                                              block: "center",
+                                            });
+                                        });
+                                        return;
+                                      }
+                                      setCmdPhrase(phrase);
+                                      setCmdReplacement(polishPreviewOutput);
+                                      setCmdDupError(null);
+                                      cmdPhraseInputRef.current?.scrollIntoView(
+                                        {
+                                          behavior: "smooth",
+                                          block: "center",
+                                        },
+                                      );
+                                      cmdPhraseInputRef.current?.focus();
+                                    }}
+                                    className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium text-sky-300 hover:bg-zinc-800"
+                                  >
+                                    Use as rule
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Move preview output into input to test chained rules"
+                                    aria-label="Swap preview output into input"
+                                    onClick={() => {
+                                      setPolishPreviewInput(
+                                        polishPreviewOutput,
+                                      );
+                                      setCopiedPreview(false);
+                                      polishPreviewInputRef.current?.focus();
+                                    }}
+                                    className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium text-zinc-300 hover:bg-zinc-800"
+                                  >
+                                    ⇅ Swap
+                                  </button>
+                                </>
                               )}
                           </div>
                         );

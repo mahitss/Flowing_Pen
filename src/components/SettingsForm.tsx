@@ -3869,22 +3869,53 @@ export function SettingsForm({
                       const normalizedAddPhrase = cmdPhrase
                         .trim()
                         .toLowerCase();
-                      const addPhraseIsDuplicate =
-                        normalizedAddPhrase.length > 0 &&
-                        allCmds.some(
-                          (r) =>
-                            r.phrase.trim().toLowerCase() ===
-                            normalizedAddPhrase,
-                        );
+                      const addDuplicateIndex =
+                        normalizedAddPhrase.length > 0
+                          ? allCmds.findIndex(
+                              (r) =>
+                                r.phrase.trim().toLowerCase() ===
+                                normalizedAddPhrase,
+                            )
+                          : -1;
                       if (
-                        !addPhraseIsDuplicate ||
+                        addDuplicateIndex < 0 ||
                         cmdDupError === "Phrase already exists."
                       ) {
                         return null;
                       }
+                      const dupRule = allCmds[addDuplicateIndex];
                       return (
-                        <p role="note" className="text-[10px] text-amber-300/90">
-                          Already exists (will trigger duplicate guard)
+                        <p
+                          role="note"
+                          className="flex flex-wrap items-center gap-1.5 text-[10px] text-amber-300/90"
+                        >
+                          <span>
+                            Already exists (will trigger duplicate guard)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCmdFilter("");
+                              setShowShadowedOnly(false);
+                              startEditCustomVoiceCommand(
+                                addDuplicateIndex,
+                                dupRule,
+                              );
+                              window.requestAnimationFrame(() => {
+                                document
+                                  .getElementById(
+                                    `custom-voice-rule-${addDuplicateIndex}`,
+                                  )
+                                  ?.scrollIntoView({
+                                    behavior: "smooth",
+                                    block: "center",
+                                  });
+                              });
+                            }}
+                            className="rounded border border-amber-500/50 bg-amber-950/40 px-1.5 py-0.5 text-[9px] font-medium text-amber-200 hover:bg-amber-900/50"
+                          >
+                            Jump to match
+                          </button>
                         </p>
                       );
                     })()}
@@ -3942,6 +3973,7 @@ export function SettingsForm({
                               );
                             return (
                               <li
+                                id={`custom-voice-rule-${idx}`}
                                 key={`${rule.phrase}-${idx}`}
                                 className={`rounded border border-zinc-800 bg-zinc-950/70 px-2 py-1 text-[11px] ${
                                   draft.enable_voice_commands
@@ -4143,6 +4175,26 @@ export function SettingsForm({
                                           Blank replacement will strip the spoken phrase.
                                         </p>
                                       )}
+                                    <p className="flex flex-wrap items-center gap-1 pt-0.5 text-[9px] text-zinc-500">
+                                      <kbd className="rounded border border-zinc-800 bg-zinc-900/80 px-1 font-mono text-[9px] text-zinc-400">
+                                        Enter
+                                      </kbd>
+                                      <span>/</span>
+                                      <kbd className="rounded border border-zinc-800 bg-zinc-900/80 px-1 font-mono text-[9px] text-zinc-400">
+                                        Ctrl+Enter
+                                      </kbd>
+                                      <span>Save</span>
+                                      <span aria-hidden="true">·</span>
+                                      <kbd className="rounded border border-zinc-800 bg-zinc-900/80 px-1 font-mono text-[9px] text-zinc-400">
+                                        Esc
+                                      </kbd>
+                                      <span>Cancel</span>
+                                      <span aria-hidden="true">·</span>
+                                      <kbd className="rounded border border-zinc-800 bg-zinc-900/80 px-1 font-mono text-[9px] text-zinc-400">
+                                        ⇄
+                                      </kbd>
+                                      <span>Swap</span>
+                                    </p>
                                   </div>
                                 ) : (
                                   <div className="flex items-center justify-between gap-2">

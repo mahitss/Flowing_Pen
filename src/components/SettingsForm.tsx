@@ -399,6 +399,7 @@ export function SettingsForm({
   const [polishPreviewOutput, setPolishPreviewOutput] = useState("");
   const cmdFilterInputRef = useRef<HTMLInputElement | null>(null);
   const cmdPhraseInputRef = useRef<HTMLInputElement | null>(null);
+  const editCmdPhraseInputRef = useRef<HTMLInputElement | null>(null);
   const polishPreviewInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -1446,6 +1447,14 @@ export function SettingsForm({
   const cancelEditCustomVoiceCommand = () => {
     setEditingCmdIdx(null);
     setEditCmdError(null);
+  };
+
+  const swapEditCustomVoiceCommandInputs = () => {
+    if (!editCmdPhrase && !editCmdReplacement) return;
+    setEditCmdPhrase(editCmdReplacement);
+    setEditCmdReplacement(editCmdPhrase);
+    setEditCmdError(null);
+    editCmdPhraseInputRef.current?.focus();
   };
 
   const saveEditCustomVoiceCommand = () => {
@@ -3844,6 +3853,7 @@ export function SettingsForm({
                                   <div className="space-y-1">
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       <input
+                                        ref={editCmdPhraseInputRef}
                                         type="text"
                                         value={editCmdPhrase}
                                         onChange={(e) => {
@@ -3872,15 +3882,13 @@ export function SettingsForm({
                                       />
                                       <button
                                         type="button"
-                                        title="Swap phrase and replacement"
-                                        aria-label="Swap phrase and replacement"
-                                        onClick={() => {
-                                          const prevPhrase = editCmdPhrase;
-                                          setEditCmdPhrase(editCmdReplacement);
-                                          setEditCmdReplacement(prevPhrase);
-                                          setEditCmdError(null);
-                                        }}
-                                        className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-500 hover:text-white"
+                                        disabled={
+                                          !editCmdPhrase && !editCmdReplacement
+                                        }
+                                        title="Swap edited phrase and replacement"
+                                        aria-label="Swap edited phrase and replacement"
+                                        onClick={swapEditCustomVoiceCommandInputs}
+                                        className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-500 hover:text-white disabled:opacity-45"
                                       >
                                         ⇄
                                       </button>
@@ -4564,11 +4572,14 @@ export function SettingsForm({
                     const { allRules, isFiltered, filteredRules } =
                       getCustomVoiceCommandFilterState();
                     const source = isFiltered ? filteredRules : allRules;
-                    const hasPhrase = source.some((r) => r.phrase.trim());
+                    const sampleCount = Math.min(
+                      10,
+                      source.filter((r) => r.phrase.trim()).length,
+                    );
                     return (
                       <button
                         type="button"
-                        disabled={!hasPhrase}
+                        disabled={sampleCount === 0}
                         title={
                           isFiltered
                             ? "Load up to 10 visible filtered rule phrases into the preview input"
@@ -4577,7 +4588,9 @@ export function SettingsForm({
                         onClick={loadAllRulesIntoPreview}
                         className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-sky-300 hover:bg-zinc-800 disabled:opacity-45"
                       >
-                        {isFiltered ? "Test visible" : "Test all"}
+                        {`${isFiltered ? "Test visible" : "Test all"}${
+                          sampleCount > 0 ? ` (${sampleCount})` : ""
+                        }`}
                       </button>
                     );
                   })()}

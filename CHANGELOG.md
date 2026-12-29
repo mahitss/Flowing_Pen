@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.35.0
+
+Custom rule speed & feedback release (M154.1): **Live Duplicate Warning While Typing**, **One-Click `Copy pair` for Draft Inputs**, and **Auto-Focus & Select on Inline Edit**.
+
+### What's New
+- **Live Duplicate Warning While Typing:** Amber inline note (`role="note"`) alerts `Already exists (will trigger duplicate guard)` before submitting a duplicate spoken phrase (suppressed when the submit error is already visible).
+- **One-Click `Copy pair` for Draft Inputs:** Copies `phrase → replacement` (`Copied ✓`, 1600ms, timer cleared before rescheduling and on unmount) right from the add-rule form when both trimmed phrase and replacement are non-empty.
+- **Auto-Focus & Select on Inline Edit:** Focuses `editCmdPhraseInputRef` and selects its text via `requestAnimationFrame` (canceled on cleanup) whenever entering inline edit mode.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.34.0
 
 Custom rule ergonomics & feedback release (M152.1): **Upgraded Inline Edit `⇄` Swap**, **Preview Count Badge on `Test all` / `Test visible`**, and **Verified `Escape` Clears Rule Filter**.

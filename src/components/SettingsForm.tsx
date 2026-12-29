@@ -1492,6 +1492,16 @@ export function SettingsForm({
     editCmdPhraseInputRef.current?.focus();
   };
 
+  const revertEditCustomVoiceCommandInputs = () => {
+    if (editingCmdIdx === null) return;
+    const orig = (draft.custom_voice_commands ?? [])[editingCmdIdx];
+    if (!orig) return;
+    setEditCmdPhrase(orig.phrase);
+    setEditCmdReplacement(orig.replacement);
+    setEditCmdError(null);
+    editCmdPhraseInputRef.current?.focus();
+  };
+
   const saveEditCustomVoiceCommand = () => {
     if (editingCmdIdx === null) return;
     const phrase = editCmdPhrase.trim();
@@ -3722,7 +3732,11 @@ export function SettingsForm({
                           if (cmdDupError) setCmdDupError(null);
                         }}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") {
+                          if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            addCustomVoiceCommand();
+                          } else if (e.key === "Enter") {
                             e.preventDefault();
                             addCustomVoiceCommand();
                           }
@@ -3737,7 +3751,11 @@ export function SettingsForm({
                         disabled={!draft.enable_voice_commands}
                         onChange={(e) => setCmdReplacement(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") {
+                          if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            addCustomVoiceCommand();
+                          } else if (e.key === "Enter") {
                             e.preventDefault();
                             addCustomVoiceCommand();
                           }
@@ -4034,6 +4052,19 @@ export function SettingsForm({
                                               : "Copy pair"}
                                           </button>
                                         )}
+                                      {(editCmdPhrase !== rule.phrase ||
+                                        editCmdReplacement !==
+                                          rule.replacement) && (
+                                        <button
+                                          type="button"
+                                          onClick={
+                                            revertEditCustomVoiceCommandInputs
+                                          }
+                                          className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-amber-200 hover:bg-zinc-800"
+                                        >
+                                          Revert
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
                                         onClick={saveEditCustomVoiceCommand}

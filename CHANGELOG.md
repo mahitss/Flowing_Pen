@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.33.0
+
+Custom rule discoverability & feedback release (M150.1): **Compact Keyboard Shortcut Legend**, **One-Click `Copy input`**, and **Inline Whitespace Trim Warning**.
+
+### What's New
+- **Compact Keyboard Shortcut Legend:** Subtle `<kbd>` hint strip summarizing `/ Filter · Alt+N New · Alt+P Preview · Esc Clear` under the **Custom Spoken Phrase Replacements** header/filter bar.
+- **One-Click `Copy input` in `Test Rule Pipeline`:** Added `copiedPreviewInput` (`Copied ✓`, 1600ms, timer cleared before rescheduling and on unmount) button beside `#polish-preview-input` / **`Clear`** (disabled when `!tauriAvailable || !polishPreviewInput`).
+- **Inline Whitespace Trim Warning:** Amber note (`role="note"`) beside the char counter accurately distinguishing that `cmdPhrase` is trimmed on add while `cmdReplacement` spaces are preserved.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.32.0
 
 Custom rule keyboard & readability release (M148.1): **`Alt+P` Quick-Focus to `Test Rule Pipeline`**, **Inline Add-Form Character Count**, and **Clearer Post-Clear Feedback on `Clear All`**.

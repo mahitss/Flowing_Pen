@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.43.0
+
+`Test Rule Pipeline` ergonomics release (M170.1): **`⇅ Swap`**, **Active-Rules Count Badge**, and **Complete Scoped `Escape` Clear**.
+
+### What's New
+- **`⇅ Swap` in `Test Rule Pipeline`:** Added beside **`Use as rule`** / **`Copy output`** (visible when `polishPreviewInput.trim().length > 0 && polishPreviewOutput.length > 0 && polishPreviewInput.trim() !== polishPreviewOutput`). Moves `polishPreviewOutput` into `polishPreviewInput`, clears `copiedPreview`, and refocuses `polishPreviewInputRef` for one-click chained/round-trip rule testing.
+- **Active-Rules Count Badge:** Subtle muted monospace pill beside the `Test Rule Pipeline` label showing `draft.custom_voice_commands?.length ?? 0` (`0 rules` / `1 rule` / `N rules`).
+- **Complete Scoped `Escape` Clear:** Added `setPolishPreviewOutput("")` alongside `setPolishPreviewInput("")` and `setCopiedPreview(false)` on `polishPreviewInputRef` (`e.preventDefault()`, `e.stopPropagation()`), leaving outer `Escape` handlers untouched.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.42.0
 
 Custom rule testing & conflict-prevention release (M168.1): **Duplicate-Aware `Use as rule`**, **Inline Edit `Test` Button**, and **Verified Shadowed-Count Toggle Badge**.

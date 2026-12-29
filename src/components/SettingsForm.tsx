@@ -4099,6 +4099,27 @@ export function SettingsForm({
                                       )}
                                       <button
                                         type="button"
+                                        disabled={!editCmdPhrase.trim()}
+                                        title="Load edited phrase into Test Rule Pipeline"
+                                        onClick={() => {
+                                          setCopiedPreview(false);
+                                          setPolishPreviewInput(
+                                            editCmdPhrase.trim(),
+                                          );
+                                          polishPreviewInputRef.current?.scrollIntoView(
+                                            {
+                                              behavior: "smooth",
+                                              block: "center",
+                                            },
+                                          );
+                                          polishPreviewInputRef.current?.focus();
+                                        }}
+                                        className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-zinc-800 disabled:opacity-45"
+                                      >
+                                        Test
+                                      </button>
+                                      <button
+                                        type="button"
                                         onClick={saveEditCustomVoiceCommand}
                                         className="shrink-0 rounded border border-emerald-600/60 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-900/50"
                                       >
@@ -5003,9 +5024,37 @@ export function SettingsForm({
                                 polishPreviewOutput && (
                                 <button
                                   type="button"
-                                  title="Load preview input and output into the add-rule form"
+                                  title="Edit matching rule if it exists, or load preview input and output into the add-rule form"
                                   onClick={() => {
-                                    setCmdPhrase(polishPreviewInput.trim());
+                                    const phrase = polishPreviewInput.trim();
+                                    const normalized = phrase.toLowerCase();
+                                    const allRules =
+                                      draft.custom_voice_commands ?? [];
+                                    const matchIdx = allRules.findIndex(
+                                      (r) =>
+                                        r.phrase.trim().toLowerCase() ===
+                                        normalized,
+                                    );
+                                    if (matchIdx >= 0) {
+                                      setCmdFilter("");
+                                      setShowShadowedOnly(false);
+                                      startEditCustomVoiceCommand(
+                                        matchIdx,
+                                        allRules[matchIdx],
+                                      );
+                                      window.requestAnimationFrame(() => {
+                                        document
+                                          .getElementById(
+                                            `custom-voice-rule-${matchIdx}`,
+                                          )
+                                          ?.scrollIntoView({
+                                            behavior: "smooth",
+                                            block: "center",
+                                          });
+                                      });
+                                      return;
+                                    }
+                                    setCmdPhrase(phrase);
                                     setCmdReplacement(polishPreviewOutput);
                                     setCmdDupError(null);
                                     cmdPhraseInputRef.current?.scrollIntoView({

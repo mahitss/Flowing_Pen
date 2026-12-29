@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.42.0
+
+Custom rule testing & conflict-prevention release (M168.1): **Duplicate-Aware `Use as rule`**, **Inline Edit `Test` Button**, and **Verified Shadowed-Count Toggle Badge**.
+
+### What's New
+- **Duplicate-Aware `Use as rule`:** Checks `draft.custom_voice_commands` (trimmed, case-insensitive) and jumps straight to editing the matching rule (clearing `cmdFilter` and `showShadowedOnly` and smooth-scrolling `id="custom-voice-rule-<idx>"`) instead of triggering the duplicate guard.
+- **Inline Edit `Test` Button:** Compact **`Test`** button right before **`Save`** (`disabled={!editCmdPhrase.trim()}`) loads `editCmdPhrase.trim()` into `Test Rule Pipeline`, clears `copiedPreview`, and smooth-scrolls/focuses `polishPreviewInputRef`.
+- **Confirmed Shadowed-Count Toggle Badge:** Live `N overlaps/overlap built-in` badge on the shadow-filter toggle (`aria-pressed={shadowActive}`), echoed in the rule health pill (`N rules · X overlap built-in`).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.41.0
 
 Custom rule navigation & pipeline release (M166.1): **Inline Edit `Jump to match`**, **`Use as rule` in `Test Rule Pipeline`**, and **Verified Scoped `Escape` on Filter Input**.

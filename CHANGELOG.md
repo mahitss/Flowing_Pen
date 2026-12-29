@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.39.0
+
+Custom rule keyboard & export parity release (M162.1): **Add-Form `Ctrl+Enter` / `Cmd+Enter` Submit**, **In-Place Inline Edit `Revert` Button**, and **Verified `Copy pairs (N)` Count Parity**.
+
+### What's New
+- **Add-Form `Ctrl+Enter` / `Cmd+Enter` Submit:** Explicit shortcut on both `Custom spoken phrase` and `Custom spoken replacement` inputs (`e.preventDefault()`, `e.stopPropagation()`, `addCustomVoiceCommand()`), preserving plain `Enter` submit and validation guards.
+- **In-Place Inline Edit `Revert` Button (`revertEditCustomVoiceCommandInputs`):** Restores the saved rule's phrase/replacement in place, clears `editCmdError`, and refocuses `editCmdPhraseInputRef` without exiting edit mode (visible whenever edited inputs differ from the saved rule).
+- **Confirmed `Copy pairs (N)` Count Parity:** `Copy pairs (N)` / `Copy visible pairs (N)` matches `Copy rules (N)` (omitting the suffix when `0`, keeping `Copied ✓` for 1600ms).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.38.0
 
 Custom rule speed & clarity release (M160.1): **Extracted Add-Form `Clear` Helper**, **Filter-Aware `Copy rules (N)` Label**, and **Verified Scoped `Escape` Cancel**.

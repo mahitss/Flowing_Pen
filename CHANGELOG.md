@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.37.0
+
+Custom rule keyboard & clipboard release (M158.1): **Preview Input → Output Char Count**, **One-Click `Copy rules` Button**, and **Verified `Ctrl+Enter` / `Cmd+Enter` Inline Edit Save**.
+
+### What's New
+- **Preview Input → Output Char Count:** Upgraded the muted monospace readout beside **`Copy output`** to `input → output chars` (alongside word count) so length changes stand out immediately.
+- **One-Click `Copy rules` Button:** Copies filtered/draft rules as `phrase → replacement` lines (`Copied ✓`, 1600ms, timer cleared before rescheduling and on unmount) right beside **`Copy pairs`** (`=>`).
+- **Confirmed `Ctrl+Enter` / `Cmd+Enter` Inline Edit Save:** Already wired on both inline edit inputs, respecting non-blank and duplicate validation.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.36.0
 
 Inline rule edit parity & polish release (M156.1): **Inline Edit Char Count & Whitespace Note**, **One-Click `Copy pair` in Inline Edit Row**, and **`Reset filter` Empty-State Label**.

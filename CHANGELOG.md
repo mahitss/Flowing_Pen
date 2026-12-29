@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.34.0
+
+Custom rule ergonomics & feedback release (M152.1): **Upgraded Inline Edit `⇄` Swap**, **Preview Count Badge on `Test all` / `Test visible`**, and **Verified `Escape` Clears Rule Filter**.
+
+### What's New
+- **Upgraded Inline Edit `⇄` Swap (`swapEditCustomVoiceCommandInputs`):** Adds `editCmdPhraseInputRef` focus return, `aria-label="Swap edited phrase and replacement"`, empty-state `disabled` guard, and `editCmdError` clearing.
+- **Preview Count Badge on `Test all` / `Test visible`:** Displays the exact count of non-empty phrases loaded (capped at 10, e.g., `Test all (10)`, `Test visible (3)`) and disables when `0`.
+- **Confirmed `Escape` Clears Rule Filter:** Clears `cmdFilter` and resets `showShadowedOnly` on `cmdFilterInputRef` with `e.preventDefault()` / `e.stopPropagation()` when active without triggering outer `Escape` handlers.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.33.0
 
 Custom rule discoverability & feedback release (M150.1): **Compact Keyboard Shortcut Legend**, **One-Click `Copy input`**, and **Inline Whitespace Trim Warning**.

@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.40.0
+
+Custom rule discoverability & pipeline release (M164.1): **`Jump to match` on Live Duplicate Warning**, **Inline Edit Keycap Hint Strip**, and **Verified `Clear` in `Test Rule Pipeline`**.
+
+### What's New
+- **`Jump to match` on Live Duplicate Warning:** Resolves `addDuplicateIndex` (trimmed, case-insensitive match), clears active `cmdFilter` and `showShadowedOnly`, opens inline edit on the conflicting rule, and smooth-scrolls it into view (`id="custom-voice-rule-<idx>"`).
+- **Inline Edit Keycap Hint Strip:** Muted `<kbd>` legend (`Enter` / `Ctrl+Enter` Save · `Esc` Cancel · `⇄` Swap) inside the active inline rule edit row.
+- **Confirmed `Clear` in `Test Rule Pipeline`:** Already wired beside **`Copy input`** to clear input/output/copied state and refocus `polishPreviewInputRef`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.39.0
 
 Custom rule keyboard & export parity release (M162.1): **Add-Form `Ctrl+Enter` / `Cmd+Enter` Submit**, **In-Place Inline Edit `Revert` Button**, and **Verified `Copy pairs (N)` Count Parity**.

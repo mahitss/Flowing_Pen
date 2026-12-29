@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.36.0
+
+Inline rule edit parity & polish release (M156.1): **Inline Edit Char Count & Whitespace Note**, **One-Click `Copy pair` in Inline Edit Row**, and **`Reset filter` Empty-State Label**.
+
+### What's New
+- **Inline Edit Char Count & Whitespace Note:** Muted monospace `phrase → replacement chars` readout with amber `role="note"` distinguishing phrase trimming on save vs. preserved replacement spaces (alongside the existing `editCmdDuplicate` check).
+- **One-Click `Copy pair` in Inline Edit Row:** Copies `phrase → replacement` (`Copied ✓`, 1600ms, timer cleared before rescheduling and on unmount) right from the active edit row when both trimmed phrase and replacement are non-empty.
+- **`Reset filter` Empty-State Label:** Relabeled the zero-results action from `Clear filter` to **`Reset filter`**, clearing `cmdFilter` + `showShadowedOnly` and refocusing `cmdFilterInputRef`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.35.0
 
 Custom rule speed & feedback release (M154.1): **Live Duplicate Warning While Typing**, **One-Click `Copy pair` for Draft Inputs**, and **Auto-Focus & Select on Inline Edit**.

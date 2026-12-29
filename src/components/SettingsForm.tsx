@@ -376,6 +376,8 @@ export function SettingsForm({
     index: number;
   } | null>(null);
   const [copiedPreview, setCopiedPreview] = useState(false);
+  const [copiedPreviewInput, setCopiedPreviewInput] = useState(false);
+  const copiedPreviewInputTimerRef = useRef<number | null>(null);
   const [copiedPreviewOutput, setCopiedPreviewOutput] = useState(false);
   const copiedPreviewOutputTimerRef = useRef<number | null>(null);
   const [showBuiltinMarkerChips, setShowBuiltinMarkerChips] = useState(true);
@@ -406,6 +408,9 @@ export function SettingsForm({
       }
       if (copiedAllPairsTimerRef.current !== null) {
         window.clearTimeout(copiedAllPairsTimerRef.current);
+      }
+      if (copiedPreviewInputTimerRef.current !== null) {
+        window.clearTimeout(copiedPreviewInputTimerRef.current);
       }
       if (copiedPreviewOutputTimerRef.current !== null) {
         window.clearTimeout(copiedPreviewOutputTimerRef.current);
@@ -3636,6 +3641,27 @@ export function SettingsForm({
                         </div>
                       )}
                     </div>
+                    <p className="flex flex-wrap items-center gap-1 text-[9px] text-zinc-500">
+                      <kbd className="rounded border border-zinc-800 bg-zinc-900/80 px-1 font-mono text-[9px] text-zinc-400">
+                        /
+                      </kbd>
+                      <span>Filter</span>
+                      <span aria-hidden="true">·</span>
+                      <kbd className="rounded border border-zinc-800 bg-zinc-900/80 px-1 font-mono text-[9px] text-zinc-400">
+                        Alt+N
+                      </kbd>
+                      <span>New</span>
+                      <span aria-hidden="true">·</span>
+                      <kbd className="rounded border border-zinc-800 bg-zinc-900/80 px-1 font-mono text-[9px] text-zinc-400">
+                        Alt+P
+                      </kbd>
+                      <span>Preview</span>
+                      <span aria-hidden="true">·</span>
+                      <kbd className="rounded border border-zinc-800 bg-zinc-900/80 px-1 font-mono text-[9px] text-zinc-400">
+                        Esc
+                      </kbd>
+                      <span>Clear</span>
+                    </p>
                     {!draft.enable_voice_commands && (
                       <p className="text-[10px] text-zinc-500">
                         Enable Spoken Formatting Commands above to apply custom phrase replacements.
@@ -3726,11 +3752,28 @@ export function SettingsForm({
                         </>
                       )}
                     </div>
-                    {(cmdPhrase.length > 0 || cmdReplacement.length > 0) && (
-                      <p className="font-mono text-[10px] text-zinc-500">
-                        {cmdPhrase.length} → {cmdReplacement.length} chars
-                      </p>
-                    )}
+                    {(cmdPhrase.length > 0 || cmdReplacement.length > 0) &&
+                      (() => {
+                        const phraseUntrimmed = cmdPhrase !== cmdPhrase.trim();
+                        const replUntrimmed =
+                          cmdReplacement !== cmdReplacement.trim();
+                        return (
+                          <p className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-zinc-500">
+                            <span>
+                              {cmdPhrase.length} → {cmdReplacement.length} chars
+                            </span>
+                            {(phraseUntrimmed || replUntrimmed) && (
+                              <span role="note" className="text-amber-300/90">
+                                {phraseUntrimmed && replUntrimmed
+                                  ? "phrase trimmed on add · replacement spaces kept"
+                                  : phraseUntrimmed
+                                    ? "phrase trimmed on add"
+                                    : "leading/trailing spaces kept in replacement"}
+                              </span>
+                            )}
+                          </p>
+                        );
+                      })()}
                     {cmdDupError && (
                       <p role="alert" className="text-[10px] text-amber-300">
                         {cmdDupError}
@@ -4538,6 +4581,30 @@ export function SettingsForm({
                       </button>
                     );
                   })()}
+                  <button
+                    type="button"
+                    disabled={!tauriAvailable || !polishPreviewInput}
+                    onClick={() => {
+                      void copyTextToClipboard(polishPreviewInput)
+                        .then(() => {
+                          setCopiedPreviewInput(true);
+                          if (copiedPreviewInputTimerRef.current !== null) {
+                            window.clearTimeout(
+                              copiedPreviewInputTimerRef.current,
+                            );
+                          }
+                          copiedPreviewInputTimerRef.current =
+                            window.setTimeout(() => {
+                              setCopiedPreviewInput(false);
+                              copiedPreviewInputTimerRef.current = null;
+                            }, 1600);
+                        })
+                        .catch(() => {});
+                    }}
+                    className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                  >
+                    {copiedPreviewInput ? "Copied ✓" : "Copy input"}
+                  </button>
                   <button
                     type="button"
                     disabled={!polishPreviewInput}

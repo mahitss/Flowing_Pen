@@ -1356,6 +1356,13 @@ export function SettingsForm({
     cmdPhraseInputRef.current?.focus();
   };
 
+  const clearAddCustomVoiceCommandInputs = () => {
+    setCmdPhrase("");
+    setCmdReplacement("");
+    setCmdDupError(null);
+    cmdPhraseInputRef.current?.focus();
+  };
+
   const getCustomVoiceCommandFilterState = () => {
     const allRules = draft.custom_voice_commands ?? [];
     const shadowedCount = allRules.filter((r) =>
@@ -3805,16 +3812,11 @@ export function SettingsForm({
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setCmdPhrase("");
-                              setCmdReplacement("");
-                              setCmdDupError(null);
-                            cmdPhraseInputRef.current?.focus();
-                          }}
-                          className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-                        >
-                          Clear
-                        </button>
+                            onClick={clearAddCustomVoiceCommandInputs}
+                            className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                          >
+                            Clear
+                          </button>
                         </>
                       )}
                     </div>
@@ -4430,7 +4432,13 @@ export function SettingsForm({
                         }}
                         className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
                       >
-                        {copiedAllRules ? "Copied ✓" : "Copy rules"}
+                        {copiedAllRules
+                          ? "Copied ✓"
+                          : `${isFiltered ? "Copy visible rules" : "Copy rules"}${
+                              pairsTarget.length > 0
+                                ? ` (${pairsTarget.length})`
+                                : ""
+                            }`}
                       </button>
                     </>
                   );

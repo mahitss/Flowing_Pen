@@ -385,6 +385,8 @@ export function SettingsForm({
   const copiedVisibleCmdsTimerRef = useRef<number | null>(null);
   const [copiedCmdIdx, setCopiedCmdIdx] = useState<number | null>(null);
   const [copiedPairIdx, setCopiedPairIdx] = useState<number | null>(null);
+  const [copiedDraftPair, setCopiedDraftPair] = useState(false);
+  const copiedDraftPairTimerRef = useRef<number | null>(null);
   const [copiedAllPairs, setCopiedAllPairs] = useState(false);
   const copiedAllPairsTimerRef = useRef<number | null>(null);
   const [cmdFilter, setCmdFilter] = useState("");
@@ -410,6 +412,9 @@ export function SettingsForm({
       if (copiedAllPairsTimerRef.current !== null) {
         window.clearTimeout(copiedAllPairsTimerRef.current);
       }
+      if (copiedDraftPairTimerRef.current !== null) {
+        window.clearTimeout(copiedDraftPairTimerRef.current);
+      }
       if (copiedPreviewInputTimerRef.current !== null) {
         window.clearTimeout(copiedPreviewInputTimerRef.current);
       }
@@ -424,6 +429,19 @@ export function SettingsForm({
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (editingCmdIdx === null) return;
+    const raf = window.requestAnimationFrame(() => {
+      const input = editCmdPhraseInputRef.current;
+      if (!input) return;
+      if (document.activeElement !== input) {
+        input.focus();
+      }
+      input.select();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [editingCmdIdx]);
 
   useEffect(() => {
     const draftCmds = draft.custom_voice_commands ?? [];
@@ -3733,6 +3751,35 @@ export function SettingsForm({
                       </button>
                       {(cmdPhrase || cmdReplacement) && (
                         <>
+                          {cmdPhrase.trim() && cmdReplacement && (
+                            <button
+                              type="button"
+                              disabled={!tauriAvailable}
+                              onClick={() => {
+                                const pair = `${cmdPhrase.trim()} → ${cmdReplacement}`;
+                                void copyTextToClipboard(pair)
+                                  .then(() => {
+                                    setCopiedDraftPair(true);
+                                    if (
+                                      copiedDraftPairTimerRef.current !== null
+                                    ) {
+                                      window.clearTimeout(
+                                        copiedDraftPairTimerRef.current,
+                                      );
+                                    }
+                                    copiedDraftPairTimerRef.current =
+                                      window.setTimeout(() => {
+                                        setCopiedDraftPair(false);
+                                        copiedDraftPairTimerRef.current = null;
+                                      }, 1600);
+                                  })
+                                  .catch(() => {});
+                              }}
+                              className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-45"
+                            >
+                              {copiedDraftPair ? "Copied ✓" : "Copy pair"}
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={
@@ -3788,6 +3835,29 @@ export function SettingsForm({
                         {cmdDupError}
                       </p>
                     )}
+                    {(() => {
+                      const normalizedAddPhrase = cmdPhrase
+                        .trim()
+                        .toLowerCase();
+                      const addPhraseIsDuplicate =
+                        normalizedAddPhrase.length > 0 &&
+                        allCmds.some(
+                          (r) =>
+                            r.phrase.trim().toLowerCase() ===
+                            normalizedAddPhrase,
+                        );
+                      if (
+                        !addPhraseIsDuplicate ||
+                        cmdDupError === "Phrase already exists."
+                      ) {
+                        return null;
+                      }
+                      return (
+                        <p role="note" className="text-[10px] text-amber-300/90">
+                          Already exists (will trigger duplicate guard)
+                        </p>
+                      );
+                    })()}
                     {BUILTIN_VOICE_COMMAND_PHRASES.has(
                       cmdPhrase.trim().toLowerCase(),
                     ) && (

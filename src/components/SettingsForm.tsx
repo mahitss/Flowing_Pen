@@ -3962,15 +3962,15 @@ export function SettingsForm({
                             const normalizedEditPhrase = editCmdPhrase
                               .trim()
                               .toLowerCase();
-                            const editCmdDuplicate =
-                              isEditing &&
-                              normalizedEditPhrase.length > 0 &&
-                              allCmds.some(
-                                (other, otherIdx) =>
-                                  otherIdx !== editingCmdIdx &&
-                                  other.phrase.trim().toLowerCase() ===
-                                    normalizedEditPhrase,
-                              );
+                            const editDuplicateIndex =
+                              isEditing && normalizedEditPhrase.length > 0
+                                ? allCmds.findIndex(
+                                    (other, otherIdx) =>
+                                      otherIdx !== editingCmdIdx &&
+                                      other.phrase.trim().toLowerCase() ===
+                                        normalizedEditPhrase,
+                                  )
+                                : -1;
                             return (
                               <li
                                 id={`custom-voice-rule-${idx}`}
@@ -4149,13 +4149,42 @@ export function SettingsForm({
                                         {editCmdError}
                                       </p>
                                     )}
-                                    {editCmdDuplicate &&
+                                    {editDuplicateIndex >= 0 &&
                                       editCmdError !== "Phrase already exists." && (
                                         <p
                                           role="note"
-                                          className="text-[10px] text-amber-300/90"
+                                          className="flex flex-wrap items-center gap-1.5 text-[10px] text-amber-300/90"
                                         >
-                                          Matches another existing rule.
+                                          <span>
+                                            Matches another existing rule.
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const dupRule =
+                                                allCmds[editDuplicateIndex];
+                                              if (!dupRule) return;
+                                              setCmdFilter("");
+                                              setShowShadowedOnly(false);
+                                              startEditCustomVoiceCommand(
+                                                editDuplicateIndex,
+                                                dupRule,
+                                              );
+                                              window.requestAnimationFrame(() => {
+                                                document
+                                                  .getElementById(
+                                                    `custom-voice-rule-${editDuplicateIndex}`,
+                                                  )
+                                                  ?.scrollIntoView({
+                                                    behavior: "smooth",
+                                                    block: "center",
+                                                  });
+                                              });
+                                            }}
+                                            className="rounded border border-amber-500/50 bg-amber-950/40 px-1.5 py-0.5 text-[9px] font-medium text-amber-200 hover:bg-amber-900/50"
+                                          >
+                                            Jump to match
+                                          </button>
                                         </p>
                                       )}
                                     {BUILTIN_VOICE_COMMAND_PHRASES.has(
@@ -4969,6 +4998,27 @@ export function SettingsForm({
                             >
                               {copiedPreviewOutput ? "Copied ✓" : "Copy output"}
                             </button>
+                            {polishPreviewInput.trim().length > 0 &&
+                              polishPreviewInput.trim() !==
+                                polishPreviewOutput && (
+                                <button
+                                  type="button"
+                                  title="Load preview input and output into the add-rule form"
+                                  onClick={() => {
+                                    setCmdPhrase(polishPreviewInput.trim());
+                                    setCmdReplacement(polishPreviewOutput);
+                                    setCmdDupError(null);
+                                    cmdPhraseInputRef.current?.scrollIntoView({
+                                      behavior: "smooth",
+                                      block: "center",
+                                    });
+                                    cmdPhraseInputRef.current?.focus();
+                                  }}
+                                  className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium text-sky-300 hover:bg-zinc-800"
+                                >
+                                  Use as rule
+                                </button>
+                              )}
                           </div>
                         );
                       })()}

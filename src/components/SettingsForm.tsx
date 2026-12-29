@@ -593,6 +593,19 @@ export function SettingsForm({
         input.focus();
         return;
       }
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        e.key.toLowerCase() === "p"
+      ) {
+        const input = polishPreviewInputRef.current;
+        if (!input || input.disabled) return;
+        e.preventDefault();
+        input.scrollIntoView({ behavior: "smooth", block: "center" });
+        input.focus();
+        return;
+      }
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
@@ -3713,6 +3726,11 @@ export function SettingsForm({
                         </>
                       )}
                     </div>
+                    {(cmdPhrase.length > 0 || cmdReplacement.length > 0) && (
+                      <p className="font-mono text-[10px] text-zinc-500">
+                        {cmdPhrase.length} → {cmdReplacement.length} chars
+                      </p>
+                    )}
                     {cmdDupError && (
                       <p role="alert" className="text-[10px] text-amber-300">
                         {cmdDupError}
@@ -4238,6 +4256,8 @@ export function SettingsForm({
                       return;
                     }
                     setConfirmClearCmds(false);
+                    const removedCount = (draft.custom_voice_commands ?? [])
+                      .length;
                     void updateConfig({
                       ...config,
                       custom_voice_commands: [],
@@ -4249,9 +4269,12 @@ export function SettingsForm({
                         }));
                         setCmdDupError(null);
                         setCmdFilter("");
+                        setShowShadowedOnly(false);
                         setLastRemovedCmd(null);
                         cancelEditCustomVoiceCommand();
-                        setCmdIoStatus("Cleared all custom rules.");
+                        setCmdIoStatus(
+                          `Cleared ${removedCount} custom ${removedCount === 1 ? "rule" : "rules"} (saved).`,
+                        );
                         window.setTimeout(() => setCmdIoStatus(null), 2200);
                       })
                       .catch((err) =>

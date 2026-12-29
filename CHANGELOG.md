@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.38.0
+
+Custom rule speed & clarity release (M160.1): **Extracted Add-Form `Clear` Helper**, **Filter-Aware `Copy rules (N)` Label**, and **Verified Scoped `Escape` Cancel**.
+
+### What's New
+- **Extracted Add-Form `Clear` Helper (`clearAddCustomVoiceCommandInputs`):** Clears `cmdPhrase`, `cmdReplacement`, and `cmdDupError`, and returns focus to `cmdPhraseInputRef` (wired to the add-form **`Clear`** button).
+- **Filter-Aware `Copy rules (N)` Label:** Shows `Copy visible rules (N)` when filtered or `Copy rules (N)` when unfiltered (omitting the suffix when `0`), keeping `Copied ✓` (1600ms) confirmation.
+- **Confirmed Scoped `Escape` Cancel:** Already wired on both inline edit inputs (`e.preventDefault()`, `e.stopPropagation()`, `cancelEditCustomVoiceCommand()`) without triggering outer `Escape` handlers.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.37.0
 
 Custom rule keyboard & clipboard release (M158.1): **Preview Input → Output Char Count**, **One-Click `Copy rules` Button**, and **Verified `Ctrl+Enter` / `Cmd+Enter` Inline Edit Save**.

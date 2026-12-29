@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.41.0
+
+Custom rule navigation & pipeline release (M166.1): **Inline Edit `Jump to match`**, **`Use as rule` in `Test Rule Pipeline`**, and **Verified Scoped `Escape` on Filter Input**.
+
+### What's New
+- **Inline Edit `Jump to match`:** Resolves `editDuplicateIndex` (trimmed, case-insensitive match excluding `editingCmdIdx`), clears active `cmdFilter` and `showShadowedOnly`, opens inline edit on the conflicting rule, and smooth-scrolls it into view (`id="custom-voice-rule-<idx>"`).
+- **`Use as rule` in `Test Rule Pipeline`:** Loads tested input (`polishPreviewInput.trim()`) and output (`polishPreviewOutput`) straight into the add-rule form (`cmdPhrase` / `cmdReplacement`), clears `cmdDupError`, and smooth-scrolls/focuses `cmdPhraseInputRef` (rendered when both are non-empty and differ).
+- **Confirmed Scoped `Escape` on Filter Input:** Already wired on `cmdFilterInputRef` (`e.preventDefault()`, `e.stopPropagation()`) to clear `cmdFilter` and `showShadowedOnly` cleanly without triggering outer `Escape` handlers.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.40.0
 
 Custom rule discoverability & pipeline release (M164.1): **`Jump to match` on Live Duplicate Warning**, **Inline Edit Keycap Hint Strip**, and **Verified `Clear` in `Test Rule Pipeline`**.

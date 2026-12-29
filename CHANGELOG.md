@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.32.0
+
+Custom rule keyboard & readability release (M148.1): **`Alt+P` Quick-Focus to `Test Rule Pipeline`**, **Inline Add-Form Character Count**, and **Clearer Post-Clear Feedback on `Clear All`**.
+
+### What's New
+- **`Alt+P` Quick-Focus to `Test Rule Pipeline`:** Smoothly scrolls to and focuses `#polish-preview-input` from anywhere in Settings when not recording a hotkey (skips when disabled).
+- **Inline Character Count in Add-Rule Form:** Displays `phrase → replacement chars` lengths in muted monospace text whenever either input is non-empty so trailing whitespace or long replacements stand out immediately.
+- **Clearer Post-Clear Feedback on `Clear All`:** Captures `removedCount`, resets `showShadowedOnly` alongside `cmdFilter`, and reports `Cleared N custom rule(s) (saved).` (reflecting immediate persistence via `updateConfig`).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.31.0
 
 Custom rule safety & keyboard ergonomics release (M146.1): **3-Second `Confirm?` Guard on `Revert`**, **`Alt+N` New-Rule Shortcut**, and **Clearer `Import JSON` Summary**.

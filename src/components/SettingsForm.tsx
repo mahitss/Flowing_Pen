@@ -391,6 +391,8 @@ export function SettingsForm({
   const copiedEditPairTimerRef = useRef<number | null>(null);
   const [copiedAllPairs, setCopiedAllPairs] = useState(false);
   const copiedAllPairsTimerRef = useRef<number | null>(null);
+  const [copiedAllRules, setCopiedAllRules] = useState(false);
+  const copiedAllRulesTimerRef = useRef<number | null>(null);
   const [cmdFilter, setCmdFilter] = useState("");
   const [showShadowedOnly, setShowShadowedOnly] = useState(false);
   const [editingCmdIdx, setEditingCmdIdx] = useState<number | null>(null);
@@ -413,6 +415,9 @@ export function SettingsForm({
       }
       if (copiedAllPairsTimerRef.current !== null) {
         window.clearTimeout(copiedAllPairsTimerRef.current);
+      }
+      if (copiedAllRulesTimerRef.current !== null) {
+        window.clearTimeout(copiedAllRulesTimerRef.current);
       }
       if (copiedDraftPairTimerRef.current !== null) {
         window.clearTimeout(copiedDraftPairTimerRef.current);
@@ -4400,6 +4405,33 @@ export function SettingsForm({
                                 : ""
                             }`}
                       </button>
+                      <button
+                        type="button"
+                        disabled={!tauriAvailable || pairsTarget.length === 0}
+                        onClick={() => {
+                          const text = pairsTarget
+                            .map((r) => `${r.phrase} → ${r.replacement}`)
+                            .join("\n");
+                          void copyTextToClipboard(text)
+                            .then(() => {
+                              setCopiedAllRules(true);
+                              if (copiedAllRulesTimerRef.current !== null) {
+                                window.clearTimeout(
+                                  copiedAllRulesTimerRef.current,
+                                );
+                              }
+                              copiedAllRulesTimerRef.current =
+                                window.setTimeout(() => {
+                                  setCopiedAllRules(false);
+                                  copiedAllRulesTimerRef.current = null;
+                                }, 1600);
+                            })
+                            .catch(() => {});
+                        }}
+                        className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
+                      >
+                        {copiedAllRules ? "Copied ✓" : "Copy rules"}
+                      </button>
                     </>
                   );
                 })()}
@@ -4805,8 +4837,8 @@ export function SettingsForm({
                         return (
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="font-mono text-[10px] text-zinc-500">
-                              {wordCount} {wordCount === 1 ? "word" : "words"} · {charCount}{" "}
-                              {charCount === 1 ? "char" : "chars"}
+                              {wordCount} {wordCount === 1 ? "word" : "words"} ·{" "}
+                              {polishPreviewInput.length} → {charCount} chars
                             </p>
                             <span
                               role="status"

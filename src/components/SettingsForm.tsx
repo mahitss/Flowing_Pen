@@ -387,6 +387,8 @@ export function SettingsForm({
   const [copiedPairIdx, setCopiedPairIdx] = useState<number | null>(null);
   const [copiedDraftPair, setCopiedDraftPair] = useState(false);
   const copiedDraftPairTimerRef = useRef<number | null>(null);
+  const [copiedEditPair, setCopiedEditPair] = useState(false);
+  const copiedEditPairTimerRef = useRef<number | null>(null);
   const [copiedAllPairs, setCopiedAllPairs] = useState(false);
   const copiedAllPairsTimerRef = useRef<number | null>(null);
   const [cmdFilter, setCmdFilter] = useState("");
@@ -414,6 +416,9 @@ export function SettingsForm({
       }
       if (copiedDraftPairTimerRef.current !== null) {
         window.clearTimeout(copiedDraftPairTimerRef.current);
+      }
+      if (copiedEditPairTimerRef.current !== null) {
+        window.clearTimeout(copiedEditPairTimerRef.current);
       }
       if (copiedPreviewInputTimerRef.current !== null) {
         window.clearTimeout(copiedPreviewInputTimerRef.current);
@@ -3891,7 +3896,7 @@ export function SettingsForm({
                             }}
                             className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800"
                           >
-                            Clear filter
+                            Reset filter
                           </button>
                         </div>
                       ) : (
@@ -3988,6 +3993,40 @@ export function SettingsForm({
                                         aria-label="Edit spoken replacement"
                                         className="min-w-[100px] flex-1 rounded border border-zinc-600 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-100 focus:border-zinc-400 focus:outline-none"
                                       />
+                                      {editCmdPhrase.trim() &&
+                                        editCmdReplacement && (
+                                          <button
+                                            type="button"
+                                            disabled={!tauriAvailable}
+                                            onClick={() => {
+                                              const pair = `${editCmdPhrase.trim()} → ${editCmdReplacement}`;
+                                              void copyTextToClipboard(pair)
+                                                .then(() => {
+                                                  setCopiedEditPair(true);
+                                                  if (
+                                                    copiedEditPairTimerRef.current !==
+                                                    null
+                                                  ) {
+                                                    window.clearTimeout(
+                                                      copiedEditPairTimerRef.current,
+                                                    );
+                                                  }
+                                                  copiedEditPairTimerRef.current =
+                                                    window.setTimeout(() => {
+                                                      setCopiedEditPair(false);
+                                                      copiedEditPairTimerRef.current =
+                                                        null;
+                                                    }, 1600);
+                                                })
+                                                .catch(() => {});
+                                            }}
+                                            className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-45"
+                                          >
+                                            {copiedEditPair
+                                              ? "Copied ✓"
+                                              : "Copy pair"}
+                                          </button>
+                                        )}
                                       <button
                                         type="button"
                                         onClick={saveEditCustomVoiceCommand}
@@ -4003,6 +4042,38 @@ export function SettingsForm({
                                         Cancel
                                       </button>
                                     </div>
+                                    {(editCmdPhrase.length > 0 ||
+                                      editCmdReplacement.length > 0) &&
+                                      (() => {
+                                        const phraseUntrimmed =
+                                          editCmdPhrase !==
+                                          editCmdPhrase.trim();
+                                        const replUntrimmed =
+                                          editCmdReplacement !==
+                                          editCmdReplacement.trim();
+                                        return (
+                                          <p className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-zinc-500">
+                                            <span>
+                                              {editCmdPhrase.length} →{" "}
+                                              {editCmdReplacement.length} chars
+                                            </span>
+                                            {(phraseUntrimmed ||
+                                              replUntrimmed) && (
+                                              <span
+                                                role="note"
+                                                className="text-amber-300/90"
+                                              >
+                                                {phraseUntrimmed &&
+                                                replUntrimmed
+                                                  ? "phrase trimmed on save · replacement spaces kept"
+                                                  : phraseUntrimmed
+                                                    ? "phrase trimmed on save"
+                                                    : "leading/trailing spaces kept in replacement"}
+                                              </span>
+                                            )}
+                                          </p>
+                                        );
+                                      })()}
                                     {editCmdError && (
                                       <p role="alert" className="text-[10px] text-amber-300">
                                         {editCmdError}

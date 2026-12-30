@@ -1439,6 +1439,22 @@ export function SettingsForm({
     cmdPhraseInputRef.current?.focus();
   };
 
+  const copyPreviewInput = () => {
+    if (!tauriAvailable || !polishPreviewInput) return;
+    void copyTextToClipboard(polishPreviewInput)
+      .then(() => {
+        setCopiedPreviewInput(true);
+        if (copiedPreviewInputTimerRef.current !== null) {
+          window.clearTimeout(copiedPreviewInputTimerRef.current);
+        }
+        copiedPreviewInputTimerRef.current = window.setTimeout(() => {
+          setCopiedPreviewInput(false);
+          copiedPreviewInputTimerRef.current = null;
+        }, 1600);
+      })
+      .catch(() => {});
+  };
+
   const copyPreviewOutput = () => {
     if (!tauriAvailable || !polishPreviewOutput) return;
     void copyTextToClipboard(polishPreviewOutput)
@@ -1540,6 +1556,18 @@ export function SettingsForm({
     setEditCmdReplacement(editCmdPhrase);
     setEditCmdError(null);
     editCmdPhraseInputRef.current?.focus();
+  };
+
+  const testEditingCustomVoiceCommand = () => {
+    const phrase = editCmdPhrase.trim();
+    if (!phrase) return;
+    setCopiedPreview(false);
+    setPolishPreviewInput(phrase);
+    polishPreviewInputRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+    polishPreviewInputRef.current?.focus();
   };
 
   const revertEditCustomVoiceCommandInputs = () => {
@@ -4057,6 +4085,15 @@ export function SettingsForm({
                                             e.preventDefault();
                                             e.stopPropagation();
                                             cancelEditCustomVoiceCommand();
+                                          } else if (
+                                            (e.ctrlKey || e.metaKey) &&
+                                            e.shiftKey &&
+                                            e.key.toLowerCase() === "t" &&
+                                            editCmdPhrase.trim().length > 0
+                                          ) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            testEditingCustomVoiceCommand();
                                           }
                                         }}
                                         aria-label="Edit spoken phrase"
@@ -4095,6 +4132,15 @@ export function SettingsForm({
                                             e.preventDefault();
                                             e.stopPropagation();
                                             cancelEditCustomVoiceCommand();
+                                          } else if (
+                                            (e.ctrlKey || e.metaKey) &&
+                                            e.shiftKey &&
+                                            e.key.toLowerCase() === "t" &&
+                                            editCmdPhrase.trim().length > 0
+                                          ) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            testEditingCustomVoiceCommand();
                                           }
                                         }}
                                         aria-label="Edit spoken replacement"
@@ -4151,19 +4197,7 @@ export function SettingsForm({
                                         type="button"
                                         disabled={!editCmdPhrase.trim()}
                                         title="Load edited phrase into Test Rule Pipeline"
-                                        onClick={() => {
-                                          setCopiedPreview(false);
-                                          setPolishPreviewInput(
-                                            editCmdPhrase.trim(),
-                                          );
-                                          polishPreviewInputRef.current?.scrollIntoView(
-                                            {
-                                              behavior: "smooth",
-                                              block: "center",
-                                            },
-                                          );
-                                          polishPreviewInputRef.current?.focus();
-                                        }}
+                                        onClick={testEditingCustomVoiceCommand}
                                         className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-zinc-800 disabled:opacity-45"
                                       >
                                         Test
@@ -4884,12 +4918,20 @@ export function SettingsForm({
                       </span>
                     );
                   })()}
-                  {polishPreviewInput.length > 0 && (
-                    <span className="font-mono text-[9px] text-zinc-500">
-                      {polishPreviewInput.length}{" "}
-                      {polishPreviewInput.length === 1 ? "char" : "chars"}
-                    </span>
-                  )}
+                  {polishPreviewInput.length > 0 &&
+                    (() => {
+                      const trimmedIn = polishPreviewInput.trim();
+                      const inputWords = trimmedIn
+                        ? trimmedIn.split(/\s+/).length
+                        : 0;
+                      return (
+                        <span className="font-mono text-[9px] text-zinc-500">
+                          {inputWords} {inputWords === 1 ? "word" : "words"} ·{" "}
+                          {polishPreviewInput.length}{" "}
+                          {polishPreviewInput.length === 1 ? "char" : "chars"}
+                        </span>
+                      );
+                    })()}
                   {savedVoiceCmdsFlash && (
                     <span
                       role="status"
@@ -4994,6 +5036,16 @@ export function SettingsForm({
                         e.preventDefault();
                         e.stopPropagation();
                         copyPreviewOutput();
+                      } else if (
+                        (e.ctrlKey || e.metaKey) &&
+                        e.shiftKey &&
+                        e.key.toLowerCase() === "i" &&
+                        polishPreviewInput.length > 0 &&
+                        tauriAvailable
+                      ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        copyPreviewInput();
                       }
                     }}
                     placeholder="Try: hello new line arrow sign world"
@@ -5042,23 +5094,7 @@ export function SettingsForm({
                   <button
                     type="button"
                     disabled={!tauriAvailable || !polishPreviewInput}
-                    onClick={() => {
-                      void copyTextToClipboard(polishPreviewInput)
-                        .then(() => {
-                          setCopiedPreviewInput(true);
-                          if (copiedPreviewInputTimerRef.current !== null) {
-                            window.clearTimeout(
-                              copiedPreviewInputTimerRef.current,
-                            );
-                          }
-                          copiedPreviewInputTimerRef.current =
-                            window.setTimeout(() => {
-                              setCopiedPreviewInput(false);
-                              copiedPreviewInputTimerRef.current = null;
-                            }, 1600);
-                        })
-                        .catch(() => {});
-                    }}
+                    onClick={copyPreviewInput}
                     className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
                   >
                     {copiedPreviewInput ? "Copied ✓" : "Copy input"}
@@ -5132,6 +5168,8 @@ export function SettingsForm({
                             </button>
                             {polishPreviewOutput.length > 0 && (
                               <span className="font-mono text-[9px] text-zinc-500">
+                                {wordCount}{" "}
+                                {wordCount === 1 ? "word" : "words"} ·{" "}
                                 {polishPreviewOutput.length}{" "}
                                 {polishPreviewOutput.length === 1
                                   ? "char"

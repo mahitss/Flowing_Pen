@@ -1485,6 +1485,13 @@ export function SettingsForm({
     polishPreviewInputRef.current?.focus();
   };
 
+  const clearPreview = () => {
+    setPolishPreviewInput("");
+    setPolishPreviewOutput("");
+    setCopiedPreview(false);
+    polishPreviewInputRef.current?.focus();
+  };
+
   const revertVoiceCommandChanges = () => {
     setDraft((prev) => ({
       ...prev,
@@ -1559,9 +1566,19 @@ export function SettingsForm({
     setEditCmdError(null);
   };
 
-  const cancelEditCustomVoiceCommand = () => {
+  const cancelEditCustomVoiceCommand = (restoreFocus = false) => {
+    const prevIdx = editingCmdIdx;
     setEditingCmdIdx(null);
     setEditCmdError(null);
+    if (restoreFocus && prevIdx !== null) {
+      window.requestAnimationFrame(() => {
+        const row = document.getElementById(`custom-voice-rule-${prevIdx}`);
+        const editBtn = row?.querySelector<HTMLButtonElement>(
+          'button[data-rule-edit-btn="true"]',
+        );
+        editBtn?.focus();
+      });
+    }
   };
 
   const swapEditCustomVoiceCommandInputs = () => {
@@ -4098,7 +4115,7 @@ export function SettingsForm({
                                           } else if (e.key === "Escape") {
                                             e.preventDefault();
                                             e.stopPropagation();
-                                            cancelEditCustomVoiceCommand();
+                                            cancelEditCustomVoiceCommand(true);
                                           } else if (
                                             (e.ctrlKey || e.metaKey) &&
                                             e.shiftKey &&
@@ -4156,7 +4173,7 @@ export function SettingsForm({
                                           } else if (e.key === "Escape") {
                                             e.preventDefault();
                                             e.stopPropagation();
-                                            cancelEditCustomVoiceCommand();
+                                            cancelEditCustomVoiceCommand(true);
                                           } else if (
                                             (e.ctrlKey || e.metaKey) &&
                                             e.shiftKey &&
@@ -4247,7 +4264,9 @@ export function SettingsForm({
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={cancelEditCustomVoiceCommand}
+                                        onClick={() =>
+                                          cancelEditCustomVoiceCommand(true)
+                                        }
                                         className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-400 hover:text-zinc-200"
                                       >
                                         Cancel
@@ -4492,6 +4511,7 @@ export function SettingsForm({
                                       </button>
                                       <button
                                         type="button"
+                                        data-rule-edit-btn="true"
                                         onClick={() =>
                                           startEditCustomVoiceCommand(idx, rule)
                                         }
@@ -5049,9 +5069,17 @@ export function SettingsForm({
                       if (e.key === "Escape" && polishPreviewInput.length > 0) {
                         e.preventDefault();
                         e.stopPropagation();
-                        setPolishPreviewInput("");
-                        setPolishPreviewOutput("");
-                        setCopiedPreview(false);
+                        clearPreview();
+                      } else if (
+                        (e.ctrlKey || e.metaKey) &&
+                        e.shiftKey &&
+                        e.key.toLowerCase() === "x" &&
+                        (polishPreviewInput.length > 0 ||
+                          polishPreviewOutput.length > 0)
+                      ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        clearPreview();
                       } else if (
                         (e.ctrlKey || e.metaKey) &&
                         e.key === "Enter" &&
@@ -5141,6 +5169,7 @@ export function SettingsForm({
                   <button
                     type="button"
                     disabled={!tauriAvailable || !polishPreviewInput}
+                    title="Copy input (Ctrl+Shift+I / Cmd+Shift+I)"
                     onClick={copyPreviewInput}
                     className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
                   >
@@ -5148,13 +5177,9 @@ export function SettingsForm({
                   </button>
                   <button
                     type="button"
-                    disabled={!polishPreviewInput}
-                    onClick={() => {
-                      setPolishPreviewInput("");
-                      setPolishPreviewOutput("");
-                      setCopiedPreview(false);
-                      polishPreviewInputRef.current?.focus();
-                    }}
+                    disabled={!polishPreviewInput && !polishPreviewOutput}
+                    title="Clear preview (Esc or Ctrl+Shift+X / Cmd+Shift+X)"
+                    onClick={clearPreview}
                     className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
                   >
                     Clear
@@ -5208,6 +5233,7 @@ export function SettingsForm({
                             <button
                               type="button"
                               disabled={!tauriAvailable || !polishPreviewOutput}
+                              title="Copy output (Ctrl+Shift+C / Cmd+Shift+C)"
                               onClick={copyPreviewOutput}
                               className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
                             >
@@ -5247,7 +5273,7 @@ export function SettingsForm({
                                 <>
                                   <button
                                     type="button"
-                                    title="Edit matching rule if it exists, or load preview input and output into the add-rule form"
+                                    title="Use as rule (Ctrl+Enter / Cmd+Enter)"
                                     onClick={usePreviewAsCustomVoiceCommand}
                                     className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium text-sky-300 hover:bg-zinc-800"
                                   >
@@ -5255,7 +5281,7 @@ export function SettingsForm({
                                   </button>
                                   <button
                                     type="button"
-                                    title="Move preview output into input to test chained rules"
+                                    title="Swap input and output (Ctrl+Shift+S / Cmd+Shift+S)"
                                     aria-label="Swap preview output into input"
                                     onClick={swapPreviewInputOutput}
                                     className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium text-zinc-300 hover:bg-zinc-800"

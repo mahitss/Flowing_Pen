@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.49.0
+
+Custom voice rule filter & inline edit polish release (M182.1): **Filtered-Count Pill (`X of Y rule(s)`)**, **Extracted `focusRuleFilter()` + `Ctrl+Shift+F` / `Cmd+Shift+F` Shortcut**, and **Inline Edit Shortcut Tooltips**.
+
+### What's New
+- **Filtered-Count Pill (`X of Y rule(s)`):** Upgraded the filtered-count readout beside **`× Reset`** (when `isFiltered` is active) to a muted monospace pill showing `X of Y rule(s)`.
+- **Extracted `focusRuleFilter()` + `Ctrl+Shift+F` / `Cmd+Shift+F` Shortcut:** Smooth-scrolls, focuses, and selects `cmdFilterInputRef` from `polishPreviewInputRef` and both inline edit inputs (`Edit spoken phrase` and `Edit spoken replacement`) when rules exist.
+- **Inline Edit Shortcut Tooltips:** Concise `title` hints on **`Save`** (`Save rule (Enter)`), **`Cancel`** (`Cancel editing (Esc)`), **`Revert`** (`Revert changes (Ctrl+Shift+R / Cmd+Shift+R)`), and **`Test`** (`Test phrase in pipeline (Ctrl+Shift+T / Cmd+Shift+T)`).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.48.0
 
 `Test Rule Pipeline` & inline edit polish release (M180.1): **Extracted `clearPreview()` + `Ctrl+Shift+X` / `Cmd+Shift+X` Shortcut**, **Inline Edit `Cancel` / `Escape` Focus Recovery**, and **Shortcut Tooltips**.

@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.47.0
+
+`Test Rule Pipeline` & inline edit ergonomics release (M178.1): **Extracted `swapPreviewInputOutput()` + `Ctrl+Shift+S` / `Cmd+Shift+S` Shortcut**, **Inline Edit `Ctrl+Shift+R` / `Cmd+Shift+R` Shortcut**, and **Diff Delta Indicator**.
+
+### What's New
+- **Extracted `swapPreviewInputOutput()` + `Ctrl+Shift+S` / `Cmd+Shift+S` Shortcut:** Swaps `Test Rule Pipeline` input and output straight from `polishPreviewInputRef` (guarded by non-empty trimmed input, non-empty output, and `trimmedIn !== polishPreviewOutput`).
+- **Inline Edit `Ctrl+Shift+R` / `Cmd+Shift+R` Shortcut:** Reuses `revertEditCustomVoiceCommandInputs()` on both `Edit spoken phrase` and `Edit spoken replacement` inputs when edited values differ from the saved rule, clearing `editCmdError` without exiting edit mode.
+- **Diff Delta Indicator:** Output counter now shows `N word(s) · M char(s) · <delta>` (`unchanged`, signed word delta when non-zero, or signed char delta otherwise).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.46.0
 
 `Test Rule Pipeline` & inline edit keyboard release (M176.1): **Extracted `copyPreviewInput()` + `Ctrl+Shift+I` / `Cmd+Shift+I` Shortcut**, **Pipeline Word + Char Counts**, and **Extracted `testEditingCustomVoiceCommand()` + `Ctrl+Shift+T` / `Cmd+Shift+T`**.

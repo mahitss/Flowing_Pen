@@ -1405,6 +1405,40 @@ export function SettingsForm({
     polishPreviewInputRef.current?.focus();
   };
 
+  const usePreviewAsCustomVoiceCommand = () => {
+    const phrase = polishPreviewInput.trim();
+    if (!phrase || !polishPreviewOutput || phrase === polishPreviewOutput) {
+      return;
+    }
+    const normalized = phrase.toLowerCase();
+    const allRules = draft.custom_voice_commands ?? [];
+    const matchIdx = allRules.findIndex(
+      (r) => r.phrase.trim().toLowerCase() === normalized,
+    );
+    if (matchIdx >= 0) {
+      setCmdFilter("");
+      setShowShadowedOnly(false);
+      startEditCustomVoiceCommand(matchIdx, allRules[matchIdx]);
+      window.requestAnimationFrame(() => {
+        document
+          .getElementById(`custom-voice-rule-${matchIdx}`)
+          ?.scrollIntoView({
+            behavior: "smooth",
+            block: "center",
+          });
+      });
+      return;
+    }
+    setCmdPhrase(phrase);
+    setCmdReplacement(polishPreviewOutput);
+    setCmdDupError(null);
+    cmdPhraseInputRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+    cmdPhraseInputRef.current?.focus();
+  };
+
   const revertVoiceCommandChanges = () => {
     setDraft((prev) => ({
       ...prev,
@@ -4788,6 +4822,12 @@ export function SettingsForm({
                       </span>
                     );
                   })()}
+                  {polishPreviewInput.length > 0 && (
+                    <span className="font-mono text-[9px] text-zinc-500">
+                      {polishPreviewInput.length}{" "}
+                      {polishPreviewInput.length === 1 ? "char" : "chars"}
+                    </span>
+                  )}
                   {savedVoiceCmdsFlash && (
                     <span
                       role="status"
@@ -4872,6 +4912,16 @@ export function SettingsForm({
                         setPolishPreviewInput("");
                         setPolishPreviewOutput("");
                         setCopiedPreview(false);
+                      } else if (
+                        (e.ctrlKey || e.metaKey) &&
+                        e.key === "Enter" &&
+                        polishPreviewInput.trim().length > 0 &&
+                        polishPreviewOutput.length > 0 &&
+                        polishPreviewInput.trim() !== polishPreviewOutput
+                      ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        usePreviewAsCustomVoiceCommand();
                       }
                     }}
                     placeholder="Try: hello new line arrow sign world"
@@ -5035,46 +5085,7 @@ export function SettingsForm({
                                   <button
                                     type="button"
                                     title="Edit matching rule if it exists, or load preview input and output into the add-rule form"
-                                    onClick={() => {
-                                      const phrase = polishPreviewInput.trim();
-                                      const normalized = phrase.toLowerCase();
-                                      const allRules =
-                                        draft.custom_voice_commands ?? [];
-                                      const matchIdx = allRules.findIndex(
-                                        (r) =>
-                                          r.phrase.trim().toLowerCase() ===
-                                          normalized,
-                                      );
-                                      if (matchIdx >= 0) {
-                                        setCmdFilter("");
-                                        setShowShadowedOnly(false);
-                                        startEditCustomVoiceCommand(
-                                          matchIdx,
-                                          allRules[matchIdx],
-                                        );
-                                        window.requestAnimationFrame(() => {
-                                          document
-                                            .getElementById(
-                                              `custom-voice-rule-${matchIdx}`,
-                                            )
-                                            ?.scrollIntoView({
-                                              behavior: "smooth",
-                                              block: "center",
-                                            });
-                                        });
-                                        return;
-                                      }
-                                      setCmdPhrase(phrase);
-                                      setCmdReplacement(polishPreviewOutput);
-                                      setCmdDupError(null);
-                                      cmdPhraseInputRef.current?.scrollIntoView(
-                                        {
-                                          behavior: "smooth",
-                                          block: "center",
-                                        },
-                                      );
-                                      cmdPhraseInputRef.current?.focus();
-                                    }}
+                                    onClick={usePreviewAsCustomVoiceCommand}
                                     className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium text-sky-300 hover:bg-zinc-800"
                                   >
                                     Use as rule

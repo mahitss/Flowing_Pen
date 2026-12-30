@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.44.0
+
+`Test Rule Pipeline` & filter recovery release (M172.1): **Extracted `usePreviewAsCustomVoiceCommand()` + `Ctrl+Enter` / `Cmd+Enter` Shortcut**, **Preview Character Count**, and **Verified `Reset filter` Recovery**.
+
+### What's New
+- **Extracted `usePreviewAsCustomVoiceCommand()` + `Ctrl+Enter` / `Cmd+Enter` Shortcut:** Moves the duplicate-aware **`Use as rule`** logic into a shared helper (guarding non-empty `phrase`, non-empty `polishPreviewOutput`, and `phrase !== polishPreviewOutput`) and triggers it via `(e.ctrlKey || e.metaKey) && e.key === "Enter"` straight from `polishPreviewInputRef`.
+- **Preview Character Count:** Quiet muted monospace `1 char` / `N chars` counter beside the `Test Rule Pipeline` rule-count pill whenever `polishPreviewInput.length > 0`.
+- **Confirmed `Reset filter` Recovery:** Already wired in the empty filtered state (`allCmds.length > 0 && visibleCmds.length === 0`) to clear `cmdFilter` and `showShadowedOnly` and refocus `cmdFilterInputRef`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.43.0
 
 `Test Rule Pipeline` ergonomics release (M170.1): **`⇅ Swap`**, **Active-Rules Count Badge**, and **Complete Scoped `Escape` Clear**.

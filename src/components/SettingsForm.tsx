@@ -1439,6 +1439,22 @@ export function SettingsForm({
     cmdPhraseInputRef.current?.focus();
   };
 
+  const copyPreviewOutput = () => {
+    if (!tauriAvailable || !polishPreviewOutput) return;
+    void copyTextToClipboard(polishPreviewOutput)
+      .then(() => {
+        setCopiedPreviewOutput(true);
+        if (copiedPreviewOutputTimerRef.current !== null) {
+          window.clearTimeout(copiedPreviewOutputTimerRef.current);
+        }
+        copiedPreviewOutputTimerRef.current = window.setTimeout(() => {
+          setCopiedPreviewOutput(false);
+          copiedPreviewOutputTimerRef.current = null;
+        }, 1600);
+      })
+      .catch(() => {});
+  };
+
   const revertVoiceCommandChanges = () => {
     setDraft((prev) => ({
       ...prev,
@@ -4438,6 +4454,52 @@ export function SettingsForm({
                                           ) {
                                             setEditingCmdIdx(editingCmdIdx - 1);
                                           }
+                                          const remainingRules = (
+                                            draft.custom_voice_commands ?? []
+                                          ).filter((_, i) => i !== idx);
+                                          const remainingShadowedCount =
+                                            remainingRules.filter((r) =>
+                                              BUILTIN_VOICE_COMMAND_PHRASES.has(
+                                                r.phrase.trim().toLowerCase(),
+                                              ),
+                                            ).length;
+                                          const remainingShadowActive =
+                                            showShadowedOnly &&
+                                            remainingShadowedCount > 0;
+                                          const remainingFiltered = isFiltered
+                                            ? remainingRules.filter((r) => {
+                                                if (
+                                                  remainingShadowActive &&
+                                                  !BUILTIN_VOICE_COMMAND_PHRASES.has(
+                                                    r.phrase
+                                                      .trim()
+                                                      .toLowerCase(),
+                                                  )
+                                                ) {
+                                                  return false;
+                                                }
+                                                if (!q) return true;
+                                                return (
+                                                  r.phrase
+                                                    .toLowerCase()
+                                                    .includes(q) ||
+                                                  r.replacement
+                                                    .toLowerCase()
+                                                    .includes(q)
+                                                );
+                                              })
+                                            : remainingRules;
+                                          window.requestAnimationFrame(() => {
+                                            if (
+                                              isFiltered &&
+                                              remainingFiltered.length > 0 &&
+                                              cmdFilterInputRef.current
+                                            ) {
+                                              cmdFilterInputRef.current.focus();
+                                            } else {
+                                              cmdPhraseInputRef.current?.focus();
+                                            }
+                                          });
                                         }}
                                         className="text-[10px] text-zinc-400 hover:text-rose-300 disabled:opacity-45"
                                       >
@@ -4922,6 +4984,16 @@ export function SettingsForm({
                         e.preventDefault();
                         e.stopPropagation();
                         usePreviewAsCustomVoiceCommand();
+                      } else if (
+                        (e.ctrlKey || e.metaKey) &&
+                        e.shiftKey &&
+                        e.key.toLowerCase() === "c" &&
+                        polishPreviewOutput.length > 0 &&
+                        tauriAvailable
+                      ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        copyPreviewOutput();
                       }
                     }}
                     placeholder="Try: hello new line arrow sign world"
@@ -5053,31 +5125,19 @@ export function SettingsForm({
                             <button
                               type="button"
                               disabled={!tauriAvailable || !polishPreviewOutput}
-                              onClick={() => {
-                                void copyTextToClipboard(polishPreviewOutput)
-                                  .then(() => {
-                                    setCopiedPreviewOutput(true);
-                                    if (
-                                      copiedPreviewOutputTimerRef.current !==
-                                      null
-                                    ) {
-                                      window.clearTimeout(
-                                        copiedPreviewOutputTimerRef.current,
-                                      );
-                                    }
-                                    copiedPreviewOutputTimerRef.current =
-                                      window.setTimeout(() => {
-                                        setCopiedPreviewOutput(false);
-                                        copiedPreviewOutputTimerRef.current =
-                                          null;
-                                      }, 1600);
-                                  })
-                                  .catch(() => {});
-                              }}
+                              onClick={copyPreviewOutput}
                               className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
                             >
                               {copiedPreviewOutput ? "Copied ✓" : "Copy output"}
                             </button>
+                            {polishPreviewOutput.length > 0 && (
+                              <span className="font-mono text-[9px] text-zinc-500">
+                                {polishPreviewOutput.length}{" "}
+                                {polishPreviewOutput.length === 1
+                                  ? "char"
+                                  : "chars"}
+                              </span>
+                            )}
                             {polishPreviewInput.trim().length > 0 &&
                               polishPreviewInput.trim() !==
                                 polishPreviewOutput && (

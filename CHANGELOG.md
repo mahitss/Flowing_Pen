@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.45.0
+
+`Test Rule Pipeline` & keyboard focus release (M174.1): **Extracted `copyPreviewOutput()` + `Ctrl+Shift+C` / `Cmd+Shift+C` Shortcut**, **Output Character Count**, and **Delete Focus Recovery**.
+
+### What's New
+- **Extracted `copyPreviewOutput()` + `Ctrl+Shift+C` / `Cmd+Shift+C` Shortcut:** Copies `Test Rule Pipeline` output straight from `polishPreviewInputRef` (guarded by `polishPreviewOutput.length > 0 && tauriAvailable`, triggering the 1600ms `Copied ✓` state).
+- **Output Character Count:** Quiet muted monospace `1 char` / `N chars` counter beside **`Copy output`** whenever `polishPreviewOutput.length > 0`, mirroring the input character counter.
+- **Delete Focus Recovery:** Keeps keyboard focus alive on `cmdFilterInputRef` (if filtered matches remain) or `cmdPhraseInputRef` (if empty or unfiltered) via `window.requestAnimationFrame` after removing a rule.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.44.0
 
 `Test Rule Pipeline` & filter recovery release (M172.1): **Extracted `usePreviewAsCustomVoiceCommand()` + `Ctrl+Enter` / `Cmd+Enter` Shortcut**, **Preview Character Count**, and **Verified `Reset filter` Recovery**.

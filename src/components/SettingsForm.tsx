@@ -1471,6 +1471,20 @@ export function SettingsForm({
       .catch(() => {});
   };
 
+  const swapPreviewInputOutput = () => {
+    const trimmedIn = polishPreviewInput.trim();
+    if (
+      !trimmedIn ||
+      !polishPreviewOutput ||
+      trimmedIn === polishPreviewOutput
+    ) {
+      return;
+    }
+    setPolishPreviewInput(polishPreviewOutput);
+    setCopiedPreview(false);
+    polishPreviewInputRef.current?.focus();
+  };
+
   const revertVoiceCommandChanges = () => {
     setDraft((prev) => ({
       ...prev,
@@ -4094,6 +4108,17 @@ export function SettingsForm({
                                             e.preventDefault();
                                             e.stopPropagation();
                                             testEditingCustomVoiceCommand();
+                                          } else if (
+                                            (e.ctrlKey || e.metaKey) &&
+                                            e.shiftKey &&
+                                            e.key.toLowerCase() === "r" &&
+                                            (editCmdPhrase !== rule.phrase ||
+                                              editCmdReplacement !==
+                                                rule.replacement)
+                                          ) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            revertEditCustomVoiceCommandInputs();
                                           }
                                         }}
                                         aria-label="Edit spoken phrase"
@@ -4141,6 +4166,17 @@ export function SettingsForm({
                                             e.preventDefault();
                                             e.stopPropagation();
                                             testEditingCustomVoiceCommand();
+                                          } else if (
+                                            (e.ctrlKey || e.metaKey) &&
+                                            e.shiftKey &&
+                                            e.key.toLowerCase() === "r" &&
+                                            (editCmdPhrase !== rule.phrase ||
+                                              editCmdReplacement !==
+                                                rule.replacement)
+                                          ) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            revertEditCustomVoiceCommandInputs();
                                           }
                                         }}
                                         aria-label="Edit spoken replacement"
@@ -5046,6 +5082,17 @@ export function SettingsForm({
                         e.preventDefault();
                         e.stopPropagation();
                         copyPreviewInput();
+                      } else if (
+                        (e.ctrlKey || e.metaKey) &&
+                        e.shiftKey &&
+                        e.key.toLowerCase() === "s" &&
+                        polishPreviewInput.trim().length > 0 &&
+                        polishPreviewOutput.length > 0 &&
+                        polishPreviewInput.trim() !== polishPreviewOutput
+                      ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        swapPreviewInputOutput();
                       }
                     }}
                     placeholder="Try: hello new line arrow sign world"
@@ -5166,16 +5213,34 @@ export function SettingsForm({
                             >
                               {copiedPreviewOutput ? "Copied ✓" : "Copy output"}
                             </button>
-                            {polishPreviewOutput.length > 0 && (
-                              <span className="font-mono text-[9px] text-zinc-500">
-                                {wordCount}{" "}
-                                {wordCount === 1 ? "word" : "words"} ·{" "}
-                                {polishPreviewOutput.length}{" "}
-                                {polishPreviewOutput.length === 1
-                                  ? "char"
-                                  : "chars"}
-                              </span>
-                            )}
+                            {polishPreviewOutput.length > 0 &&
+                              (() => {
+                                const trimmedIn = polishPreviewInput.trim();
+                                const inputWords = trimmedIn
+                                  ? trimmedIn.split(/\s+/).length
+                                  : 0;
+                                const wordDelta = wordCount - inputWords;
+                                const charDelta =
+                                  polishPreviewOutput.length -
+                                  polishPreviewInput.length;
+                                const deltaLabel =
+                                  trimmedIn === polishPreviewOutput
+                                    ? "unchanged"
+                                    : wordDelta !== 0
+                                      ? `${wordDelta > 0 ? "+" : ""}${wordDelta} ${Math.abs(wordDelta) === 1 ? "word" : "words"}`
+                                      : `${charDelta > 0 ? "+" : ""}${charDelta} ${Math.abs(charDelta) === 1 ? "char" : "chars"}`;
+                                return (
+                                  <span className="font-mono text-[9px] text-zinc-500">
+                                    {wordCount}{" "}
+                                    {wordCount === 1 ? "word" : "words"} ·{" "}
+                                    {polishPreviewOutput.length}{" "}
+                                    {polishPreviewOutput.length === 1
+                                      ? "char"
+                                      : "chars"}{" "}
+                                    · {deltaLabel}
+                                  </span>
+                                );
+                              })()}
                             {polishPreviewInput.trim().length > 0 &&
                               polishPreviewInput.trim() !==
                                 polishPreviewOutput && (
@@ -5192,13 +5257,7 @@ export function SettingsForm({
                                     type="button"
                                     title="Move preview output into input to test chained rules"
                                     aria-label="Swap preview output into input"
-                                    onClick={() => {
-                                      setPolishPreviewInput(
-                                        polishPreviewOutput,
-                                      );
-                                      setCopiedPreview(false);
-                                      polishPreviewInputRef.current?.focus();
-                                    }}
+                                    onClick={swapPreviewInputOutput}
                                     className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium text-zinc-300 hover:bg-zinc-800"
                                   >
                                     ⇅ Swap

@@ -1492,6 +1492,15 @@ export function SettingsForm({
     polishPreviewInputRef.current?.focus();
   };
 
+  const focusRuleFilter = () => {
+    if ((draft.custom_voice_commands?.length ?? 0) === 0) return;
+    const input = cmdFilterInputRef.current;
+    if (!input) return;
+    input.scrollIntoView({ behavior: "smooth", block: "center" });
+    input.focus();
+    input.select();
+  };
+
   const revertVoiceCommandChanges = () => {
     setDraft((prev) => ({
       ...prev,
@@ -3750,8 +3759,9 @@ export function SettingsForm({
                           )}
                           {isFiltered && (
                             <span className="inline-flex items-center gap-1 font-mono text-[9px] text-zinc-400">
-                              <span>
-                                Showing {visibleCmds.length} of {allCmds.length}
+                              <span className="rounded-full border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5">
+                                {visibleCmds.length} of {allCmds.length}{" "}
+                                {allCmds.length === 1 ? "rule" : "rules"}
                               </span>
                               <button
                                 type="button"
@@ -4136,6 +4146,15 @@ export function SettingsForm({
                                             e.preventDefault();
                                             e.stopPropagation();
                                             revertEditCustomVoiceCommandInputs();
+                                          } else if (
+                                            (e.ctrlKey || e.metaKey) &&
+                                            e.shiftKey &&
+                                            e.key.toLowerCase() === "f" &&
+                                            allCmds.length > 0
+                                          ) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            focusRuleFilter();
                                           }
                                         }}
                                         aria-label="Edit spoken phrase"
@@ -4194,6 +4213,15 @@ export function SettingsForm({
                                             e.preventDefault();
                                             e.stopPropagation();
                                             revertEditCustomVoiceCommandInputs();
+                                          } else if (
+                                            (e.ctrlKey || e.metaKey) &&
+                                            e.shiftKey &&
+                                            e.key.toLowerCase() === "f" &&
+                                            allCmds.length > 0
+                                          ) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            focusRuleFilter();
                                           }
                                         }}
                                         aria-label="Edit spoken replacement"
@@ -4238,6 +4266,7 @@ export function SettingsForm({
                                           rule.replacement) && (
                                         <button
                                           type="button"
+                                          title="Revert changes (Ctrl+Shift+R / Cmd+Shift+R)"
                                           onClick={
                                             revertEditCustomVoiceCommandInputs
                                           }
@@ -4249,7 +4278,7 @@ export function SettingsForm({
                                       <button
                                         type="button"
                                         disabled={!editCmdPhrase.trim()}
-                                        title="Load edited phrase into Test Rule Pipeline"
+                                        title="Test phrase in pipeline (Ctrl+Shift+T / Cmd+Shift+T)"
                                         onClick={testEditingCustomVoiceCommand}
                                         className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-zinc-800 disabled:opacity-45"
                                       >
@@ -4257,6 +4286,7 @@ export function SettingsForm({
                                       </button>
                                       <button
                                         type="button"
+                                        title="Save rule (Enter)"
                                         onClick={saveEditCustomVoiceCommand}
                                         className="shrink-0 rounded border border-emerald-600/60 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-900/50"
                                       >
@@ -4264,6 +4294,7 @@ export function SettingsForm({
                                       </button>
                                       <button
                                         type="button"
+                                        title="Cancel editing (Esc)"
                                         onClick={() =>
                                           cancelEditCustomVoiceCommand(true)
                                         }
@@ -5121,6 +5152,15 @@ export function SettingsForm({
                         e.preventDefault();
                         e.stopPropagation();
                         swapPreviewInputOutput();
+                      } else if (
+                        (e.ctrlKey || e.metaKey) &&
+                        e.shiftKey &&
+                        e.key.toLowerCase() === "f" &&
+                        (draft.custom_voice_commands?.length ?? 0) > 0
+                      ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        focusRuleFilter();
                       }
                     }}
                     placeholder="Try: hello new line arrow sign world"

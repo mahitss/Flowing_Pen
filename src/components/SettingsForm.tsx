@@ -1501,6 +1501,14 @@ export function SettingsForm({
     input.select();
   };
 
+  const focusPipelineInput = () => {
+    const input = polishPreviewInputRef.current;
+    if (!input) return;
+    input.scrollIntoView({ behavior: "smooth", block: "center" });
+    input.focus();
+    input.select();
+  };
+
   const revertVoiceCommandChanges = () => {
     setDraft((prev) => ({
       ...prev,
@@ -3738,9 +3746,39 @@ export function SettingsForm({
                                 e.stopPropagation();
                                 setCmdFilter("");
                                 setShowShadowedOnly(false);
+                              } else if (
+                                e.key === "Enter" &&
+                                !e.ctrlKey &&
+                                !e.metaKey &&
+                                !e.shiftKey &&
+                                !e.altKey &&
+                                visibleCmds.length > 0
+                              ) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                for (const { idx } of visibleCmds) {
+                                  const editBtn = document
+                                    .getElementById(`custom-voice-rule-${idx}`)
+                                    ?.querySelector<HTMLButtonElement>(
+                                      'button[data-rule-edit-btn="true"]',
+                                    );
+                                  if (editBtn) {
+                                    editBtn.focus();
+                                    break;
+                                  }
+                                }
+                              } else if (
+                                (e.ctrlKey || e.metaKey) &&
+                                e.shiftKey &&
+                                e.key.toLowerCase() === "p"
+                              ) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                focusPipelineInput();
                               }
                             }}
                             placeholder="Filter rules…"
+                            title="Filter rules (Enter to edit first match · Esc to clear · Ctrl+Shift+P / Cmd+Shift+P to test pipeline)"
                             aria-label="Filter custom spoken rules"
                             className="w-32 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
                           />
@@ -3765,6 +3803,7 @@ export function SettingsForm({
                               </span>
                               <button
                                 type="button"
+                                title="Clear filter and show all rules"
                                 aria-label="Reset rules filter"
                                 onClick={() => {
                                   setCmdFilter("");
@@ -4155,6 +4194,14 @@ export function SettingsForm({
                                             e.preventDefault();
                                             e.stopPropagation();
                                             focusRuleFilter();
+                                          } else if (
+                                            (e.ctrlKey || e.metaKey) &&
+                                            e.shiftKey &&
+                                            e.key.toLowerCase() === "p"
+                                          ) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            focusPipelineInput();
                                           }
                                         }}
                                         aria-label="Edit spoken phrase"
@@ -4222,6 +4269,14 @@ export function SettingsForm({
                                             e.preventDefault();
                                             e.stopPropagation();
                                             focusRuleFilter();
+                                          } else if (
+                                            (e.ctrlKey || e.metaKey) &&
+                                            e.shiftKey &&
+                                            e.key.toLowerCase() === "p"
+                                          ) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            focusPipelineInput();
                                           }
                                         }}
                                         aria-label="Edit spoken replacement"

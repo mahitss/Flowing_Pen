@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.48.0
+
+`Test Rule Pipeline` & inline edit polish release (M180.1): **Extracted `clearPreview()` + `Ctrl+Shift+X` / `Cmd+Shift+X` Shortcut**, **Inline Edit `Cancel` / `Escape` Focus Recovery**, and **Shortcut Tooltips**.
+
+### What's New
+- **Extracted `clearPreview()` + `Ctrl+Shift+X` / `Cmd+Shift+X` Shortcut:** Clears `polishPreviewInput`, `polishPreviewOutput`, and `copiedPreview` and refocuses `polishPreviewInputRef` (reused on `Escape` and **`Clear`**, which is now enabled whenever input or output is non-empty).
+- **Inline Edit `Cancel` / `Escape` Focus Recovery:** Returns focus to the rule row's **`Edit`** button (`data-rule-edit-btn="true"`) via `window.requestAnimationFrame` when cancelling via **`Cancel`** or `Escape`, without affecting unrelated callers (`revertVoiceCommandChanges`, `sortCustomVoiceCommandsAZ`, or **`Remove`**).
+- **Shortcut Tooltips:** Concise `title` hints on **`Use as rule`** (`Ctrl+Enter / Cmd+Enter`), **`⇅ Swap`** (`Ctrl+Shift+S / Cmd+Shift+S`), **`Copy input`** (`Ctrl+Shift+I / Cmd+Shift+I`), **`Copy output`** (`Ctrl+Shift+C / Cmd+Shift+C`), and **`Clear`** (`Esc or Ctrl+Shift+X / Cmd+Shift+X`).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.47.0
 
 `Test Rule Pipeline` & inline edit ergonomics release (M178.1): **Extracted `swapPreviewInputOutput()` + `Ctrl+Shift+S` / `Cmd+Shift+S` Shortcut**, **Inline Edit `Ctrl+Shift+R` / `Cmd+Shift+R` Shortcut**, and **Diff Delta Indicator**.

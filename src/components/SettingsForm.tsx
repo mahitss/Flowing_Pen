@@ -3813,6 +3813,7 @@ export function SettingsForm({
                             placeholder="Filter rules…"
                             title="Filter rules (Enter to edit first match · Esc to clear · Ctrl+Shift+P / Cmd+Shift+P to test pipeline)"
                             aria-label="Filter custom spoken rules"
+                            aria-keyshortcuts="Control+Shift+A Control+Shift+P Control+Shift+Backspace Escape"
                             className="w-32 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
                           />
                           {cmdFilter && (
@@ -3961,6 +3962,7 @@ export function SettingsForm({
                         placeholder="Spoken phrase (e.g. arrow sign)"
                         title="Spoken phrase to replace (Enter to add · Ctrl+Shift+F to filter · Ctrl+Shift+P to test pipeline)"
                         aria-label="Custom spoken phrase"
+                        aria-keyshortcuts="Control+Shift+F Control+Shift+P Escape"
                         className="min-w-[140px] flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
                       />
                       <input
@@ -4183,8 +4185,14 @@ export function SettingsForm({
                           Blank replacement will strip the spoken phrase.
                         </p>
                       )}
-                    {allCmds.length > 0 &&
-                      (visibleCmds.length === 0 ? (
+                    {allCmds.length === 0 ? (
+                      <p
+                        title="Add a spoken phrase above and press Enter to create your first custom rule"
+                        className="text-[10px] text-zinc-500"
+                      >
+                        No custom rules yet — add a spoken phrase above and press Enter.
+                      </p>
+                    ) : visibleCmds.length === 0 ? (
                         <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-500">
                           <span>
                             {q && shadowActive
@@ -4426,6 +4434,7 @@ export function SettingsForm({
                                         <button
                                           type="button"
                                           title="Revert changes (Ctrl+Shift+R / Cmd+Shift+R)"
+                                          aria-label={`Revert changes to rule "${rule.phrase}"`}
                                           onClick={
                                             revertEditCustomVoiceCommandInputs
                                           }
@@ -4438,6 +4447,7 @@ export function SettingsForm({
                                         type="button"
                                         disabled={!editCmdPhrase.trim()}
                                         title="Test phrase in pipeline (Ctrl+Shift+T / Cmd+Shift+T)"
+                                        aria-label={`Test rule "${rule.phrase}" in pipeline`}
                                         onClick={testEditingCustomVoiceCommand}
                                         className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-zinc-800 disabled:opacity-45"
                                       >
@@ -4446,6 +4456,7 @@ export function SettingsForm({
                                       <button
                                         type="button"
                                         title="Save rule (Enter)"
+                                        aria-label={`Save changes to rule "${rule.phrase}"`}
                                         onClick={saveEditCustomVoiceCommand}
                                         className="shrink-0 rounded border border-emerald-600/60 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-900/50"
                                       >
@@ -4454,6 +4465,7 @@ export function SettingsForm({
                                       <button
                                         type="button"
                                         title="Cancel editing (Esc)"
+                                        aria-label={`Cancel editing rule "${rule.phrase}"`}
                                         onClick={() =>
                                           cancelEditCustomVoiceCommand(true)
                                         }
@@ -4798,7 +4810,7 @@ export function SettingsForm({
                             );
                           })}
                         </ul>
-                      ))}
+                      )}
                     {lastRemovedCmd && (
                       <div
                         role="status"
@@ -5337,6 +5349,7 @@ export function SettingsForm({
                       }
                     }}
                     placeholder="Try: hello new line arrow sign world"
+                    aria-keyshortcuts="Control+Shift+A Control+Shift+F Control+Shift+X Control+Enter Escape"
                     className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
                   />
                   <button

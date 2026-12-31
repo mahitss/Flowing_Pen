@@ -3926,6 +3926,36 @@ export function SettingsForm({
                           } else if (e.key === "Enter") {
                             e.preventDefault();
                             addCustomVoiceCommand();
+                          } else if (
+                            e.key === "Escape" &&
+                            !e.ctrlKey &&
+                            !e.metaKey &&
+                            !e.shiftKey &&
+                            !e.altKey &&
+                            (cmdPhrase.length > 0 ||
+                              cmdReplacement.length > 0 ||
+                              Boolean(cmdDupError))
+                          ) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            clearAddCustomVoiceCommandInputs();
+                          } else if (
+                            (e.ctrlKey || e.metaKey) &&
+                            e.shiftKey &&
+                            e.key.toLowerCase() === "f" &&
+                            (draft.custom_voice_commands?.length ?? 0) > 0
+                          ) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            focusRuleFilter();
+                          } else if (
+                            (e.ctrlKey || e.metaKey) &&
+                            e.shiftKey &&
+                            e.key.toLowerCase() === "p"
+                          ) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            focusPipelineInput();
                           }
                         }}
                         placeholder="Spoken phrase (e.g. arrow sign)"
@@ -3946,6 +3976,36 @@ export function SettingsForm({
                           } else if (e.key === "Enter") {
                             e.preventDefault();
                             addCustomVoiceCommand();
+                          } else if (
+                            e.key === "Escape" &&
+                            !e.ctrlKey &&
+                            !e.metaKey &&
+                            !e.shiftKey &&
+                            !e.altKey &&
+                            (cmdPhrase.length > 0 ||
+                              cmdReplacement.length > 0 ||
+                              Boolean(cmdDupError))
+                          ) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            clearAddCustomVoiceCommandInputs();
+                          } else if (
+                            (e.ctrlKey || e.metaKey) &&
+                            e.shiftKey &&
+                            e.key.toLowerCase() === "f" &&
+                            (draft.custom_voice_commands?.length ?? 0) > 0
+                          ) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            focusRuleFilter();
+                          } else if (
+                            (e.ctrlKey || e.metaKey) &&
+                            e.shiftKey &&
+                            e.key.toLowerCase() === "p"
+                          ) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            focusPipelineInput();
                           }
                         }}
                         placeholder="Replacement (e.g. =>)"
@@ -4230,6 +4290,14 @@ export function SettingsForm({
                                             e.preventDefault();
                                             e.stopPropagation();
                                             focusPipelineInput();
+                                          } else if (
+                                            (e.ctrlKey || e.metaKey) &&
+                                            e.shiftKey &&
+                                            e.key.toLowerCase() === "a"
+                                          ) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            focusNewRuleInput();
                                           }
                                         }}
                                         aria-label="Edit spoken phrase"
@@ -4305,6 +4373,14 @@ export function SettingsForm({
                                             e.preventDefault();
                                             e.stopPropagation();
                                             focusPipelineInput();
+                                          } else if (
+                                            (e.ctrlKey || e.metaKey) &&
+                                            e.shiftKey &&
+                                            e.key.toLowerCase() === "a"
+                                          ) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            focusNewRuleInput();
                                           }
                                         }}
                                         aria-label="Edit spoken replacement"

@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.53.0
+
+Custom voice rule keyboard loop parity release (M190.1): **`cmdPhraseInputRef` Shortcut Parity**, **Inline Edit `Ctrl+Shift+A` / `Cmd+Shift+A`**, and **Add-Form `Escape` Clear**.
+
+### What's New
+- **`cmdPhraseInputRef` Shortcut Parity:** Wired `Ctrl+Shift+F` / `Cmd+Shift+F` → `focusRuleFilter()` (when rules exist) and `Ctrl+Shift+P` / `Cmd+Shift+P` → `focusPipelineInput()` directly on the add-rule inputs to match the `v3.52.0` tooltip.
+- **Inline Edit `Ctrl+Shift+A` / `Cmd+Shift+A`:** Wired `focusNewRuleInput()` on both **`Edit spoken phrase`** and **`Edit spoken replacement`** inputs.
+- **Add-Form `Escape` Clear:** Plain `Escape` clears draft phrase/replacement and add-rule errors via `clearAddCustomVoiceCommandInputs()` while keeping focus on `cmdPhraseInputRef`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.52.0
 
 Custom voice rule add-form & accessibility polish release (M188.1): **Extracted `focusNewRuleInput()` + `Ctrl+Shift+A` / `Cmd+Shift+A` Shortcut**, **Add-Rule Shortcut Tooltips**, and **Contextual Rule Row `aria-label`s**.

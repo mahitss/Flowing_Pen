@@ -1509,6 +1509,14 @@ export function SettingsForm({
     input.select();
   };
 
+  const resetRuleFilters = () => {
+    setCmdFilter("");
+    setShowShadowedOnly(false);
+    window.requestAnimationFrame(() => {
+      cmdFilterInputRef.current?.focus();
+    });
+  };
+
   const revertVoiceCommandChanges = () => {
     setDraft((prev) => ({
       ...prev,
@@ -3770,6 +3778,15 @@ export function SettingsForm({
                               } else if (
                                 (e.ctrlKey || e.metaKey) &&
                                 e.shiftKey &&
+                                e.key === "Backspace" &&
+                                isFiltered
+                              ) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                resetRuleFilters();
+                              } else if (
+                                (e.ctrlKey || e.metaKey) &&
+                                e.shiftKey &&
                                 e.key.toLowerCase() === "p"
                               ) {
                                 e.preventDefault();
@@ -3805,11 +3822,7 @@ export function SettingsForm({
                                 type="button"
                                 title="Clear filter and show all rules"
                                 aria-label="Reset rules filter"
-                                onClick={() => {
-                                  setCmdFilter("");
-                                  setShowShadowedOnly(false);
-                                  cmdFilterInputRef.current?.focus();
-                                }}
+                                onClick={resetRuleFilters}
                                 className="rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 font-sans text-[9px] font-medium text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
                               >
                                 × Reset
@@ -4103,11 +4116,7 @@ export function SettingsForm({
                           </span>
                           <button
                             type="button"
-                            onClick={() => {
-                              setCmdFilter("");
-                              setShowShadowedOnly(false);
-                              cmdFilterInputRef.current?.focus();
-                            }}
+                            onClick={resetRuleFilters}
                             className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800"
                           >
                             Reset filter
@@ -4525,6 +4534,7 @@ export function SettingsForm({
                                       </button>
                                       <button
                                         type="button"
+                                        title="Test phrase in pipeline"
                                         onClick={() => {
                                           setCopiedPreview(false);
                                           setPolishPreviewInput(rule.phrase);
@@ -4598,6 +4608,7 @@ export function SettingsForm({
                                       <button
                                         type="button"
                                         data-rule-edit-btn="true"
+                                        title="Edit rule inline"
                                         onClick={() =>
                                           startEditCustomVoiceCommand(idx, rule)
                                         }
@@ -4608,6 +4619,7 @@ export function SettingsForm({
                                       <button
                                         type="button"
                                         disabled={savingVoiceCmds}
+                                        title="Remove rule"
                                         onClick={() => {
                                           setLastRemovedCmd({
                                             rule: { ...rule },

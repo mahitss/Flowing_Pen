@@ -1509,6 +1509,14 @@ export function SettingsForm({
     input.select();
   };
 
+  const focusNewRuleInput = () => {
+    const input = cmdPhraseInputRef.current;
+    if (!input || input.disabled) return;
+    input.scrollIntoView({ behavior: "smooth", block: "center" });
+    input.focus();
+    input.select();
+  };
+
   const resetRuleFilters = () => {
     setCmdFilter("");
     setShowShadowedOnly(false);
@@ -3792,6 +3800,14 @@ export function SettingsForm({
                                 e.preventDefault();
                                 e.stopPropagation();
                                 focusPipelineInput();
+                              } else if (
+                                (e.ctrlKey || e.metaKey) &&
+                                e.shiftKey &&
+                                e.key.toLowerCase() === "a"
+                              ) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                focusNewRuleInput();
                               }
                             }}
                             placeholder="Filter rules…"
@@ -3913,6 +3929,7 @@ export function SettingsForm({
                           }
                         }}
                         placeholder="Spoken phrase (e.g. arrow sign)"
+                        title="Spoken phrase to replace (Enter to add · Ctrl+Shift+F to filter · Ctrl+Shift+P to test pipeline)"
                         aria-label="Custom spoken phrase"
                         className="min-w-[140px] flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
                       />
@@ -3932,12 +3949,14 @@ export function SettingsForm({
                           }
                         }}
                         placeholder="Replacement (e.g. =>)"
+                        title="Replacement text (Enter to add)"
                         aria-label="Custom spoken replacement"
                         className="min-w-[120px] flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
                       />
                       <button
                         type="button"
                         disabled={!draft.enable_voice_commands || !cmdPhrase.trim()}
+                        title="Add custom voice rule (Enter)"
                         onClick={() => addCustomVoiceCommand()}
                         className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-45"
                       >
@@ -4535,6 +4554,7 @@ export function SettingsForm({
                                       <button
                                         type="button"
                                         title="Test phrase in pipeline"
+                                        aria-label={`Test rule "${rule.phrase}" in pipeline`}
                                         onClick={() => {
                                           setCopiedPreview(false);
                                           setPolishPreviewInput(rule.phrase);
@@ -4609,6 +4629,7 @@ export function SettingsForm({
                                         type="button"
                                         data-rule-edit-btn="true"
                                         title="Edit rule inline"
+                                        aria-label={`Edit rule "${rule.phrase}" inline`}
                                         onClick={() =>
                                           startEditCustomVoiceCommand(idx, rule)
                                         }
@@ -4620,6 +4641,7 @@ export function SettingsForm({
                                         type="button"
                                         disabled={savingVoiceCmds}
                                         title="Remove rule"
+                                        aria-label={`Remove rule "${rule.phrase}"`}
                                         onClick={() => {
                                           setLastRemovedCmd({
                                             rule: { ...rule },
@@ -5228,6 +5250,14 @@ export function SettingsForm({
                         e.preventDefault();
                         e.stopPropagation();
                         focusRuleFilter();
+                      } else if (
+                        (e.ctrlKey || e.metaKey) &&
+                        e.shiftKey &&
+                        e.key.toLowerCase() === "a"
+                      ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        focusNewRuleInput();
                       }
                     }}
                     placeholder="Try: hello new line arrow sign world"

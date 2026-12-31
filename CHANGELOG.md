@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.51.0
+
+Custom voice rule filter & row polish release (M186.1): **Extracted `resetRuleFilters()` + `Ctrl+Shift+Backspace` / `Cmd+Shift+Backspace` Shortcut**, **Rule Row Action Tooltips**, and **Empty-Filter Recovery**.
+
+### What's New
+- **Extracted `resetRuleFilters()` + `Ctrl+Shift+Backspace` / `Cmd+Shift+Backspace` Shortcut:** Clears `cmdFilter`, resets `showShadowedOnly`, and refocuses `cmdFilterInputRef` via `window.requestAnimationFrame` (reused on **`× Reset`** and bound to `(e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "Backspace"` when `isFiltered`).
+- **Rule Row Action Tooltips:** Concise `title` hints on each visible rule row's **`Test`** (`Test phrase in pipeline`), **`Edit`** (`Edit rule inline`), and **`Remove`** (`Remove rule`) buttons.
+- **Empty-Filter Recovery:** Wired the empty-filter **`Reset filter`** button (`allCmds.length > 0 && visibleCmds.length === 0`) directly to `resetRuleFilters()`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.50.0
 
 Custom voice rule filter & pipeline loop release (M184.1): **Filter `Enter` Jump**, **Extracted `focusPipelineInput()` + `Ctrl+Shift+P` / `Cmd+Shift+P`**, and **Filter Shortcut Tooltips**.

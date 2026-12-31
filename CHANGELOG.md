@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.54.0
+
+Custom voice rule accessibility & discoverability polish release (M192.1): **`aria-keyshortcuts` Metadata**, **Contextual Inline Edit `aria-label`s**, and **Empty-State Prompt**.
+
+### What's New
+- **`aria-keyshortcuts` Metadata:** Added standard `aria-keyshortcuts` hints to `cmdPhraseInputRef`, `cmdFilterInputRef`, and `polishPreviewInputRef`.
+- **Contextual Inline Edit `aria-label`s:** Added `aria-label`s referencing `rule.phrase` on **`Revert`**, **`Test`**, **`Save`**, and **`Cancel`**.
+- **Empty-State Prompt:** Added `No custom rules yet — add a spoken phrase above and press Enter.` with tooltip when `allCmds.length === 0`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.53.0
 
 Custom voice rule keyboard loop parity release (M190.1): **`cmdPhraseInputRef` Shortcut Parity**, **Inline Edit `Ctrl+Shift+A` / `Cmd+Shift+A`**, and **Add-Form `Escape` Clear**.

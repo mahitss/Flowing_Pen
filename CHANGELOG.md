@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.52.0
+
+Custom voice rule add-form & accessibility polish release (M188.1): **Extracted `focusNewRuleInput()` + `Ctrl+Shift+A` / `Cmd+Shift+A` Shortcut**, **Add-Rule Shortcut Tooltips**, and **Contextual Rule Row `aria-label`s**.
+
+### What's New
+- **Extracted `focusNewRuleInput()` + `Ctrl+Shift+A` / `Cmd+Shift+A` Shortcut:** Smooth-scrolls, focuses, and selects `cmdPhraseInputRef` (guarding `!input || input.disabled`) from `cmdFilterInputRef` and `polishPreviewInputRef`.
+- **Add-Rule Shortcut Tooltips:** Concise `title` hints on `cmdPhraseInputRef`, the add-rule replacement input, and the **`Add`** button.
+- **Contextual Rule Row `aria-label`s:** Screen-reader-friendly `aria-label`s referencing `rule.phrase` on each visible row's **`Test`**, **`Edit`**, and **`Remove`** buttons.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.51.0
 
 Custom voice rule filter & row polish release (M186.1): **Extracted `resetRuleFilters()` + `Ctrl+Shift+Backspace` / `Cmd+Shift+Backspace` Shortcut**, **Rule Row Action Tooltips**, and **Empty-Filter Recovery**.

@@ -3866,8 +3866,8 @@ export function SettingsForm({
                               </span>
                               <button
                                 type="button"
-                                title="Clear filter and show all rules"
-                                aria-label="Reset rules filter"
+                                title="Clear filter and reset shadowed toggle (Ctrl+Shift+Backspace)"
+                                aria-label="Clear rule filter and show all rules"
                                 onClick={resetRuleFilters}
                                 className="rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 font-sans text-[9px] font-medium text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
                               >
@@ -4142,7 +4142,11 @@ export function SettingsForm({
                         );
                       })()}
                     {cmdDupError && (
-                      <p role="alert" className="text-[10px] text-amber-300">
+                      <p
+                        role="alert"
+                        aria-live="polite"
+                        className="text-[10px] text-amber-300"
+                      >
                         {cmdDupError}
                       </p>
                     )}
@@ -4232,6 +4236,8 @@ export function SettingsForm({
                           </span>
                           <button
                             type="button"
+                            title="Clear filter and reset shadowed toggle (Ctrl+Shift+Backspace)"
+                            aria-label="Clear rule filter and show all rules"
                             onClick={resetRuleFilters}
                             className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800"
                           >
@@ -5459,7 +5465,11 @@ export function SettingsForm({
                   return (
                     <div className="space-y-1">
                       <div className="flex items-start gap-1.5">
-                        <pre className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950/80 px-2 py-1 font-mono text-[10px] text-emerald-300">
+                        <pre
+                          aria-label="Pipeline transformed output preview"
+                          title="Live output after applying custom voice rules (Ctrl+Shift+S to swap with input)"
+                          className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950/80 px-2 py-1 font-mono text-[10px] text-emerald-300"
+                        >
                           {polishPreviewOutput || "…"}
                         </pre>
                         <button

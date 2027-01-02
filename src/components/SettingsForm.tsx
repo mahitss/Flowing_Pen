@@ -3761,6 +3761,13 @@ export function SettingsForm({
                       {allCmds.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1">
                           <span
+                            role="status"
+                            aria-live="polite"
+                            title={
+                              shadowedVoiceCommandCount > 0
+                                ? `${allCmds.length} custom ${allCmds.length === 1 ? "rule" : "rules"} (${shadowedVoiceCommandCount} overlapping built-in commands)`
+                                : `${allCmds.length} custom ${allCmds.length === 1 ? "rule" : "rules"}`
+                            }
                             className={`rounded-full border px-1.5 py-0.5 font-mono text-[9px] ${
                               shadowedVoiceCommandCount > 0
                                 ? "border-amber-600/40 bg-amber-950/30 text-amber-300"
@@ -4697,6 +4704,8 @@ export function SettingsForm({
                                       <button
                                         type="button"
                                         disabled={!tauriAvailable || !rule.replacement}
+                                        title="Copy replacement text"
+                                        aria-label={`Copy replacement for rule "${rule.phrase}"`}
                                         onClick={() => {
                                           void copyTextToClipboard(rule.replacement)
                                             .then(() => {
@@ -4716,6 +4725,8 @@ export function SettingsForm({
                                       <button
                                         type="button"
                                         disabled={!tauriAvailable}
+                                        title="Copy phrase and replacement pair"
+                                        aria-label={`Copy pair for rule "${rule.phrase}"`}
                                         onClick={() => {
                                           void copyTextToClipboard(
                                             `${rule.phrase} => ${rule.replacement}`,
@@ -4739,6 +4750,8 @@ export function SettingsForm({
                                       <button
                                         type="button"
                                         disabled={!draft.enable_voice_commands}
+                                        title="Clone rule into add form"
+                                        aria-label={`Clone rule "${rule.phrase}" into add form`}
                                         onClick={() => {
                                           setCmdPhrase(`${rule.phrase} copy`);
                                           setCmdReplacement(rule.replacement);
@@ -4764,7 +4777,7 @@ export function SettingsForm({
                                       <button
                                         type="button"
                                         disabled={savingVoiceCmds}
-                                        title="Remove rule"
+                                        title="Remove rule (undo available)"
                                         aria-label={`Remove rule "${rule.phrase}"`}
                                         onClick={() => {
                                           setLastRemovedCmd({

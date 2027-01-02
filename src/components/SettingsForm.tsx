@@ -380,6 +380,8 @@ export function SettingsForm({
   const copiedPreviewInputTimerRef = useRef<number | null>(null);
   const [copiedPreviewOutput, setCopiedPreviewOutput] = useState(false);
   const copiedPreviewOutputTimerRef = useRef<number | null>(null);
+  const [pipelineLiveStatus, setPipelineLiveStatus] = useState("");
+  const pipelineLiveStatusTimerRef = useRef<number | null>(null);
   const [showBuiltinMarkerChips, setShowBuiltinMarkerChips] = useState(true);
   const [copiedVisibleCmds, setCopiedVisibleCmds] = useState(false);
   const copiedVisibleCmdsTimerRef = useRef<number | null>(null);
@@ -430,6 +432,9 @@ export function SettingsForm({
       }
       if (copiedPreviewOutputTimerRef.current !== null) {
         window.clearTimeout(copiedPreviewOutputTimerRef.current);
+      }
+      if (pipelineLiveStatusTimerRef.current !== null) {
+        window.clearTimeout(pipelineLiveStatusTimerRef.current);
       }
       if (copiedVisibleCmdsTimerRef.current !== null) {
         window.clearTimeout(copiedVisibleCmdsTimerRef.current);
@@ -1439,11 +1444,23 @@ export function SettingsForm({
     cmdPhraseInputRef.current?.focus();
   };
 
+  const announcePipelineStatus = (message: string) => {
+    setPipelineLiveStatus(message);
+    if (pipelineLiveStatusTimerRef.current !== null) {
+      window.clearTimeout(pipelineLiveStatusTimerRef.current);
+    }
+    pipelineLiveStatusTimerRef.current = window.setTimeout(() => {
+      setPipelineLiveStatus("");
+      pipelineLiveStatusTimerRef.current = null;
+    }, 1600);
+  };
+
   const copyPreviewInput = () => {
     if (!tauriAvailable || !polishPreviewInput) return;
     void copyTextToClipboard(polishPreviewInput)
       .then(() => {
         setCopiedPreviewInput(true);
+        announcePipelineStatus("Pipeline input copied to clipboard.");
         if (copiedPreviewInputTimerRef.current !== null) {
           window.clearTimeout(copiedPreviewInputTimerRef.current);
         }
@@ -1460,6 +1477,7 @@ export function SettingsForm({
     void copyTextToClipboard(polishPreviewOutput)
       .then(() => {
         setCopiedPreviewOutput(true);
+        announcePipelineStatus("Pipeline output copied to clipboard.");
         if (copiedPreviewOutputTimerRef.current !== null) {
           window.clearTimeout(copiedPreviewOutputTimerRef.current);
         }
@@ -1482,6 +1500,7 @@ export function SettingsForm({
     }
     setPolishPreviewInput(polishPreviewOutput);
     setCopiedPreview(false);
+    announcePipelineStatus("Swapped pipeline output into input.");
     polishPreviewInputRef.current?.focus();
   };
 
@@ -1489,6 +1508,7 @@ export function SettingsForm({
     setPolishPreviewInput("");
     setPolishPreviewOutput("");
     setCopiedPreview(false);
+    announcePipelineStatus("Pipeline test input cleared.");
     polishPreviewInputRef.current?.focus();
   };
 
@@ -3711,6 +3731,11 @@ export function SettingsForm({
                           <button
                             type="button"
                             aria-pressed={shadowActive}
+                            aria-label={
+                              shadowActive
+                                ? "Show all custom voice rules"
+                                : "Show only custom voice rules overlapping built-in commands"
+                            }
                             title={
                               shadowActive
                                 ? "Show all custom rules"
@@ -3831,7 +3856,11 @@ export function SettingsForm({
                           )}
                           {isFiltered && (
                             <span className="inline-flex items-center gap-1 font-mono text-[9px] text-zinc-400">
-                              <span className="rounded-full border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5">
+                              <span
+                                role="status"
+                                aria-live="polite"
+                                className="rounded-full border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5"
+                              >
                                 {visibleCmds.length} of {allCmds.length}{" "}
                                 {allCmds.length === 1 ? "rule" : "rules"}
                               </span>
@@ -5199,15 +5228,24 @@ export function SettingsForm({
                   {savedVoiceCmdsFlash && (
                     <span
                       role="status"
+                      aria-live="polite"
                       className="rounded-full border border-emerald-600/60 bg-emerald-950/50 px-1.5 py-0.5 text-[9px] font-medium text-emerald-300"
                     >
                       Saved ✓
                     </span>
                   )}
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="sr-only"
+                  >
+                    {pipelineLiveStatus}
+                  </span>
                 </div>
                 {hasUnsavedVoiceCommandChanges && (
                   <div
                     role="status"
+                    aria-live="polite"
                     className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-600/50 bg-amber-950/30 px-2 py-1 text-[10px] text-amber-300"
                   >
                     <span>
@@ -5431,6 +5469,9 @@ export function SettingsForm({
                             void copyTextToClipboard(polishPreviewOutput)
                               .then(() => {
                                 setCopiedPreview(true);
+                                announcePipelineStatus(
+                                  "Pipeline output copied to clipboard.",
+                                );
                                 window.setTimeout(() => setCopiedPreview(false), 1600);
                               })
                               .catch(() => {});
@@ -5451,6 +5492,7 @@ export function SettingsForm({
                             </p>
                             <span
                               role="status"
+                              aria-live="polite"
                               className={`rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${
                                 rulesApplied
                                   ? "border-emerald-600/50 bg-emerald-950/40 text-emerald-300"

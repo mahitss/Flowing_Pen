@@ -4041,7 +4041,8 @@ export function SettingsForm({
                         }}
                         placeholder="Replacement (e.g. =>)"
                         title="Replacement text (Enter to add)"
-                        aria-label="Custom spoken replacement"
+                        aria-label="Spoken replacement text"
+                        aria-keyshortcuts="Control+Shift+F Control+Shift+P Escape"
                         className="min-w-[120px] flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
                       />
                       <button
@@ -5467,6 +5468,7 @@ export function SettingsForm({
                       <div className="flex items-start gap-1.5">
                         <pre
                           aria-label="Pipeline transformed output preview"
+                          aria-live="polite"
                           title="Live output after applying custom voice rules (Ctrl+Shift+S to swap with input)"
                           className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950/80 px-2 py-1 font-mono text-[10px] text-emerald-300"
                         >

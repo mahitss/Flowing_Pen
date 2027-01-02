@@ -72,6 +72,19 @@ On first launch, the built-in **3-Step Onboarding Wizard** guides you through AP
   - Non-secret JSON backup & restore exports preferences, dictionary, snippets, macros, project profiles, and app rules with strict recursive rejection of secret-like key names.
   - Built-in **Diagnostics** panel with Credential Manager presence check, recent `diagnostics.log` tail, and one-click **Copy Report**.
 
+### Custom Voice Rules Keyboard Shortcuts
+
+| Shortcut | Action | Scope |
+| --- | --- | --- |
+| `Ctrl+Shift+A` / `Cmd+Shift+A` | Focus & select the add-rule spoken phrase input | Filter, pipeline, and inline edit inputs |
+| `Ctrl+Shift+F` / `Cmd+Shift+F` | Focus & select the rule filter input (when rules exist) | Add-rule, pipeline, and inline edit inputs |
+| `Ctrl+Shift+P` / `Cmd+Shift+P` | Focus & select the **Test Rule Pipeline** input | Add-rule, filter, and inline edit inputs |
+| `Ctrl+Shift+I` / `Cmd+Shift+I` | Copy pipeline test input | **Test Rule Pipeline** input |
+| `Ctrl+Shift+S` / `Cmd+Shift+S` | Swap pipeline test input and output (when changed) | **Test Rule Pipeline** input |
+| `Ctrl+Shift+X` / `Cmd+Shift+X` | Clear pipeline test input/output and refocus | **Test Rule Pipeline** input |
+| `Ctrl+Shift+Backspace` / `Cmd+Shift+Backspace` | Clear rule filter and reset overlapping-rule toggle | Rule filter input (when filtered) |
+| `Escape` | Clear draft add-rule inputs, clear filter/pipeline input, or cancel inline edit | Add-rule, filter, pipeline, and inline edit inputs |
+
 ## Build from Source
 
 ### Prerequisites (Windows)

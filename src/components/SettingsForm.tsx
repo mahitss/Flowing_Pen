@@ -3998,6 +3998,7 @@ export function SettingsForm({
                         placeholder="Spoken phrase (e.g. arrow sign)"
                         title="Spoken phrase to replace (Enter to add · Ctrl+Shift+F to filter · Ctrl+Shift+P to test pipeline)"
                         aria-label="Custom spoken phrase"
+                        aria-describedby="custom-rule-add-hint"
                         aria-keyshortcuts="Control+Shift+F Control+Shift+P Escape"
                         className="min-w-[140px] flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
                       />
@@ -4049,6 +4050,7 @@ export function SettingsForm({
                         placeholder="Replacement (e.g. =>)"
                         title="Replacement text (Enter to add)"
                         aria-label="Spoken replacement text"
+                        aria-describedby="custom-rule-add-hint"
                         aria-keyshortcuts="Control+Shift+F Control+Shift+P Escape"
                         className="min-w-[120px] flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none disabled:opacity-45"
                       />
@@ -4127,6 +4129,12 @@ export function SettingsForm({
                         </>
                       )}
                     </div>
+                    <p
+                      id="custom-rule-add-hint"
+                      className="text-[9px] text-zinc-500"
+                    >
+                      Enter to add · Ctrl+Shift+F to filter · Ctrl+Shift+P to test pipeline · Escape to clear draft
+                    </p>
                     {(cmdPhrase.length > 0 || cmdReplacement.length > 0) &&
                       (() => {
                         const phraseUntrimmed = cmdPhrase !== cmdPhrase.trim();
@@ -4228,13 +4236,19 @@ export function SettingsForm({
                       )}
                     {allCmds.length === 0 ? (
                       <p
+                        role="status"
+                        aria-live="polite"
                         title="Add a spoken phrase above and press Enter to create your first custom rule"
                         className="text-[10px] text-zinc-500"
                       >
                         No custom rules yet — add a spoken phrase above and press Enter.
                       </p>
                     ) : visibleCmds.length === 0 ? (
-                        <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-500">
+                        <div
+                          role="status"
+                          aria-live="polite"
+                          className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-500"
+                        >
                           <span>
                             {q && shadowActive
                               ? <>No rules match &ldquo;{cmdFilter.trim()}&rdquo; among overlapping rules.</>
@@ -4247,7 +4261,7 @@ export function SettingsForm({
                             title="Clear filter and reset shadowed toggle (Ctrl+Shift+Backspace)"
                             aria-label="Clear rule filter and show all rules"
                             onClick={resetRuleFilters}
-                            className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800"
+                            className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/80"
                           >
                             Reset filter
                           </button>

@@ -4351,7 +4351,8 @@ export function SettingsForm({
                                             focusNewRuleInput();
                                           }
                                         }}
-                                        aria-label="Edit spoken phrase"
+                                        aria-label={`Edit spoken phrase for rule "${rule.phrase}"`}
+                                        title="Edit spoken phrase (Enter to save · Esc to cancel)"
                                         className="min-w-[120px] flex-1 rounded border border-zinc-600 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-100 focus:border-zinc-400 focus:outline-none"
                                       />
                                       <button
@@ -4434,7 +4435,8 @@ export function SettingsForm({
                                             focusNewRuleInput();
                                           }
                                         }}
-                                        aria-label="Edit spoken replacement"
+                                        aria-label={`Edit replacement text for rule "${rule.phrase}"`}
+                                        title="Edit replacement text (Enter to save · Esc to cancel)"
                                         className="min-w-[100px] flex-1 rounded border border-zinc-600 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-100 focus:border-zinc-400 focus:outline-none"
                                       />
                                       {editCmdPhrase.trim() &&
@@ -4661,7 +4663,7 @@ export function SettingsForm({
                                         onClick={() =>
                                           moveCustomVoiceCommand(idx, -1)
                                         }
-                                        className="text-[10px] text-zinc-400 hover:text-zinc-100 disabled:opacity-35"
+                                        className="rounded text-[10px] text-zinc-400 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/80 disabled:opacity-35"
                                       >
                                         ↑
                                       </button>
@@ -4678,7 +4680,7 @@ export function SettingsForm({
                                         onClick={() =>
                                           moveCustomVoiceCommand(idx, 1)
                                         }
-                                        className="text-[10px] text-zinc-400 hover:text-zinc-100 disabled:opacity-35"
+                                        className="rounded text-[10px] text-zinc-400 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/80 disabled:opacity-35"
                                       >
                                         ↓
                                       </button>
@@ -4697,7 +4699,7 @@ export function SettingsForm({
                                           );
                                           polishPreviewInputRef.current?.focus();
                                         }}
-                                        className="text-[10px] text-zinc-400 hover:text-sky-200"
+                                        className="rounded text-[10px] text-zinc-400 hover:text-sky-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/80"
                                       >
                                         Test
                                       </button>
@@ -4718,7 +4720,7 @@ export function SettingsForm({
                                             })
                                             .catch(() => {});
                                         }}
-                                        className="text-[10px] text-zinc-400 hover:text-emerald-300 disabled:opacity-45"
+                                        className="rounded text-[10px] text-zinc-400 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/80 disabled:opacity-45"
                                       >
                                         {copiedCmdIdx === idx ? "Copied ✓" : "Copy"}
                                       </button>
@@ -4741,7 +4743,7 @@ export function SettingsForm({
                                             })
                                             .catch(() => {});
                                         }}
-                                        className="text-[10px] text-zinc-400 hover:text-emerald-300 disabled:opacity-45"
+                                        className="rounded text-[10px] text-zinc-400 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/80 disabled:opacity-45"
                                       >
                                         {copiedPairIdx === idx
                                           ? "Copied ✓"
@@ -4758,7 +4760,7 @@ export function SettingsForm({
                                           setCmdDupError(null);
                                           cmdPhraseInputRef.current?.focus();
                                         }}
-                                        className="text-[10px] text-zinc-400 hover:text-amber-300 disabled:opacity-45"
+                                        className="rounded text-[10px] text-zinc-400 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/80 disabled:opacity-45"
                                       >
                                         Clone
                                       </button>
@@ -4770,7 +4772,7 @@ export function SettingsForm({
                                         onClick={() =>
                                           startEditCustomVoiceCommand(idx, rule)
                                         }
-                                        className="text-[10px] text-zinc-400 hover:text-sky-300"
+                                        className="rounded text-[10px] text-zinc-400 hover:text-sky-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/80"
                                       >
                                         Edit
                                       </button>
@@ -4848,7 +4850,7 @@ export function SettingsForm({
                                             }
                                           });
                                         }}
-                                        className="text-[10px] text-zinc-400 hover:text-rose-300 disabled:opacity-45"
+                                        className="rounded text-[10px] text-zinc-400 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/80 disabled:opacity-45"
                                       >
                                         Remove
                                       </button>

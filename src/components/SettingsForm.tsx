@@ -5349,6 +5349,7 @@ export function SettingsForm({
                       }
                     }}
                     placeholder="Try: hello new line arrow sign world"
+                    title="Test spoken text against custom rules (Ctrl+Shift+F to filter · Ctrl+Shift+A to add rule · Ctrl+Shift+X to clear)"
                     aria-keyshortcuts="Control+Shift+A Control+Shift+F Control+Shift+X Control+Enter Escape"
                     className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
                   />
@@ -5395,7 +5396,8 @@ export function SettingsForm({
                   <button
                     type="button"
                     disabled={!tauriAvailable || !polishPreviewInput}
-                    title="Copy input (Ctrl+Shift+I / Cmd+Shift+I)"
+                    title="Copy pipeline input (Ctrl+Shift+I / Cmd+Shift+I)"
+                    aria-label="Copy pipeline test input"
                     onClick={copyPreviewInput}
                     className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
                   >
@@ -5404,7 +5406,8 @@ export function SettingsForm({
                   <button
                     type="button"
                     disabled={!polishPreviewInput && !polishPreviewOutput}
-                    title="Clear preview (Esc or Ctrl+Shift+X / Cmd+Shift+X)"
+                    title="Clear input and refocus (Ctrl+Shift+X / Cmd+Shift+X)"
+                    aria-label="Clear pipeline test input"
                     onClick={clearPreview}
                     className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-45"
                   >
@@ -5508,7 +5511,7 @@ export function SettingsForm({
                                   <button
                                     type="button"
                                     title="Swap input and output (Ctrl+Shift+S / Cmd+Shift+S)"
-                                    aria-label="Swap preview output into input"
+                                    aria-label="Swap pipeline test input and output"
                                     onClick={swapPreviewInputOutput}
                                     className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium text-zinc-300 hover:bg-zinc-800"
                                   >

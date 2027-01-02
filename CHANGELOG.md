@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.58.0
+
+Accessibility & documentation sync release (M200.1): **Add-Rule Replacement Input Accessibility**, **Pipeline Output Live Region**, and **README Keyboard Shortcuts Sync**.
+
+### What's New
+- **Add-Rule Replacement Input Accessibility:** Updated `aria-label` to `"Spoken replacement text"` and added `aria-keyshortcuts="Control+Shift+F Control+Shift+P Escape"`.
+- **Pipeline Output Live Region:** Added `aria-live="polite"` to the Test Rule Pipeline transformed output preview (`<pre>`).
+- **README Keyboard Shortcuts Sync:** Added `### Custom Voice Rules Keyboard Shortcuts` documenting `Ctrl+Shift+A/F/P/I/S/X/Backspace` and `Escape` (plus `Cmd` equivalents and exact scopes).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.57.0
 
 Validation & output accessibility release (M198.1): **Add-Rule Validation Alert Region**, **Clear-Filter Button `aria-label` & Tooltip**, and **Pipeline Output Readout Labels**.

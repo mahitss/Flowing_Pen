@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.57.0
+
+Validation & output accessibility release (M198.1): **Add-Rule Validation Alert Region**, **Clear-Filter Button `aria-label` & Tooltip**, and **Pipeline Output Readout Labels**.
+
+### What's New
+- **Add-Rule Validation Alert Region:** Added `aria-live="polite"` alongside `role="alert"` on the add-rule validation error (`cmdDupError`) element.
+- **Clear-Filter Button `aria-label` & Tooltip:** Set `aria-label="Clear rule filter and show all rules"` and `title="Clear filter and reset shadowed toggle (Ctrl+Shift+Backspace)"` on both **`× Reset`** and empty-filter **`Reset filter`**.
+- **Pipeline Output Readout Labels:** Added `aria-label="Pipeline transformed output preview"` and `title="Live output after applying custom voice rules (Ctrl+Shift+S to swap with input)"` on the Test Rule Pipeline `<pre>` output preview.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.56.0
 
 Live-region & filter accessibility release (M196.1): **Shadowed-Only Filter Toggle `aria-label` & Tooltip**, **Pipeline Action Live Region**, and **Filter Match Count Announcer**.

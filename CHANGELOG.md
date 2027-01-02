@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.59.0
+
+Rule row accessibility & conflict readability release (M202.1): **Rule Row Action `aria-label`s & Tooltips**, **Shadowed / Conflict Status Region**, and **Rule Count Badge Tooltip**.
+
+### What's New
+- **Rule Row Action `aria-label`s & Tooltips:** Added contextual `aria-label`s referencing `rule.phrase` and concise `title` tooltips on **`Copy`**, **`Copy pair`**, and **`Clone`**, and updated **`Remove`**'s tooltip (`"Remove rule (undo available)"`) while keeping its `aria-label` aligned with the visible button label.
+- **Shadowed / Conflict Status Region:** Added `role="status"` and `aria-live="polite"` to the custom rules count/overlap summary badge.
+- **Rule Count Badge Tooltip:** Added dynamic `title` summarizing total custom rules and overlapping built-in count when greater than `0`.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.58.0
 
 Accessibility & documentation sync release (M200.1): **Add-Rule Replacement Input Accessibility**, **Pipeline Output Live Region**, and **README Keyboard Shortcuts Sync**.

@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.56.0
+
+Live-region & filter accessibility release (M196.1): **Shadowed-Only Filter Toggle `aria-label` & Tooltip**, **Pipeline Action Live Region**, and **Filter Match Count Announcer**.
+
+### What's New
+- **Shadowed-Only Filter Toggle `aria-label` & Tooltip:** Added a state-aware `aria-label` (`overlapping built-in commands`) alongside the hover tooltip on the `showShadowedOnly` toggle.
+- **Pipeline Action Live Region:** Added an `sr-only` `role="status"` / `aria-live="polite"` announcer (`announcePipelineStatus`) for `Copy`, `Swap`, and `Clear`, plus `aria-live="polite"` on existing `role="status"` pills (`Saved ✓`, unsaved banner, `Rules applied` / `No change`).
+- **Filter Match Count Announcer:** Added `role="status"` and `aria-live="polite"` to the filtered rule count readout (`visibleCmds.length` of `allCmds.length`).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.55.0
 
 Test Rule Pipeline accessibility & discoverability release (M194.1): **Pipeline Button `aria-label`s**, **Pipeline Shortcut Tooltips**, and **`polishPreviewInputRef` Hint**.

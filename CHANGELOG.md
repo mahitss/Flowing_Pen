@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.61.0
+
+Empty-state & input guidance accessibility release (M206.1): **Accessible Empty-State & Zero-Match Status Regions**, **Add-Rule `aria-describedby` Wiring**, and **No-Match Filter Recovery Button**.
+
+### What's New
+- **Accessible Empty-State & Zero-Match Status Regions:** Added `role="status"` and `aria-live="polite"` to both the zero-rules prompt and zero-filter-match container.
+- **Add-Rule `aria-describedby` Wiring:** Added `#custom-rule-add-hint` (`Enter to add · Ctrl+Shift+F to filter · Ctrl+Shift+P to test pipeline · Escape to clear draft`) and wired it to `cmdPhraseInputRef` and the replacement input via `aria-describedby`.
+- **No-Match Filter Recovery Button:** Aligned **`Reset filter`** with contextual `aria-label`, `title` noting `Ctrl+Shift+Backspace`, and consistent `focus-visible:ring-1 focus-visible:ring-sky-400/80` focus ring styling.
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.60.0
 
 Row action ergonomics & focus accessibility release (M204.1): **Row Action `aria-label`s & Tooltips**, **Keyboard `focus-visible` Clarity**, and **Inline Edit Input Labels**.

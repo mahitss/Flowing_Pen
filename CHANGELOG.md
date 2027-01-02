@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.60.0
+
+Row action ergonomics & focus accessibility release (M204.1): **Row Action `aria-label`s & Tooltips**, **Keyboard `focus-visible` Clarity**, and **Inline Edit Input Labels**.
+
+### What's New
+- **Row Action `aria-label`s & Tooltips:** Contextual labels referencing `rule.phrase` and hover hints preserved across **`Copy`**, **`Copy pair`**, **`Clone`**, and **`Remove`**.
+- **Keyboard `focus-visible` Clarity:** Added consistent `focus-visible:ring-1 focus-visible:ring-sky-400/80` focus rings across all 8 non-editing rule row action buttons (`↑`, `↓`, `Test`, `Copy`, `Copy pair`, `Clone`, `Edit`, `Remove`).
+- **Inline Edit Input Labels:** Updated inline edit phrase and replacement inputs with contextual `aria-label`s referencing `rule.phrase` and `title` hints (`Enter` to save · `Esc` to cancel).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.59.0
 
 Rule row accessibility & conflict readability release (M202.1): **Rule Row Action `aria-label`s & Tooltips**, **Shadowed / Conflict Status Region**, and **Rule Count Badge Tooltip**.

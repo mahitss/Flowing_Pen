@@ -1,5 +1,18 @@
 # Changelog
 
+## Flowing Pen v3.55.0
+
+Test Rule Pipeline accessibility & discoverability release (M194.1): **Pipeline Button `aria-label`s**, **Pipeline Shortcut Tooltips**, and **`polishPreviewInputRef` Hint**.
+
+### What's New
+- **Pipeline Button `aria-label`s:** Added contextual `aria-label` attributes on **`Copy input`** (`Copy pipeline test input`), **`⇅ Swap`** (`Swap pipeline test input and output`), and **`Clear`** (`Clear pipeline test input`).
+- **Pipeline Shortcut Tooltips:** Aligned concise `title` hints on **`Copy input`** (`Ctrl+Shift+I`), **`⇅ Swap`** (`Ctrl+Shift+S`), and **`Clear`** (`Ctrl+Shift+X`).
+- **`polishPreviewInputRef` Hint:** Added a concise `title` hint explaining the test-and-jump loop (`Ctrl+Shift+F`, `Ctrl+Shift+A`, `Ctrl+Shift+X`).
+
+### Verification
+- 103/103 Rust unit tests passing; `tsc`, `npm run build`, and `npm run tauri build` exit `0`.
+- API keys remain exclusively in Windows Credential Manager; zero secrets in `config.json` or `stats.json`.
+
 ## Flowing Pen v3.54.0
 
 Custom voice rule accessibility & discoverability polish release (M192.1): **`aria-keyshortcuts` Metadata**, **Contextual Inline Edit `aria-label`s**, and **Empty-State Prompt**.
